@@ -1,0 +1,12 @@
+{
+  "name": "@hookwatch/site",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "bun build.ts",
+    "serve": "bun serve.ts"
+  },
+  "dependencies": {
+    "viem": "2.58.10"
+  }
+}

@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Hook Watch · Uniswap v4 hook checker</title>
+<meta name="description" content="Some Uniswap v4 hooks quote one price and pay another. Hook Watch proves it in the same transaction and publishes each hook's record at its ENS name. Live on Sepolia.">
+<meta name="theme-color" content="#fffdf8">
+<meta property="og:title" content="Hook Watch">
+<meta property="og:description" content="This hook promised one price and paid 18% less. Look up any Uniswap v4 hook by address or ENS name.">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,600&family=Instrument+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<a class="skip" href="#lookup">Skip to the hook lookup</a>
+
+<header class="nav">
+  <a class="brand" href="#top" aria-label="Hook Watch, back to top"><span class="mark" aria-hidden="true"></span>Hook Watch</a>
+  <a class="live" href="https://sepolia.etherscan.io/address/0x4d8Cec2Cb392CcE18bb3322461e7F42102F7b732" target="_blank" rel="noopener">
+    <i aria-hidden="true"></i><span>Sepolia</span><span class="mono" data-head aria-live="off">reading…</span>
+  </a>
+</header>
+
+<main id="top">
+  <!-- 1 · The claim -->
+  <section class="screen hero" aria-labelledby="h-hero">
+    <div class="wrap hero-grid">
+      <div class="hero-copy">
+        <p class="kicker" data-enter>Uniswap v4 hooks · live on Sepolia</p>
+        <h1 id="h-hero" class="display">
+          <span class="line" data-enter>This hook promised <span class="num" data-hero-quoted>0.000997</span>.</span>
+          <span class="line" data-enter>It paid <em><span class="mark-hl" aria-hidden="true"></span><span data-hero-gap>18</span>% less.</em></span>
+        </h1>
+        <p class="lede" data-enter>Hook Watch catches it inside the swap and writes the proof on chain.</p>
+        <div class="actions" data-enter>
+          <a class="btn" href="#lookup">Look up a hook</a>
+          <a class="link" data-hero-proof href="#" target="_blank" rel="noopener">Proof on Etherscan <span aria-hidden="true">↗</span></a>
+        </div>
+      </div>
+
+      <figure class="gauge" data-gauge aria-label="Quoted versus paid">
+        <div class="gauge-row">
+          <span class="gauge-label">Quoted</span>
+          <span class="gauge-val mono" data-g-quoted>—</span>
+        </div>
+        <div class="bar"><i class="fill q"></i></div>
+        <div class="gauge-row">
+          <span class="gauge-label">Paid</span>
+          <span class="gauge-val mono red" data-g-paid>—</span>
+        </div>
+        <div class="bar paid"><i class="fill p"></i><i class="gap"></i></div>
+        <p class="gauge-foot mono" data-g-foot>same block · same state</p>
+      </figure>
+    </div>
+  </section>
+
+  <!-- 2 · Look up any hook -->
+  <section class="screen" id="lookup" aria-labelledby="h-lookup">
+    <div class="wrap narrow">
+      <h2 id="h-lookup" class="display" data-reveal>Look up any hook.</h2>
+      <p class="sub" data-reveal>By address or ENS name. Read live from Sepolia.</p>
+
+      <div class="cli" data-reveal>
+        <form class="cli-form" data-lookup-form>
+          <label class="sr" for="q">Hook address or ENS name</label>
+          <span class="prompt mono" aria-hidden="true">$ hookwatch check</span>
+          <input id="q" class="mono" name="q" autocomplete="off" autocapitalize="off" spellcheck="false"
+                 inputmode="text" placeholder="0x… or name.eth" enterkeyhint="go">
+          <button class="btn sm" type="submit">Check</button>
+        </form>
+        <div class="chips" role="group" aria-label="Examples">
+          <button type="button" class="chip" data-example="191339c561f3cd9e05e71c235859467f3d544044.hooks.hookwatch.eth">planted hook</button>
+          <button type="button" class="chip" data-example="0xFe0f9f28128bFcbb1f4E3da46A68Faa510490044">honest hook</button>
+          <button type="button" class="chip" data-example="random">never seen</button>
+        </div>
+        <output class="result" data-result aria-live="polite">
+          <p class="idle mono">Pick an example or paste an address.</p>
+        </output>
+      </div>
+    </div>
+  </section>
+
+  <!-- 3 · The agent refuses -->
+  <section class="screen" id="agent" aria-labelledby="h-agent">
+    <div class="wrap narrow">
+      <h2 id="h-agent" class="display" data-reveal>The agent read the name and walked away.</h2>
+      <ol class="steps" data-steps>
+        <li class="step" data-reveal>
+          <span class="step-n mono">1</span>
+          <div><p data-s1>The canary swaps through the hook.</p><a class="tx mono" data-s1-tx target="_blank" rel="noopener"></a></div>
+        </li>
+        <li class="step" data-reveal>
+          <span class="step-n mono">2</span>
+          <div><p data-s2>The trader reads the hook’s ENS name.</p><a class="tx mono" data-s2-link target="_blank" rel="noopener"></a></div>
+        </li>
+        <li class="step" data-reveal>
+          <span class="step-n mono">3</span>
+          <div><p data-s3>It routes through a clean pool instead.</p><a class="tx mono" data-s3-tx target="_blank" rel="noopener"></a></div>
+        </li>
+      </ol>
+      <details class="runs" data-reveal>
+        <summary><span data-runs-count>All guarded swaps</span><span class="chev" aria-hidden="true"></span></summary>
+        <ul class="run-list mono" data-runs></ul>
+      </details>
+    </div>
+  </section>
+
+  <!-- 4 · Base -->
+  <section class="screen" id="base" aria-labelledby="h-base">
+    <div class="wrap narrow">
+      <p class="kicker" data-reveal>Base mainnet replay</p>
+      <h2 id="h-base" class="display" data-reveal><span data-base-short>0</span> of <span data-base-hooks>159</span> hooks shorted the pool.</h2>
+      <figure class="dither-fig" data-reveal>
+        <canvas class="dither" data-dither width="640" height="56" aria-hidden="true"></canvas>
+        <figcaption class="legend mono">
+          <span><i class="sw clean"></i><b data-base-clean>72</b> clean</span>
+          <span><i class="sw unk"></i><b data-base-unknown>87</b> could not be checked</span>
+        </figcaption>
+      </figure>
+      <p class="sub small" data-reveal><span data-base-swaps>476</span> real swaps replayed against the Quoter. Information, not proof.</p>
+    </div>
+  </section>
+
+  <!-- 5 · Developer kit -->
+  <section class="screen" id="kit" aria-labelledby="h-kit">
+    <div class="wrap narrow">
+      <h2 id="h-kit" class="display" data-reveal>One check before every swap.</h2>
+      <div class="code" data-reveal>
+        <button class="copy" type="button" data-copy aria-label="Copy code">Copy</button>
+<pre class="mono" data-code><span class="k">import</span> { checkHook } <span class="k">from</span> <span class="s">"@hookwatch/sdk"</span>;
+
+<span class="k">const</span> v = <span class="k">await</span> checkHook(hook);
+<span class="k">if</span> (v.status !== <span class="s">"clean"</span>) refuse(v.ensName);</pre>
+      </div>
+      <p class="sub small" data-reveal>No SDK? Resolve <span class="mono">&lt;hook&gt;.hooks.hookwatch.eth</span> and read <span class="mono">hookwatch.status</span>.</p>
+    </div>
+  </section>
+</main>
+
+<footer class="foot">
+  <div class="wrap foot-row mono">
+    <a href="https://sepolia.etherscan.io/address/0x4d8Cec2Cb392CcE18bb3322461e7F42102F7b732" target="_blank" rel="noopener">Router ↗</a>
+    <a href="https://sepolia.etherscan.io/address/0xb8fc194b3912744c5fe21f10e61cf23d114aa996" target="_blank" rel="noopener">Resolver ↗</a>
+    <a href="https://sepolia.app.ens.domains/hookwatch.eth" target="_blank" rel="noopener">hookwatch.eth ↗</a>
+    <a href="https://sepolia.app.ens.domains/trader.hookwatch.eth" target="_blank" rel="noopener">trader.hookwatch.eth ↗</a>
+    <span class="dim">Sepolia testnet only</span>
+  </div>
+</footer>
+</body>
+</html>
