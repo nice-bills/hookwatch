@@ -44,3 +44,8 @@ Latest run (proof #4, [planted-hook tx](https://sepolia.etherscan.io/tx/0xd1343f
 - Any address resolves, registered or not: `<any hook hex>.hooks.hookwatch.eth` → `unknown` until Hook Radar has seen a clean guarded swap, then `clean`, or `flagged` after any shortfall.
 - `hooks` and the two live hooks point at it (3 `setResolver` txs: [1](https://sepolia.etherscan.io/tx/0xe9491452322ed55de61196f5cb748243b3577a38183478ff01ebe83a4e65640e), [2](https://sepolia.etherscan.io/tx/0xb8edf76102e9c3976e358c6404078ac203d5e5c81072fabc85b820ea36f00c4c), [3](https://sepolia.etherscan.io/tx/0xcd6d3b18debc77dff31d110db717d6eb2ccd79bc170cbf10048627171b4e21e9)). An earlier version (0x13bd420e…) was replaced after review.
 - The keeper is now an optional fallback. Run: `cd ens && RPC_URL=… HOOKWATCH_KEY_FILE=… bun src/liveResolver.ts`.
+
+## AI agent endpoint (ENSIP-26)
+
+`hookwatch.eth` now publishes `agent-endpoint = https://hookradar-mcp.onrender.com/mcp` (the read-only Hook Radar MCP server, see docs/MCP.md) and `url = https://hookwatch-2fnt.onrender.com`. Written by `ens/src/rootLive.ts`:
+https://sepolia.etherscan.io/tx/0x3fe1b48a61f137771640a260a7b6bbdca1e3edef1b1642cb148a6b8148b68820

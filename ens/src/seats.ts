@@ -19,7 +19,7 @@
  * TRADER_ADDRESS, default: the live wallet).
  */
 import { getAddress, type Address } from 'viem'
-import { ERC8004, ETHERSCAN_TX, HOOKWATCH_URL, RECORD_KEYS } from './config'
+import { ERC8004, ETHERSCAN_TX, HOOKRADAR_MCP_URL, HOOKWATCH_URL, RECORD_KEYS } from './config'
 import { permissionedRegistryAbi } from './abis'
 import { registerLabel, readText, setRecordsIfChanged, setResolver, type TxContext } from './ensv2'
 import { ensureIdentity, type IdentityResult } from './erc8004'
@@ -157,6 +157,7 @@ export function rootRecords(opts: {
   hookwatch: Address
   url?: string
   description?: string
+  endpoint?: string
 }): Record<string, string> {
   return {
     [RECORD_KEYS.router]: getAddress(opts.hookwatch),
@@ -166,6 +167,7 @@ export function rootRecords(opts: {
       opts.description ??
       'Hook Radar: on-chain proof of whether a Uniswap v4 hook paid what the Quoter promised. Every hook gets an ENS name with a clean/flagged record.',
     [RECORD_KEYS.agentContext]: rootAgentContext(opts.rootName, opts.hooksNamespace),
+    [RECORD_KEYS.agentEndpoint]: opts.endpoint ?? HOOKRADAR_MCP_URL,
   }
 }
 

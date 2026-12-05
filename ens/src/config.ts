@@ -119,7 +119,9 @@ export const ERC8004 = {
 } as const
 
 /** Root + agent default URLs. Override with HOOKWATCH_URL on a live deploy. */
-export const HOOKWATCH_URL = process.env.HOOKWATCH_URL ?? 'https://hookwatch.eth.limo'
+export const HOOKWATCH_URL = process.env.HOOKWATCH_URL ?? 'https://hookwatch-2fnt.onrender.com'
+/** Hook Radar's public MCP server (read-only); published as the root's ENSIP-26 agent-endpoint. */
+export const HOOKRADAR_MCP_URL = process.env.HOOKRADAR_MCP_URL ?? 'https://hookradar-mcp.onrender.com/mcp'
 
 export const ETHERSCAN_TX = (hash: string) => `https://sepolia.etherscan.io/tx/${hash}`
 
