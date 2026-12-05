@@ -1,0 +1,337 @@
+# Base hook scan — 75,000 blocks
+
+**Of 159 hooks with real trades on Base, 1 hook paid out less than its own quote at the pool, 77 settled clean, 81 could not be checked.** Three more trades lost 0.01–0.87% to router or token fees *after* the pool paid in full; those hooks are clean.
+
+That is the number this scan can defend from the public record. It is **information, not proof**:
+every result comes from replaying a real trade against `V4Quoter` at block-1, not from the
+on-chain `ShortfallProof`. Read the caveats before quoting it.
+
+- Window: Base blocks **66,330,001 .. 66,405,000** (75,000 blocks, about 42 hours at 2 s/block)
+- Raw results: [`forensics/out/base-scan-wide.json`](../forensics/out/base-scan-wide.json)
+- Generated from free public RPCs only. No API keys, no paid endpoints, no transactions.
+
+## What was counted
+
+A **hook** is a distinct non-zero hook address attached to at least one v4 pool that traded in
+the window. A hook is classified as:
+
+- **shortfall** if at least one replayed swap settled below the quote and reproduced on both re-checks;
+- **clean** if it had no confirmed shortfall and at least one clean replay;
+- **could not be checked** if every sampled swap was unknown (or it had no replayable one-in/one-out swap).
+
+At swap level the 476 replays were **211 clean, 4 shortfall, 261 unknown**. 475 of 476 replays
+used the first swap for that pool in its block.
+
+## Method (5 bullets)
+
+1. Pulled every v4 `PoolManager.Swap` event over the window from free public RPCs, rotating
+   endpoints on rate limits and splitting `eth_getLogs` ranges when a provider capped them.
+2. Resolved pool keys (and therefore hooks) in three ways: `PositionManager.poolKeys`
+   multicall, the swap transaction calldata (keccak match), and `PoolManager.Initialize`
+   history. 3,055 of 3,705 pools resolved; 650 are listed as unresolved below.
+3. Sampled up to 5 swaps per distinct hook, preferring the first swap for that pool in its
+   block, ERC20 output over native ETH, single-swap transactions, and a spread across the
+   window so one busy pool or one moment in time cannot fill the sample.
+4. Replayed each swap against `V4Quoter.quoteExactInputSingle` at block-1 and compared it with
+   the ERC20 settlement read from the receipt's `Transfer` logs. The tolerance is 0.1 bps.
+5. Re-ran every shortfall twice on the same transaction. A hook only counts as a shortfall if
+   both re-checks reproduce the same gap.
+
+## The four shortfalls (information, not proof)
+
+All four reproduced identically on two re-checks. The cause is **not** always the hook:
+
+| hook | gap | tx | what the transfer trail shows |
+|---|---:|---|---|
+| `0x03d2434d5a9ab7fb46bd3c7956a7c62e0cd46044` | 87.49 bps | `0xcd0759ceeab2da4875dcd47ed99127e692ada2dc44af6b5775059b91eb567e13` | PoolManager paid the router exactly the quote; the user then lost 0.875% in a transfer to `0xC2CcE10d...`. **Post-pool fee/token tax.** |
+| `0xbbf0b679aee2d9e158730280a29e31e3875065c7` | 29.99 bps | `0xe0acf4757dc3a95ee348472cf7870e4ba5e75475915bf2106886985ffe490eca` | PoolManager paid 36,309 (0.3%) directly to `0xBd0c3ba1...` and 12,066,903 to the router, below the 12,103,212 quote. **Pool-level hook take.** |
+| `0xcb3af3db848165720e07e0f24ff1c46466fed040` | 14.94 bps | `0x47893149d2d8bfa704b73cde494ca890dc796106e9ee8d4b507666164e61c781` | PoolManager paid the router exactly the quote; the user then paid a 0.15% router fee. **Post-pool fee.** |
+| `0x8dc3b85e1dc1c846ebf3971179a751896842e5dc` | 1.12 bps | `0x35054024597aec49d23e8d5abf3ee8ef9f26dfd10c3aa2f543825533f50b4881` | PoolManager paid the router more than the quote; the user then paid a 0.0114% router fee. **Post-pool fee.** |
+
+The `0xbbf0b679...` take is the clearest hook-level finding: the quote passes `hookData: 0x`,
+the hook behaved differently for the quoter, and the real trade paid 0.3% to
+`0xBd0c3ba131329943EbF4B81930DDD72c324Ca265`. The same hook also showed −29.99 bps on two
+earlier transactions in a separate 2,000-block targeted pass:
+`0x482173483c68cbf5b42f835d1df24f829ea528f331a007be20f66eb820618cec` and
+`0xc33b7466c464122b0588c7c7e1a8ab4bbd133b7e1ccaaa99f77c14df5cbb35e9`.
+
+**Strict pool-level number:** if "settled worse" means the PoolManager itself paid less than
+the quote (ignoring fees applied after the pool), then **1** hook settled worse, **77** settled
+clean, **81** could not be checked. The three post-pool-fee hooks are clean at pool level.
+
+### False positive the guard rejected
+
+One transaction in the window (`0x52dadf7a3cc32fd7f4ef1867673e9c797708c8c583612438ffd2305bfe31f8f8`)
+looked like a 99.9% shortfall on first pass. The PoolManager only transferred 9,156 of the
+9,061,832 `Swap` output, so the rest was settled through an internal balance or ERC-6909 claim,
+not an ERC20 transfer. The scan now detects that case and labels it `unknown`, not `shortfall`.
+This is why a small pool outflow always produces "could not be checked", never an accusation.
+
+## Subset: swap-delta hooks
+
+Hooks whose address advertises `beforeSwapReturnsDelta` or `afterSwapReturnsDelta` are the
+ones that can return a delta from a swap. Of the **118** such hooks in N: **3 shortfall, 50
+clean, 65 could not be checked**. The headline uses all 159 non-zero hooks, as asked; this
+subset is the more targeted view.
+
+## Why 81 hooks could not be checked
+
+| reason | swaps |
+|---|---:|
+| settlement not attributable (forwarded output, over-count, ERC-6909) | 108 |
+| native-ETH output (no ETH `Transfer` log; WETH unwrap not in the receipt) | 106 |
+| quote failed at block-1 (archive state or hook revert with `hookData: 0x`) | 27 |
+| an earlier PoolManager event for the same pool in the block | 18 |
+| replay RPC failure / timeout | 2 |
+
+44 hooks had swaps but no replayable one-in/one-out event (zero/zero or malformed `Swap`
+events), so they have 0 checked swaps and count as unknown.
+
+## Caveats
+
+1. **Information, not proof.** A shortfall here is a reproducible quote-vs-settlement gap, not
+   the on-chain `ShortfallProof`. The Hook Watch contract remains the authority for a pool.
+2. **Block-1 is not a perfect pre-state.** The hook's own storage, `block.timestamp` and
+   `block.number` can differ at block-1. The same-block check is per pool; it does not see
+   other pools sharing the hook.
+3. **`hookData` is always `0x` in the quote.** A hook that reads `hookData`, `msg.sender` or
+   `tx.origin` can quote a different path or revert. This is exactly the `0xbbf0b679...` case,
+   and it cuts both ways: it can hide a take or invent one.
+4. **Settlement is a receipt heuristic.** Multi-hop, split routes, aggregator fees, refunds,
+   token transfer taxes and ERC-6909 claims can distort it. The over-count guard and the new
+   pool-outflow guard turn suspicious cases into `unknown` instead of a false shortfall, but
+   they are not complete.
+5. **Native-ETH output is not measurable from a free public receipt.** There is no ETH
+   `Transfer` log and `trace_*` is unavailable. WETH unwrap (`Transfer` to `0x0`) was tried;
+   in this window it did not appear in the receipts, so native-output swaps stay `unknown`.
+6. **Archive limit.** Free publicnode stopped serving archived `Initialize` logs at about block
+   51.4M ("Archive requests require a personal token"). 650 of 3,705 pools are unresolved
+   because they were created before that boundary and were not in `PositionManager.poolKeys`
+   nor recoverable from swap calldata. 31 of the 299 history ranges also failed (rate limits)
+   and were not retried, so a handful of the 650 may be recoverable on a calmer run. Any hooks
+   used only by unresolved pools are missing from N, so N is a lower bound on the number of
+   hooks with real trades.
+7. **Sampling, not a census.** Up to 5 swaps per hook. A hook can take on an unsampled swap;
+   the 0.3% hook was found only after adding a spread sampler.
+8. **Exact-output swaps are not detected.** The replay always quotes the amount actually paid
+   in, which is exact for exact-input swaps and may differ by rounding for exact-output swaps.
+9. **Hook Watch already knows this limit.** A hook can behave honestly for the quoter and
+   badly for a different caller; the on-chain proof runs quote and swap in one transaction,
+   same block, same storage, same caller.
+
+## Per-hook table
+
+Columns: hook, status, swaps checked, clean, shortfall, unknown, max shortfall in bps (the
+largest confirmed gap below the quote; `-` means no comparable gap). Hooks with 0 checked
+swaps had no replayable one-in/one-out swap.
+
+| hook | status | swaps checked | clean | shortfall | unknown | max gap bps |
+|---|---|---:|---:|---:|---:|---:|
+| `0x03d2434d5a9ab7fb46bd3c7956a7c62e0cd46044` | shortfall | 5 | 3 | 1 | 1 | 87.49 |
+| `0xbbf0b679aee2d9e158730280a29e31e3875065c7` | shortfall | 5 | 0 | 1 | 4 | 29.99 |
+| `0xcb3af3db848165720e07e0f24ff1c46466fed040` | shortfall | 1 | 0 | 1 | 0 | 14.94 |
+| `0x8dc3b85e1dc1c846ebf3971179a751896842e5dc` | shortfall | 4 | 0 | 1 | 3 | 1.12 |
+| `0x0469a4bd3724dc86c9542f4694c976da13c450c0` | clean | 5 | 1 | 0 | 4 | 0.00 |
+| `0x099531bdb6aa48148be6c3365e6d20fc42ac40c0` | clean | 5 | 2 | 0 | 3 | 0.00 |
+| `0x1270d979f91947a8ec8ab58094f1e3270ff300cc` | clean | 5 | 3 | 0 | 2 | 0.00 |
+| `0x1cc5d310ed0f99076e4dedf0197f1545df5b0080` | clean | 5 | 1 | 0 | 4 | 0.00 |
+| `0x1e2ba99fb80ce3b93b10f8f503b03c3b06ce2800` | clean | 5 | 1 | 0 | 4 | 0.00 |
+| `0x1f91c998e7c2f4b690d75bdbf6502bdcd6e02acc` | clean | 5 | 3 | 0 | 2 | 0.00 |
+| `0x20b6f0183bd1cb3956938b0f4f0a5c654bcc40cc` | clean | 5 | 4 | 0 | 1 | 0.00 |
+| `0x23321f11a6d44fd1ab790044fdfde5758c902fdc` | clean | 5 | 5 | 0 | 0 | 0.00 |
+| `0x23ab2e6d4ab0c5f872567098671f1ffb46fd2500` | clean | 5 | 2 | 0 | 3 | 0.00 |
+| `0x268a3829ae6fb173d9221e0feb1444f123118044` | clean | 5 | 5 | 0 | 0 | 0.00 |
+| `0x28883ef0f9af117a01b981f80383a4a2655c20cc` | clean | 5 | 2 | 0 | 3 | 0.00 |
+| `0x2fd54aaf84023eda60bd65edb5914c1a306850cc` | clean | 5 | 1 | 0 | 4 | 0.00 |
+| `0x3e83479b2276ecfb7c7181f67b5d092d3511e0c4` | clean | 5 | 4 | 0 | 1 | 0.00 |
+| `0x4d882ba4f1c50096909cbd6b061549de77a128c4` | clean | 5 | 2 | 0 | 3 | 0.00 |
+| `0x51ab3586aa9caea232d2e34fa34d10b777232840` | clean | 5 | 4 | 0 | 1 | 0.00 |
+| `0x570a48f96035c2874de1c0f13c5075a05683b0cc` | clean | 5 | 2 | 0 | 3 | 0.00 |
+| `0x592e317e3d607e77b4244aa6ea2493daf1ede8c4` | clean | 5 | 3 | 0 | 2 | 0.00 |
+| `0x59f39091fd6f47e9d0bcb466f74e305f1709bac4` | clean | 5 | 2 | 0 | 3 | 0.00 |
+| `0x5cba469b3e3a48b4ba2f0e3585c63a215891a145` | clean | 5 | 3 | 0 | 2 | 0.00 |
+| `0x5e178bb3407f80f29f542129853244e7ef409040` | clean | 5 | 3 | 0 | 2 | 0.00 |
+| `0x5e320ea6278107968c119942e57d876c5f922acc` | clean | 5 | 2 | 0 | 3 | 0.00 |
+| `0x5e619fd0e246707481bfd1bcae8b6a6b9df240cc` | clean | 5 | 3 | 0 | 2 | 0.00 |
+| `0x614ee13a0abd240b62fba0fb53b2b3c52248a145` | clean | 5 | 1 | 0 | 4 | 0.00 |
+| `0x659371fba4e97ebd6d0d8e5e3589270cc8a5e8c4` | clean | 5 | 3 | 0 | 2 | 0.00 |
+| `0x6ac86838664940ccb11fe6f1c13a55b9868ac0cc` | clean | 5 | 3 | 0 | 2 | 0.00 |
+| `0x72c7c71be985b26e52448a1e15d5f8c51c4180cc` | clean | 5 | 3 | 0 | 2 | 0.00 |
+| `0x7c672f3850afadcb8f83478e0a2a90d109fa6044` | clean | 5 | 1 | 0 | 4 | 0.00 |
+| `0x7ee62731ef799f653e520a26f9428b419ecbd000` | clean | 5 | 5 | 0 | 0 | 0.00 |
+| `0x81f989dcb1677ccea3a4f822aa871c08bd2400c4` | clean | 5 | 2 | 0 | 3 | 0.00 |
+| `0x87ac7aeab6cf7908788efd98e1d9be6e589900cc` | clean | 5 | 3 | 0 | 2 | 0.00 |
+| `0x8a5ec57f4aea8bb1a686ecce3cf84abeeae580cc` | clean | 5 | 3 | 0 | 2 | 0.00 |
+| `0x92ff8b30a397b05097dffc884df5978bba6880cc` | clean | 5 | 3 | 0 | 2 | 0.00 |
+| `0x985c14baa2a18316ffda0aefb3a632fadfca2acc` | clean | 5 | 2 | 0 | 3 | 0.00 |
+| `0x9b6ec5fc6f611088a9d2ee67de836c6cee8ea8c4` | clean | 5 | 3 | 0 | 2 | 0.00 |
+| `0x9c7155d7216454d9d894f792c8b5c564f2c66acc` | clean | 5 | 3 | 0 | 2 | 0.00 |
+| `0x9e39e2aea10df684c9bef7a6ce52c02a26bf98cc` | clean | 5 | 4 | 0 | 1 | 0.00 |
+| `0xa5cb63b540d4334f01346f3d4c51d5b2fff050c0` | clean | 5 | 5 | 0 | 0 | 0.00 |
+| `0xa6c8d7514785c4314ee05ed566cb41151d43c0c0` | clean | 5 | 4 | 0 | 1 | 0.00 |
+| `0xa7dd5939d1d9b6a82a7ca660077feb02605f2000` | clean | 5 | 3 | 0 | 2 | 0.00 |
+| `0xab60e33e7af5f369607a94626c3718abbcc95000` | clean | 5 | 5 | 0 | 0 | 0.00 |
+| `0xaff7439c7e620e7a57e8b19e2a2446138d3c68c4` | clean | 5 | 3 | 0 | 2 | 0.00 |
+| `0xb0b24b89db0dafbe43c5b40226b63a179f592880` | clean | 5 | 4 | 0 | 1 | 0.00 |
+| `0xb3e762d40c94d9d1f24b232b23893bf6c58840cc` | clean | 5 | 3 | 0 | 2 | 0.00 |
+| `0xbb2a7c05b4359fee04b7d34c33726b4dbb6ba080` | clean | 5 | 1 | 0 | 4 | 0.00 |
+| `0xbb7784a4d481184283ed89619a3e3ed143e1adc0` | clean | 5 | 5 | 0 | 0 | 0.00 |
+| `0xbd53d10cc87127a6dcc38cbf285688e8dacf6acc` | clean | 5 | 1 | 0 | 4 | 0.00 |
+| `0xbdf938149ac6a781f94faa0ed45e6a0e984c6544` | clean | 5 | 4 | 0 | 1 | 0.00 |
+| `0xbea11b032bfb6d7e20b9fd975c0211ad81a03a80` | clean | 5 | 5 | 0 | 0 | 0.00 |
+| `0xc004d76c6ff3c3133ea799e1f1dc5bfd59df00cc` | clean | 5 | 3 | 0 | 2 | 0.00 |
+| `0xc1841d6f3cb28915d4ffee440a918337c59a80cc` | clean | 5 | 3 | 0 | 2 | 0.00 |
+| `0xc63ef7da2fa09bdabc159cd4a294dd42c3e84b80` | clean | 5 | 2 | 0 | 3 | 0.00 |
+| `0xc8558f65275eb7c9ad459eebe55e21728bd728c4` | clean | 5 | 4 | 0 | 1 | 0.00 |
+| `0xc90eddf51569270e06270ea98f7efff828dde0cc` | clean | 5 | 3 | 0 | 2 | 0.00 |
+| `0xd1945745fa697d8ea4278b5f4da3ce008025e8c4` | clean | 5 | 3 | 0 | 2 | 0.00 |
+| `0xde6791f85050d27cdc62747917f9c27ef1f040cc` | clean | 5 | 2 | 0 | 3 | 0.00 |
+| `0xe06b74d2bf13e455ffc71020a3e538df1b1c00cc` | clean | 5 | 3 | 0 | 2 | 0.00 |
+| `0xe0e675392fc7cfc614fb4c14ec5e627a3cc3c0cc` | clean | 5 | 2 | 0 | 3 | 0.00 |
+| `0xe778b16562835045bf1752b4359c9bb405cfe8cc` | clean | 5 | 2 | 0 | 3 | 0.00 |
+| `0xe8dfa06c948f457f0fa45ca7ce3736fc74f4d0c4` | clean | 5 | 3 | 0 | 2 | 0.00 |
+| `0xece3a86c1bfe73f74f8feb803756c497a59280cc` | clean | 5 | 3 | 0 | 2 | 0.00 |
+| `0xeeee3da335342996ab288fbcf70fbe5f9ed81040` | clean | 5 | 3 | 0 | 2 | 0.00 |
+| `0xf0930639457a2e64b4fa08fabe055b8dc840cac0` | clean | 5 | 5 | 0 | 0 | 0.00 |
+| `0xf2869e5f41cc054f821f873d928db8996cd980cc` | clean | 5 | 2 | 0 | 3 | 0.00 |
+| `0xf5521c33915995806115bddb668513b08e4a1000` | clean | 5 | 4 | 0 | 1 | 0.00 |
+| `0xfac425daaa5535e351edc816b3efeb860b1e28c4` | clean | 5 | 3 | 0 | 2 | 0.00 |
+| `0xfad27bc5ef16a0a2aa3049953c25a48e8858b0c0` | clean | 5 | 3 | 0 | 2 | 0.00 |
+| `0x15e5e7206c661a1e881f5cd33a94eaf2328fa8cc` | clean | 4 | 2 | 0 | 2 | 0.00 |
+| `0x4cae17bff3afdd70b7db4176a92dd636593e5880` | clean | 3 | 3 | 0 | 0 | 0.00 |
+| `0x51bba15255406cfe7099a42183302640ba7dafdc` | clean | 3 | 2 | 0 | 1 | 0.00 |
+| `0x73055a7006ef788673914c077e56ec0911865040` | clean | 3 | 3 | 0 | 0 | 0.00 |
+| `0x1cfead8e66cebc5e51093dfd247ad34f841740c4` | clean | 2 | 2 | 0 | 0 | 0.00 |
+| `0x0d9ddcc907658e3c61318d0f979f978e600aa880` | clean | 1 | 1 | 0 | 0 | 0.00 |
+| `0x121f94835dab08ebaf084809a97e525b69e400cc` | clean | 1 | 1 | 0 | 0 | 0.00 |
+| `0xf785bb58059fab6fb19bdda2cb9078d9e546efdc` | clean | 1 | 1 | 0 | 0 | 0.00 |
+| `0x00b9072625b8c10d21066e39c6ac5f6d82320fc0` | unknown | 5 | 0 | 0 | 5 | - |
+| `0x02f4d74e76245d249b364203bf4051144c70e080` | unknown | 5 | 0 | 0 | 5 | - |
+| `0x117b211d81951e85a0f6ec0d10ce629030c38fc0` | unknown | 5 | 0 | 0 | 5 | - |
+| `0x1258e5f3c71ca9dce95ce734ba5759532e46d040` | unknown | 5 | 0 | 0 | 5 | - |
+| `0x1e549354366c480cc298919e014fb95ec0a370c0` | unknown | 5 | 0 | 0 | 5 | - |
+| `0x4440854b2d02c57a0dc5c58b7a884562d875c0c4` | unknown | 5 | 0 | 0 | 5 | - |
+| `0x9d11f9505ca92f4b6983c1285d1ac0aaff7ec0c0` | unknown | 5 | 0 | 0 | 5 | - |
+| `0xaa4b4fabf41754e759338778e6031a156eea6acc` | unknown | 5 | 0 | 0 | 5 | - |
+| `0xb1c1fd3e66dde146ef2bd5de8e61b9f8c64f8840` | unknown | 5 | 0 | 0 | 5 | - |
+| `0xb429d62f8f3bffb98cdb9569533ea23bf0ba28cc` | unknown | 5 | 0 | 0 | 5 | 0.00 |
+| `0xc8d077444625eb300a427a6dfb2b1dbf9b159040` | unknown | 5 | 0 | 0 | 5 | - |
+| `0xd33398d46cb5749c7319ae1fabc498cdeb0f0fc0` | unknown | 5 | 0 | 0 | 5 | - |
+| `0xd60d6b218116cfd801e28f78d011a203d2b068cc` | unknown | 5 | 0 | 0 | 5 | 0.00 |
+| `0x2588587e21d5df55c80abccd555c3d9b9365e8c8` | unknown | 4 | 0 | 0 | 4 | - |
+| `0x34a45c6b61876d739400bd71228cbcbd4f53e8cc` | unknown | 4 | 0 | 0 | 4 | 0.00 |
+| `0x3b2b979df21036cee51b8debb13100e2cb8deacc` | unknown | 4 | 0 | 0 | 4 | - |
+| `0x4519e2b040ff1b64fa03abe2aef0bc99d7cceaa8` | unknown | 4 | 0 | 0 | 4 | - |
+| `0x6cabe2fd9fb60c5afcab7de732b0a224fc382eec` | unknown | 4 | 0 | 0 | 4 | - |
+| `0xf8c3f4243c4d8c02831a718a7978fd869f094300` | unknown | 4 | 0 | 0 | 4 | - |
+| `0x9811f10cd549c754fa9e5785989c422a762c28cc` | unknown | 3 | 0 | 0 | 3 | 0.00 |
+| `0x5cd525c621afca515bf58631d4733fba7b72aae4` | unknown | 2 | 0 | 0 | 2 | - |
+| `0x5e5d19d22c85a4aef7c1fdf25fb22a5a38f71040` | unknown | 2 | 0 | 0 | 2 | - |
+| `0xa1b6598f5bd16d44b7774766aac266b5ee6f50cc` | unknown | 2 | 0 | 0 | 2 | - |
+| `0xff0dee5364c5cb56e7a5752f1ab8013d75ad4844` | unknown | 2 | 0 | 0 | 2 | - |
+| `0x061023911da6feb0e829f7c7a13f288a7173a5c7` | unknown | 1 | 0 | 0 | 1 | - |
+| `0x1072ec0c0a02c3112482edbc3c1a2c371c8328cc` | unknown | 1 | 0 | 0 | 1 | - |
+| `0x142a7e2ca5d9497695619e77244f6975e7f44040` | unknown | 1 | 0 | 0 | 1 | - |
+| `0x265f6a4b85747c8231b79c6d72481879c9878040` | unknown | 1 | 0 | 0 | 1 | - |
+| `0x2f7754e19b692c5b7bee4220c90f2c43b17108c4` | unknown | 1 | 0 | 0 | 1 | - |
+| `0x47ec48c74f3069e9ae69406197821996d80200cc` | unknown | 1 | 0 | 0 | 1 | - |
+| `0x6b9d4fafb166548e20c2d0d1fb180098a8808088` | unknown | 1 | 0 | 0 | 1 | - |
+| `0x8f29bd5c8429730fa4c46e6295c4e679ededd0cc` | unknown | 1 | 0 | 0 | 1 | - |
+| `0x9278f6e55ce58519c79dc1ab0ad3b29ea7821040` | unknown | 1 | 0 | 0 | 1 | - |
+| `0x9ea932730a7787000042e34390b8e435dd839040` | unknown | 1 | 0 | 0 | 1 | - |
+| `0xdf8ab9e24e4114bb21df3d1256da2684722ae880` | unknown | 1 | 0 | 0 | 1 | - |
+| `0xf8df392d399af9c1235b02e5df8c56fedb7978cc` | unknown | 1 | 0 | 0 | 1 | - |
+| `0xff34afdcd0f42205432934b118e87a09b2a7a145` | unknown | 1 | 0 | 0 | 1 | - |
+| `0x0e09e1669a5c021a0affff08603f740f2d176488` | unknown | 0 | 0 | 0 | 0 | - |
+| `0x125ca4450aa566011b40c186d17cf79778492888` | unknown | 0 | 0 | 0 | 0 | - |
+| `0x146745d9bb065a93a5428def98da247e942d2888` | unknown | 0 | 0 | 0 | 0 | - |
+| `0x17da3aa3d761ff479277d18c5a11a041a2b2e58b` | unknown | 0 | 0 | 0 | 0 | - |
+| `0x1ab4255ba8ec29cbf9142b78e67b0322b7c1e488` | unknown | 0 | 0 | 0 | 0 | - |
+| `0x1e86a6818f1bc1fe47383d94a16848712d7effff` | unknown | 0 | 0 | 0 | 0 | - |
+| `0x21b3ecfc9f98d0797d61e25d13530193e7fb6888` | unknown | 0 | 0 | 0 | 0 | - |
+| `0x33c30e44a46e6df9eda474e1e26237d523ca2888` | unknown | 0 | 0 | 0 | 0 | - |
+| `0x3d72a3b57038753a89988dc2c06d508ebea42488` | unknown | 0 | 0 | 0 | 0 | - |
+| `0x42c64248fcfa85362b98df308b447f6067d22888` | unknown | 0 | 0 | 0 | 0 | - |
+| `0x4b87cc55fac4b068f5d0ac67bae0e072fc592888` | unknown | 0 | 0 | 0 | 0 | - |
+| `0x4c90037094134c2a8062ee41bfb9c44c9299a888` | unknown | 0 | 0 | 0 | 0 | - |
+| `0x52bf1a8075581c2e40854d3ece7181e1fb41258b` | unknown | 0 | 0 | 0 | 0 | - |
+| `0x5842be67fce7bac0f0d5d497b9310b5e1a9f2488` | unknown | 0 | 0 | 0 | 0 | - |
+| `0x661c7a79b59032b6901d711dafe4e2797e81a58b` | unknown | 0 | 0 | 0 | 0 | - |
+| `0x75340154bf95f1c9f7c57cf71aad9e8d42002888` | unknown | 0 | 0 | 0 | 0 | - |
+| `0x7612840d33203a7a90343cd63c1d189be32b2888` | unknown | 0 | 0 | 0 | 0 | - |
+| `0x77132a6b5760651447da262b1180430ae84e2888` | unknown | 0 | 0 | 0 | 0 | - |
+| `0x79543945c0b40bb8c42936fa83c8a6e8c1d92488` | unknown | 0 | 0 | 0 | 0 | - |
+| `0x8c3c4ba60a8608e8786a09b2f1df4715bd0a2888` | unknown | 0 | 0 | 0 | 0 | - |
+| `0x9388fccc70a90e268dbe8a4fbc5e7024ebf86888` | unknown | 0 | 0 | 0 | 0 | - |
+| `0x96da79edd792862a370fe113434a7e8c23232888` | unknown | 0 | 0 | 0 | 0 | - |
+| `0x9a700f0e8bd77aacce5304cb707c1b7fe9722888` | unknown | 0 | 0 | 0 | 0 | - |
+| `0xa08bb66a01ec12518b09500f2dd0adc3e3192888` | unknown | 0 | 0 | 0 | 0 | - |
+| `0xa17be220bfb2325482b32e5c6e3d7cf2b7702888` | unknown | 0 | 0 | 0 | 0 | - |
+| `0xa1c07422cf2074b493ec756e38c52525aba82888` | unknown | 0 | 0 | 0 | 0 | - |
+| `0xa1d866042c0989570cc35ce102c03d14184ee888` | unknown | 0 | 0 | 0 | 0 | - |
+| `0xa1dfe862f1111f5e9d466fd4d7297d7d4fa76888` | unknown | 0 | 0 | 0 | 0 | - |
+| `0xa27c837fff49db0089f639a5ae2362c17f7b2888` | unknown | 0 | 0 | 0 | 0 | - |
+| `0xa2f810c4ca8adadae2d383ddcb6c95a8d1fa2888` | unknown | 0 | 0 | 0 | 0 | - |
+| `0xa83a79b6f22868f440d33a011c21bd5e0c2f2888` | unknown | 0 | 0 | 0 | 0 | - |
+| `0xac7dd814b74a18639e9dff5c0b8bc350547f8088` | unknown | 0 | 0 | 0 | 0 | - |
+| `0xb08211d57032dd10b1974d4b876851a7f7596888` | unknown | 0 | 0 | 0 | 0 | - |
+| `0xbd864d93f0a3b9b1605ba79d4b809f13d7202488` | unknown | 0 | 0 | 0 | 0 | - |
+| `0xc88db5e503ceff3a9c09850ff325274686ae6488` | unknown | 0 | 0 | 0 | 0 | - |
+| `0xce0b0b122f34153b3f0ded830ea71e91b3aae488` | unknown | 0 | 0 | 0 | 0 | - |
+| `0xce63af36492118cbcc652c740e27b961b0b52888` | unknown | 0 | 0 | 0 | 0 | - |
+| `0xd1e269ece876cae343b3f810c0de660bd2bea488` | unknown | 0 | 0 | 0 | 0 | - |
+| `0xda12f29649d9678ad074bef1a3f171fe890b2888` | unknown | 0 | 0 | 0 | 0 | - |
+| `0xe1bfc7472b7ff094426ace3cecbb54b162a22888` | unknown | 0 | 0 | 0 | 0 | - |
+| `0xeb9b1163b1eb51b00f53a6b2133430bd42832888` | unknown | 0 | 0 | 0 | 0 | - |
+| `0xf70b71605f1c0a8ff7580557645bb7e29fe495c8` | unknown | 0 | 0 | 0 | 0 | - |
+| `0xfb790c7fe24506a9394596056e9276b421c86888` | unknown | 0 | 0 | 0 | 0 | - |
+| `0xfe0fa22ee5d0b60acda3d226bd1adb7312c62888` | unknown | 0 | 0 | 0 | 0 | - |
+
+## Reproduce
+
+```bash
+cd forensics
+bun install
+bun src/scan-wide.ts --chain base --blocks 75000 --per-hook 5 --concurrency 4 \
+  --max-calldata 500 --calldata-attempts 2 --history-workers 3 --pace 150 \
+  --out out/base-scan-wide.json
+```
+
+The exact run used a fixed window and a local cache for iteration:
+
+```bash
+cd forensics
+bun src/scan-wide.ts --chain base --from-block 66330001 --to-block 66405000 \
+  --per-hook 5 --concurrency 4 --max-calldata 500 --calldata-attempts 2 \
+  --history-workers 3 --pace 150 --out out/base-scan-wide.json
+```
+
+`bun test` is offline and does not hit the network. Public RPCs move; a re-run at a later
+block will produce a different N and different swaps.
+
+## RPCs used
+
+The scan rotated free public endpoints and split ranges on caps. These counts are from the
+final replay pass; the earlier swap-fetch and Initialize-history pass was cached and is not
+included (it made roughly 300 publicnode log requests plus a few hundred fallbacks):
+
+| endpoint | requests | ok | failed |
+|---|---:|---:|---:|
+| `base-rpc.publicnode.com` | 516 | 494 | 22 |
+| `base.gateway.tenderly.co` | 610 | 585 | 25 |
+| `base.drpc.org` | 248 | 222 | 26 |
+| `mainnet.base.org` | 222 | 128 | 94 |
+| `1rpc.io/base` | 34 | 2 | 32 |
+| `base.llamarpc.com` | 26 | 1 | 25 |
+
+`mainnet.base.org` refuses `eth_getLogs`; it is used only for calls and receipts. `1rpc` and
+`drpc` cap log ranges at 50/100 blocks and are fallbacks, not primary log sources.
+
+## Files
+
+- `forensics/src/scan-wide.ts` — the scan.
+- `forensics/src/rpc.ts` — rotating free-RPC pool, range splitting, cooldowns.
+- `forensics/src/wide.ts` — sampling and per-hook summary (offline-tested).
+- `forensics/src/replay.ts` — one-swap replay, settlement guards, native-output trace.
+- `forensics/test/wide.test.ts` — offline tests for sampling and classification.
+- `forensics/out/base-scan-wide.json` — raw results for this run.

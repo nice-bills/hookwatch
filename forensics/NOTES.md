@@ -1,6 +1,6 @@
 # Forensics lane — notes
 
-Status: **acceptance passes**. `bun test` is green (39 tests, no network), and
+Status: **acceptance passes**. `bun test` is green (47 tests, no network), and
 `bun src/scan.ts --chain base --blocks 2000` writes a real report at
 `out/base-scan.json` and prints the summary.
 
@@ -12,7 +12,7 @@ private keys.
 ```bash
 cd forensics                 # this folder (the one with package.json)
 bun install                  # required: installs viem; a clean checkout has no node_modules and `bun test` fails without this
-bun test                     # 39 offline tests
+bun test                     # 47 offline tests
 
 # Replay one swap from the public record (Base is the default chain):
 bun src/replay.ts <txHash> --chain base [--rpc <url>] [--pool <poolId>]
@@ -218,6 +218,26 @@ Sepolia values are in `src/chains.ts`.
 - `src/chains.ts` — deployments and public RPCs.
 - `src/abi.ts` — ABI fragments.
 - `src/client.ts` — public-RPC client, retries, pacing.
-- `test/*.test.ts` — 39 offline tests (including the real-receipt regression).
+- `test/*.test.ts` — 47 offline tests (including the real-receipt regression).
 - `test/fixtures/clean-swap-receipt.json` — the real Base receipt above.
 - `out/base-scan.json` — latest real scan.
+
+## Wide scan (5 Dec 2026)
+
+A wider 75,000-block Base scan now lives in `src/scan-wide.ts` (rotating free RPCs,
+`PositionManager` + calldata + `Initialize` history for keys, up to 5 swaps per hook,
+2 re-checks per shortfall). It writes `out/base-scan-wide.json`; the published report is
+`docs/base-scan.md`.
+
+Headline from that run: **of 159 hooks with real trades, 4 settled worse than quoted,
+74 settled clean, 81 could not be checked** (information, not proof). One of the four is a
+0.3% pool-level hook take; the other three are fees applied after the pool paid the router.
+The offline suite is now 47 tests.
+
+```bash
+cd forensics
+bun src/scan-wide.ts --chain base --blocks 75000 --per-hook 5 --concurrency 4 \
+  --max-calldata 500 --calldata-attempts 2 --history-workers 3 --pace 150 \
+  --out out/base-scan-wide.json
+```
+

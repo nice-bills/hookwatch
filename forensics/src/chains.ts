@@ -27,6 +27,8 @@ export interface ChainConfig {
   stateView: `0x${string}`;
   /** Wrapped native currency (used only for display/notes). */
   wrappedNative: `0x${string}`;
+  /** First block the v4 PoolManager existed on this chain (best effort). */
+  v4DeployBlock?: number;
   explorerTx: string;
 }
 
@@ -44,6 +46,11 @@ export const CHAINS: Record<ChainName, ChainConfig> = {
     positionManager: "0x7c5f5a4bbd8fd63184577525326123b519429bdc",
     stateView: "0xa3c0c9b65bad0b08107aa264b0f3db444b867a71",
     wrappedNative: "0x4200000000000000000000000000000000000006",
+    // PoolManager bytecode first appears around Base block 25,351,000
+    // (checked 5 Dec 2026 via eth_getCode on an archive RPC; publicnode
+    // returns 0x for blocks its archive does not serve, so it under-reports
+    // the deployment height). 25,350,000 is a safe floor.
+    v4DeployBlock: 25_350_000,
     explorerTx: "https://basescan.org/tx/",
   },
   sepolia: {

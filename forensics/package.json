@@ -7,7 +7,8 @@
   "scripts": {
     "test": "bun test",
     "replay": "bun src/replay.ts",
-    "scan": "bun src/scan.ts"
+    "scan": "bun src/scan.ts",
+    "scan-wide": "bun src/scan-wide.ts"
   },
   "dependencies": {
     "viem": "^2.40.0"

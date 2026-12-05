@@ -48,6 +48,8 @@ export interface ReplayClient {
   getLogs(args: any): Promise<readonly any[]>;
   call(args: any): Promise<{ data?: Hex }>;
   readContract(args: any): Promise<any>;
+  /** Optional raw JSON-RPC escape hatch (used for exact topic filtering). */
+  request?(args: { method: string; params: unknown[] }): Promise<any>;
 }
 
 export interface ReplayOptions {
@@ -56,6 +58,8 @@ export interface ReplayOptions {
   txHash: Hex;
   /** Select a specific pool when the transaction swaps more than one. */
   poolId?: Hex;
+  /** A PoolKey already recovered by the caller (skips key discovery). */
+  poolKey?: PoolKey;
   /** Politeness delay before each RPC call (0 for one-off CLI use). */
   paceMs?: number;
   toleranceBps?: number;
@@ -76,6 +80,12 @@ export interface ReplayResult {
   hookTakeFromEvent: string | null;
   gapVsQuote: string | null;
   gapBps: number | null;
+  /**
+   * Native-ETH output only: the amount of WETH unwrapped in the receipt after
+   * this swap (from ERC20 Transfer-to-zero logs). Information only: the ETH
+   * recipient is not observable, so the verdict remains unknown.
+   */
+  nativeUnwrapped: string | null;
   /**
    * True when no earlier PoolManager event touched this pool in the block.
    * Pool-level only: hook storage, block.timestamp / block.number and the
@@ -134,6 +144,62 @@ function collectSwaps(receipt: any, chain: ChainConfig): SwapEntry[] {
   return out;
 }
 
+/**
+ * Fetch every PoolManager log for one pool in one block.
+ *
+ * The raw `topics: [null, poolId]` filter is sent verbatim when the client
+ * supports `request` (the viem `getLogs` action ignores a `topics` argument).
+ * Public RPCs sometimes ignore the second topic too, so the result is filtered
+ * client-side by topic1. This makes `poolStateUnchanged` a per-pool check
+ * instead of "any PoolManager event anywhere in the block".
+ */
+async function fetchPoolBlockLogs(
+  client: ReplayClient,
+  chain: ChainConfig,
+  block: bigint,
+  poolId: Hex,
+): Promise<Array<{ logIndex?: number | null; topics?: readonly Hex[] }>> {
+  let logs: any[];
+  if (typeof client.request === "function") {
+    const blockHex = `0x${block.toString(16)}`;
+    logs = await client.request({
+      method: "eth_getLogs",
+      params: [
+        {
+          address: chain.poolManager,
+          topics: [null, poolId],
+          fromBlock: blockHex,
+          toBlock: blockHex,
+        },
+      ],
+    });
+  } else {
+    logs = [
+      ...(await client.getLogs({
+        address: chain.poolManager,
+        fromBlock: block,
+        toBlock: block,
+        topics: [null, poolId],
+      })),
+    ];
+  }
+  const wanted = poolId.toLowerCase();
+  return logs
+    .filter((l) => {
+      const topic1 = l?.topics?.[1];
+      // A fixture log without topics represents a pool event; keep it.
+      if (topic1 === undefined || topic1 === null) return true;
+      return String(topic1).toLowerCase() === wanted;
+    })
+    .map((l) => ({
+      ...l,
+      logIndex:
+        l?.logIndex === null || l?.logIndex === undefined
+          ? l.logIndex
+          : Number(l.logIndex),
+    }));
+}
+
 export async function replayTransaction(
   opts: ReplayOptions,
 ): Promise<ReplayResult> {
@@ -145,10 +211,18 @@ export async function replayTransaction(
   const notes: string[] = [];
 
   await pace();
-  const tx = await client.getTransaction({ hash: txHash });
-  await pace();
   const receipt = await client.getTransactionReceipt({ hash: txHash });
   const block: bigint = receipt.blockNumber;
+
+  // The transaction itself is only needed for its calldata (key recovery) and
+  // the final user address. When the caller already has the PoolKey we can
+  // skip it and read the same address from the receipt.
+  let tx: any = null;
+  if (!opts.poolKey) {
+    await pace();
+    tx = await client.getTransaction({ hash: txHash });
+  }
+  const txFrom: string | null = tx?.from ?? receipt.from ?? null;
 
   if (receipt.status && receipt.status !== "success") {
     notes.push(
@@ -194,26 +268,40 @@ export async function replayTransaction(
   }
 
   // --- PoolKey / hook -----------------------------------------------------
-  const resolution = await resolvePoolKey({
-    client,
-    chain,
-    poolId: args.id,
-    blockNumber: block,
-    txInput: tx.input,
-    pace,
-  });
-  notes.push(...resolution.notes);
-  let key = resolution.key;
-  if (key && computePoolId(key).toLowerCase() !== args.id.toLowerCase()) {
-    notes.push(
-      "recovered PoolKey does not hash to the Swap event pool id; ignoring it",
-    );
-    key = null;
+  let key: PoolKey | null = null;
+  let poolKeySource = "caller";
+  if (opts.poolKey) {
+    if (computePoolId(opts.poolKey).toLowerCase() === args.id.toLowerCase()) {
+      key = opts.poolKey;
+    } else {
+      notes.push(
+        "caller-supplied PoolKey does not hash to the Swap event pool id; ignoring it",
+      );
+    }
   }
   if (!key) {
-    notes.push(
-      "could not recover the PoolKey from Initialize logs, transaction calldata or PositionManager; hook and settlement unknown",
-    );
+    const resolution = await resolvePoolKey({
+      client,
+      chain,
+      poolId: args.id,
+      blockNumber: block,
+      txInput: tx?.input,
+      pace,
+    });
+    notes.push(...resolution.notes);
+    key = resolution.key;
+    poolKeySource = resolution.source;
+    if (key && computePoolId(key).toLowerCase() !== args.id.toLowerCase()) {
+      notes.push(
+        "recovered PoolKey does not hash to the Swap event pool id; ignoring it",
+      );
+      key = null;
+    }
+    if (!key) {
+      notes.push(
+        "could not recover the PoolKey from Initialize logs, transaction calldata or PositionManager; hook and settlement unknown",
+      );
+    }
   }
   const perms = key ? hookPermissions(key.hooks) : null;
 
@@ -239,14 +327,9 @@ export async function replayTransaction(
   } else {
     try {
       await pace();
-      const blockLogs = await client.getLogs({
-        address: chain.poolManager,
-        fromBlock: block,
-        toBlock: block,
-        topics: [null, args.id],
-      });
+      const blockLogs = await fetchPoolBlockLogs(client, chain, block, args.id);
       poolStateUnchanged = !hasEarlierPoolLog(
-        blockLogs as Array<{ logIndex?: number | null }>,
+        blockLogs,
         Number(targetLogIndex),
       );
       if (!poolStateUnchanged) {
@@ -313,35 +396,86 @@ export async function replayTransaction(
     recipient: null,
     transferCount: 0,
   };
+  let nativeUnwrapped: bigint | null = null;
   if (key && direction && outputCurrency) {
+    // Only transfers after this swap can belong to it. If the same pool is
+    // swapped again later in the transaction, stop at that next swap.
+    const selectedIndex = Number(selected.log.logIndex ?? -1);
+    const nextSamePool = allSwaps
+      .filter(
+        (s) =>
+          s.args.id.toLowerCase() === args.id.toLowerCase() &&
+          Number(s.log.logIndex ?? -1) > selectedIndex,
+      )
+      .map((s) => Number(s.log.logIndex ?? -1))
+      .sort((a, b) => a - b)[0];
+    const transfers = receipt.logs
+      .filter((l: any) => {
+        const index = Number(l.logIndex ?? -1);
+        return (
+          index > selectedIndex &&
+          (nextSamePool === undefined || index < nextSamePool)
+        );
+      })
+      .map((l: any) => decodeTransferLog(l as RawLog))
+      .filter((t: any): t is NonNullable<typeof t> => t !== null);
+
     if (outputCurrency.toLowerCase() === NATIVE_CURRENCY) {
       notes.push(
         "output currency is native ETH: public RPC receipts carry no ETH transfer logs and trace_* is not available, so settled is unknown",
       );
+      // Best effort: a v4 native-output swap unwraps WETH inside PoolManager,
+      // which emits an ERC20 Transfer to the zero address. That shows how much
+      // WETH was unwrapped, not who received the ETH, so it stays information
+      // only and cannot turn the verdict into clean/shortfall.
+      const weth = chain.wrappedNative.toLowerCase();
+      const zero = "0x0000000000000000000000000000000000000000";
+      let burned = 0n;
+      for (const t of transfers) {
+        if (
+          t.token.toLowerCase() === weth &&
+          t.to.toLowerCase() === zero
+        ) {
+          burned += t.value;
+        }
+      }
+      if (burned > 0n) {
+        nativeUnwrapped = burned;
+        notes.push(
+          `native output: ${burned} WETH was unwrapped after this swap (ERC20 Transfer to 0x0); the ETH recipient is not observable from receipt logs, so this stays information only`,
+        );
+      }
     } else {
-      // Only transfers after this swap can belong to it. If the same pool is
-      // swapped again later in the transaction, stop at that next swap.
-      const selectedIndex = Number(selected.log.logIndex ?? -1);
-      const nextSamePool = allSwaps
-        .filter(
-          (s) =>
-            s.args.id.toLowerCase() === args.id.toLowerCase() &&
-            Number(s.log.logIndex ?? -1) > selectedIndex,
-        )
-        .map((s) => Number(s.log.logIndex ?? -1))
-        .sort((a, b) => a - b)[0];
-      const transfers = receipt.logs
-        .filter((l: any) => {
-          const index = Number(l.logIndex ?? -1);
-          return (
-            index > selectedIndex &&
-            (nextSamePool === undefined || index < nextSamePool)
-          );
-        })
-        .map((l: any) => decodeTransferLog(l as RawLog))
-        .filter((t: any): t is NonNullable<typeof t> => t !== null);
-      const candidates = uniqueAddresses([tx.from, args.sender]);
+      const candidates = uniqueAddresses(
+        [txFrom, args.sender].filter((a): a is string => Boolean(a)),
+      );
       settledInfo = selectSettled(transfers, outputCurrency, candidates);
+
+      // The Swap event is the pool's own accounting. If the PoolManager did
+      // not actually transfer that much of the output token after the swap,
+      // the difference was settled internally (ERC-6909 claims, an existing
+      // PoolManager balance, or a claim-based take). Such a trade has no
+      // observable ERC20 settlement and must not become a false shortfall.
+      const pm = chain.poolManager.toLowerCase();
+      let poolOutflow = 0n;
+      for (const t of transfers) {
+        if (
+          t.token.toLowerCase() === outputCurrency.toLowerCase() &&
+          t.from.toLowerCase() === pm
+        ) {
+          poolOutflow += t.value;
+        }
+      }
+      if (
+        direction &&
+        poolOutflow > 0n &&
+        poolOutflow * 100n < direction.eventOut * 99n
+      ) {
+        notes.push(
+          `PoolManager transferred only ${poolOutflow} of the ${direction.eventOut} Swap-event output after this swap; the rest was not an ERC20 transfer (likely ERC-6909 claim or internal balance), so settlement is not attributable`,
+        );
+        settledInfo = { settled: null, recipient: null, transferCount: 0 };
+      }
 
       // A transfer larger than the pool's own Swap-event output cannot be this
       // swap's settlement; it is an unrelated transfer in the same receipt.
@@ -416,17 +550,18 @@ export async function replayTransaction(
     hookTakeFromEvent: amount(comparison.hookTakeFromEvent),
     gapVsQuote: amount(comparison.gapVsQuote),
     gapBps: comparison.gapBps,
+    nativeUnwrapped: amount(nativeUnwrapped),
     poolStateUnchanged,
     verdict: comparison.verdict,
     notes,
     poolKey: key,
-    poolKeySource: resolution.source,
+    poolKeySource,
     inputCurrency,
     outputCurrency,
     fee: key?.fee ?? null,
     tickSpacing: key?.tickSpacing ?? null,
     swapSender: args.sender,
-    txFrom: tx.from,
+    txFrom,
     settledRecipient: settledInfo.recipient,
     settledTransferCount:
       settledInfo.settled === null ? null : settledInfo.transferCount,
