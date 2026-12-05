@@ -26,3 +26,14 @@ Run: `cd ens && RPC_URL=… HOOKWATCH_KEY_FILE=… bun src/live.ts` (idempotent;
   - `fe0f9f28128bfcbb1f4e3da46a68faa510490044.hooks.hookwatch.eth` → `clean`
 - Agent seats: `canary.hookwatch.eth` (ERC-8004 agent 11731) and `trader.hookwatch.eth` (ERC-8004 agent 11732), with ENSIP-26 `agent-context`, ENSIP-25 `agent-registration` and an addr record.
 - Second agent run: the trader refused the planted hook **by its ENS name** (`ens+onchain`). [swap tx](https://sepolia.etherscan.io/tx/0x9e40821f5aa94437e2eb62ed976051f7cd8abcff6c83e1fce2a7ede47333f3df)
+
+## Uniswap Trading API cross-check
+
+In `--live` mode the trader also asks Uniswap's Trading API for its own best route, then runs every hook on that route through Hook Watch before trusting it. Key: `UNISWAP_API_KEY`, `UNISWAP_API_KEY_FILE`, or `~/.config/hookwatch/uniswap-api-key` (never printed or logged).
+
+Third run (proof #3, [planted-hook tx](https://sepolia.etherscan.io/tx/0xc730c689846575621c132650b1f75619fd5ff536d45a0ede871cc509776378a6), [trader swap tx](https://sepolia.etherscan.io/tx/0xcd3456be2d70c677b59f7574555bafdc5c6d61e9bd0d08a3b642ea1868122827)):
+
+- Uniswap's route: 100% through the no-hook pool, 0.99205 hwETH for 1 hwUSD. Hook Watch: every hook on the route is clean.
+- Hook Watch's own clean route (disclosed-fee hook pool): 0.99303 hwETH, about 0.001 hwETH better than Uniswap's.
+- Per-pool prices still come from the on-chain V4Quoter: the Trading API returns one best route across all pools, so it cannot price a specific pool.
+- ENS mirror re-synced after the run: [disclosed-fee](https://sepolia.etherscan.io/tx/0xc31a95beebdcd140a777edba6033f04d36266e4a143a239008c44153ca9ea13f), [planted](https://sepolia.etherscan.io/tx/0x1a73498009ea50d591b45ecece22b491f857dd9356aa6169f5ff68307c7c29dd).

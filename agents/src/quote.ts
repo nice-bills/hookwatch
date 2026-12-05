@@ -1,12 +1,12 @@
 import type { Address } from "viem";
 import type { ChainClient, Pool } from "./types";
 
-export type QuoteSource = "trading-api" | "onchain";
+export type QuoteSource = "onchain";
 
 export type QuoteResult = {
   amountOut: bigint;
   source: QuoteSource;
-  /** Set when the Trading API failed and the on-chain quoter was used instead. */
+  /** Extra context, e.g. "quote reverted". */
   note?: string;
 };
 
@@ -23,11 +23,19 @@ export type TradingApiQuoteArgs = {
   fetchImpl?: typeof fetch;
 };
 
+export type TradingApiRoute = {
+  amountOut: bigint;
+  /** Every v4 hook Uniswap's route passes through (zero address = a pool with no hook). */
+  hooks: Address[];
+  /** Uniswap's human-readable route, e.g. "[v4] 100.00% = [0.3%] [60] [0x00..] 0x3eab..". */
+  routeString?: string;
+};
+
 /**
  * POST {tradingApi}/quote. Uniswap's response wraps the amount in a few possible
  * places across API versions, so the parser is tolerant; it never guesses a price.
  */
-export async function tradingApiQuote(args: TradingApiQuoteArgs): Promise<bigint> {
+export async function tradingApiQuote(args: TradingApiQuoteArgs): Promise<TradingApiRoute> {
   const fetchImpl = args.fetchImpl ?? fetch;
   const url = `${args.endpoint.replace(/\/+$/, "")}/quote`;
   const body = {
@@ -63,47 +71,52 @@ export async function tradingApiQuote(args: TradingApiQuoteArgs): Promise<bigint
   if (amount === undefined || amount === null) {
     throw new Error("Trading API response had no output amount");
   }
-  return BigInt(amount);
+  const hooks: Address[] = [];
+  const legs: any[] = Array.isArray(json?.quote?.route) ? json.quote.route.flat() : [];
+  for (const leg of legs) {
+    const hook = leg?.hooks ?? leg?.poolKey?.hooks;
+    if (leg?.type === "v4-pool" && typeof hook === "string" && !hooks.includes(hook as Address)) {
+      hooks.push(hook as Address);
+    }
+  }
+  return { amountOut: BigInt(amount), hooks, routeString: json?.quote?.routeString };
 }
 
 export type CreateQuoteFnOptions = {
   chain: ChainClient;
-  tradingApiUrl: string;
-  apiKey?: string;
-  chainId: number;
-  swapper: Address;
-  fetchImpl?: typeof fetch;
 };
 
 /**
- * The trader's price source: Uniswap Trading API when UNISWAP_API_KEY is set,
- * otherwise (or after an API error) the on-chain V4Quoter through the chain client.
+ * Per-pool price source for ranking: always the on-chain V4Quoter, pool by pool.
+ * The Trading API returns Uniswap's best route across all pools, so it cannot price
+ * one specific pool; it is used as a cross-check instead (see checkUniswapRoute).
  */
 export function createQuoteFn(opts: CreateQuoteFnOptions): QuoteFn {
   return async (pool, zeroForOne, amountIn) => {
-    if (opts.apiKey) {
-      try {
-        const amountOut = await tradingApiQuote({
-          endpoint: opts.tradingApiUrl,
-          apiKey: opts.apiKey,
-          chainId: opts.chainId,
-          tokenIn: zeroForOne ? pool.currency0 : pool.currency1,
-          tokenOut: zeroForOne ? pool.currency1 : pool.currency0,
-          amountIn,
-          swapper: opts.swapper,
-          fetchImpl: opts.fetchImpl,
-        });
-        return { amountOut, source: "trading-api" };
-      } catch (error) {
-        const amountOut = await opts.chain.quote(pool, zeroForOne, amountIn);
-        return {
-          amountOut,
-          source: "onchain",
-          note: `Trading API failed (${(error as Error).message}); used V4Quoter`,
-        };
-      }
-    }
     const amountOut = await opts.chain.quote(pool, zeroForOne, amountIn);
     return { amountOut, source: "onchain" };
   };
+}
+
+export type UniswapRouteCheck = {
+  route: TradingApiRoute;
+  /** Hooks on Uniswap's route that Hook Watch has flagged. Empty = route is clean. */
+  flaggedHooks: Address[];
+};
+
+/**
+ * Ask Uniswap's Trading API for its own best route, then run every hook on that route
+ * through Hook Watch. This is the guard an agent would put in front of the Trading API:
+ * if Uniswap would route through a flagged hook, say so before signing anything.
+ */
+export async function checkUniswapRoute(
+  args: TradingApiQuoteArgs & { isFlagged: (hook: Address) => Promise<boolean> },
+): Promise<UniswapRouteCheck> {
+  const route = await tradingApiQuote(args);
+  const flaggedHooks: Address[] = [];
+  for (const hook of route.hooks) {
+    if (/^0x0{40}$/i.test(hook)) continue;
+    if (await args.isFlagged(hook)) flaggedHooks.push(hook);
+  }
+  return { route, flaggedHooks };
 }

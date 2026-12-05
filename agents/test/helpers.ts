@@ -35,12 +35,7 @@ export function fixture(overrides: { logger?: RunLogger; getText?: EnsTextGetter
       deployment.hooks.find((h) => hookEnsName(h.address) === name || h.ensName === name)?.ensStatus ??
       null);
   const lookupHookStatus = createHookStatusLookup({ chain, ensNames, getText });
-  const quote = createQuoteFn({
-    chain,
-    tradingApiUrl: "https://trade-api.example/v1",
-    chainId: 11155111,
-    swapper: chain.account(),
-  });
+  const quote = createQuoteFn({ chain });
   return { deployment, chain, logger, lookupHookStatus, quote };
 }
 

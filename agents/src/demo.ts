@@ -1,4 +1,6 @@
 #!/usr/bin/env bun
+import { existsSync, readFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import { getAddress, parseUnits, type Address } from "viem";
 import { runCanary } from "./agentA";
@@ -15,7 +17,7 @@ import { createEnsTextGetter, hookEnsName, hooksNamespace } from "./ens";
 import { deterministicExplanation, explainDecision } from "./llm";
 import { agentEnsNames, RunLogger } from "./log";
 import { createHookStatusLookup, type EnsTextGetter } from "./lookup";
-import { createQuoteFn } from "./quote";
+import { checkUniswapRoute, createQuoteFn } from "./quote";
 import { isZeroAddress, type ChainClient, type TokenInfo } from "./types";
 import { bpsAsPercent, formatAmount, sepoliaTxLink } from "./util";
 
@@ -170,13 +172,10 @@ async function main(): Promise<void> {
 
   const lookupHookStatus = createHookStatusLookup({ chain, ensNames, getText });
 
-  const quote = createQuoteFn({
-    chain,
-    tradingApiUrl: config.uniswap.tradingApi,
-    apiKey: dry ? undefined : process.env.UNISWAP_API_KEY,
-    chainId: deployment.chainId,
-    swapper: chain.account(),
-  });
+  const quote = createQuoteFn({ chain });
+  // Uniswap only indexes the real Sepolia pools, so the Trading API cross-check runs
+  // in --live mode only. The key is read from a file and never printed or logged.
+  const uniswapApiKey = live ? readUniswapApiKey() : undefined;
 
   const tokens = Object.values(deployment.tokens);
   const allPools = deployment.pools;
@@ -284,6 +283,46 @@ async function main(): Promise<void> {
     );
   }
 
+  if (uniswapApiKey) {
+    try {
+      const check = await checkUniswapRoute({
+        endpoint: config.uniswap.tradingApi,
+        apiKey: uniswapApiKey,
+        chainId: deployment.chainId,
+        tokenIn: tokenIn.address,
+        tokenOut: tokenOut.address,
+        amountIn,
+        swapper: chain.account(),
+        isFlagged: async (hook) => (await lookupHookStatus(hook)).flagged,
+      });
+      const via = check.route.hooks
+        .map((h) => (isZeroAddress(h) ? "no-hook pool" : hookEnsName(h)))
+        .join(", ");
+      const verdict =
+        check.flaggedHooks.length > 0
+          ? `WARNING: route uses flagged hook ${check.flaggedHooks.map((h) => hookEnsName(h)).join(", ")}`
+          : "every hook on the route is clean";
+      console.log(
+        `[uniswap] Trading API best route: ${formatAmount(check.route.amountOut, tokenOut.decimals)} ${tokenOut.symbol} via ${via || "unknown pool"} — Hook Watch: ${verdict}`,
+      );
+      if (trader.outcome === "swapped" && trader.quoted !== undefined) {
+        const diff = trader.quoted - check.route.amountOut;
+        const word = diff > 0n ? "better than" : diff < 0n ? "worse than" : "equal to";
+        console.log(
+          `[uniswap] Hook Watch's clean route is ${word} Uniswap's by ${formatAmount(diff < 0n ? -diff : diff, tokenOut.decimals)} ${tokenOut.symbol}`,
+        );
+      }
+      logger.log("system", "uniswap-route", {
+        amountOut: check.route.amountOut.toString(),
+        hooks: check.route.hooks,
+        flaggedHooks: check.flaggedHooks,
+        routeString: check.route.routeString ?? null,
+      });
+    } catch (error) {
+      console.log(`[uniswap] Trading API cross-check unavailable: ${(error as Error).message}`);
+    }
+  }
+
   if (trader.outcome === "swapped" && trader.chosen) {
     const outToken = outputTokenFor(trader.chosen, tokens);
     console.log(
@@ -324,3 +363,13 @@ main().catch((error) => {
   console.error(`demo failed: ${(error as Error).message}`);
   process.exitCode = 1;
 });
+
+/** UNISWAP_API_KEY, else UNISWAP_API_KEY_FILE, else ~/.config/hookwatch/uniswap-api-key. */
+function readUniswapApiKey(): string | undefined {
+  if (process.env.UNISWAP_API_KEY) return process.env.UNISWAP_API_KEY.trim();
+  const file =
+    process.env.UNISWAP_API_KEY_FILE ?? join(homedir(), ".config/hookwatch/uniswap-api-key");
+  if (!existsSync(file)) return undefined;
+  const key = readFileSync(file, "utf8").trim();
+  return key || undefined;
+}
