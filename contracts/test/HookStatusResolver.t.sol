@@ -116,6 +116,23 @@ contract HookStatusResolverTest is Test, Deployers {
         assertEq(_addr(hook), hook);
     }
 
+    function test_multicall_answersEachCall() public {
+        address hook = _deployDodging(1800, 3);
+        hookWatch.guardedSwap(_pool(hook), true, AMT, 0, IHookWatch.Mode.Report, "");
+
+        bytes[] memory calls = new bytes[](3);
+        calls[0] = abi.encodeWithSelector(TEXT, bytes32(0), "hookwatch.status");
+        calls[1] = abi.encodeWithSelector(ADDR, bytes32(0));
+        calls[2] = abi.encodeWithSelector(bytes4(0x12345678));
+        bytes memory out = resolver.resolve(_dnsName(hook), abi.encodeWithSelector(bytes4(0xac9650d8), calls));
+        bytes[] memory results = abi.decode(out, (bytes[]));
+
+        assertEq(results.length, 3);
+        assertEq(abi.decode(results[0], (string)), "flagged");
+        assertEq(abi.decode(results[1], (address)), hook);
+        assertEq(results[2].length, 0);
+    }
+
     function test_agentContext_carriesLiveValues() public {
         address hook = _deployDodging(1800, 3);
         PoolKey memory k = _pool(hook);

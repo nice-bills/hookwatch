@@ -29,6 +29,7 @@ contract HookStatusResolver is IExtendedResolver {
 
     bytes4 private constant TEXT_SELECTOR = 0x59d1d43c; // text(bytes32,string)
     bytes4 private constant ADDR_SELECTOR = 0x3b3b57de; // addr(bytes32)
+    bytes4 private constant MULTICALL_SELECTOR = 0xac9650d8; // multicall(bytes[])
 
     bytes32 private constant STATUS_KEY = keccak256("hookwatch.status");
     bytes32 private constant CLEAN_KEY = keccak256("hookwatch.clean");
@@ -50,23 +51,45 @@ contract HookStatusResolver is IExtendedResolver {
 
     /// @inheritdoc IExtendedResolver
     /// @dev Returns empty bytes for a non-hook label and for any function other than the
-    ///      `text` and `addr` profiles.
+    ///      `text` and `addr` profiles. `multicall(bytes[])` batches (used by the Universal
+    ///      Resolver and the ENS app) are answered call by call.
     function resolve(bytes calldata name, bytes calldata data) external view returns (bytes memory) {
         (address hook, bool ok) = _hookFromName(name);
         if (!ok || data.length < 4) return "";
 
-        bytes4 selector = bytes4(data[:4]);
+        if (bytes4(data[:4]) == MULTICALL_SELECTOR) {
+            bytes[] memory calls = abi.decode(data[4:], (bytes[]));
+            bytes[] memory results = new bytes[](calls.length);
+            for (uint256 i = 0; i < calls.length; i++) {
+                results[i] = _resolveOne(hook, calls[i]);
+            }
+            return abi.encode(results);
+        }
+        return _resolveOne(hook, data);
+    }
+
+    function _resolveOne(address hook, bytes memory data) private view returns (bytes memory) {
+        if (data.length < 4) return "";
+        bytes4 selector = bytes4(data);
         if (selector == ADDR_SELECTOR) {
             if (data.length != 36) return "";
             return abi.encode(hook);
         }
         if (selector == TEXT_SELECTOR) {
             if (data.length < 68) return "";
-            (bytes32 node, string memory key) = abi.decode(data[4:], (bytes32, string));
-            node; // the node is implied by `name`; the key is what callers ask for
+            // The node is implied by `name`; only the key matters.
+            (, string memory key) = abi.decode(_args(data), (bytes32, string));
             return abi.encode(_text(hook, key));
         }
         return "";
+    }
+
+    /// @dev `data` without its 4-byte selector.
+    function _args(bytes memory data) private pure returns (bytes memory out) {
+        out = new bytes(data.length - 4);
+        for (uint256 i = 0; i < out.length; i++) {
+            out[i] = data[i + 4];
+        }
     }
 
     /// @notice ERC-165: this resolver implements ENSIP-10 `IExtendedResolver`.
