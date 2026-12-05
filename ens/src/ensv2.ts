@@ -105,21 +105,25 @@ export async function waitForCommitmentAge(
   minAge: bigint,
   log: (message: string) => void = () => {},
 ): Promise<void> {
-  for (;;) {
-    const [committedAt, block] = await Promise.all([
-      client.readContract({
-        address: ENS_SEPOLIA.ethRegistrar,
-        abi: ethRegistrarAbi,
-        functionName: 'commitmentAt',
-        args: [commitment],
-      }),
-      client.getBlock({ blockTag: 'latest' }),
-    ])
-    // commitmentAt is 0 for an unknown commitment; a zero time means "ready".
-    const readyAt = committedAt === 0n ? 0n : committedAt + minAge
-    const remaining = readyAt > block.timestamp ? readyAt - block.timestamp : 0n
-    if (remaining === 0n) return
+  const committedAt = await client.readContract({
+    address: ENS_SEPOLIA.ethRegistrar,
+    abi: ethRegistrarAbi,
+    functionName: 'commitmentAt',
+    args: [commitment],
+  })
+  // commitmentAt is 0 for an unknown commitment; nothing to wait for then.
+  if (committedAt === 0n) return
 
+  // The registrar requires block.timestamp > commitmentAt + MIN_COMMITMENT_AGE
+  // (exactly minAge later still reverts). Wait for a *block* to pass that point:
+  // on a live chain blocks arrive every ~12s, and the chain timestamp drives the
+  // countdown, so a reveal cannot be sent early.
+  const target = committedAt + minAge + 1n
+  for (;;) {
+    const block = await client.getBlock({ blockTag: 'latest' })
+    if (block.timestamp >= target) return
+
+    const remaining = target > block.timestamp ? target - block.timestamp : 1n
     const shown = remaining > 60n ? `${remaining / 60n}m ${remaining % 60n}s` : `${remaining}s`
     log(`waiting for MIN_COMMITMENT_AGE: ${shown} left`)
     await sleep(Number(remaining > 5n ? 5n : remaining) * 1000 + 250)

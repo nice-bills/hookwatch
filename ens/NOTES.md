@@ -34,6 +34,7 @@ bun src/setup.ts                # full local setup on an anvil already on :8548;
 bun src/keeper.ts               # sync every hook in hooksSeen() into ENS
 bun src/keeper.ts 0x<40 hex>    # sync one hook
 bun src/lookup.ts 0x<40 hex>    # agent-side lookup (exit 2 when the hook has no ENS record)
+bun src/live.ts                 # real-network setup + keeper (RPC_URL + HOOKWATCH_KEY_FILE; see "Live mode")
 ```
 
 `./run-spike.sh` refuses to run if something already owns port 8548; stops its
@@ -67,6 +68,13 @@ Acceptance output of the spike ends with:
 | `HOOKWATCH_LOG_CHUNK` | `50000` | `eth_getLogs` range size (lower it if the RPC caps ranges lower) |
 | `ENS_RESOLVER`, `ENS_HOOKS_REGISTRY`, `ENS_HOOK_REGISTRY` | from `deployments.local.json` | address overrides |
 | `ENS_DEPLOYMENTS` | `deployments.local.json` | deployment file path |
+| `HOOKWATCH_KEY_FILE` | — | **live mode only**: path to the wallet key file |
+| `HOOKWATCH_ALLOW_ANVIL` | — | `1` only in `test/live.test.ts`: permits fork anvil helpers |
+| `ENS_LIVE_DEPLOYMENTS` | `deployments.live.json` | live-mode deployment output |
+| `CANARY_ADDRESS`, `TRADER_ADDRESS` | live wallet | agent seat wallets |
+| `CANARY_AGENT_ENDPOINT`, `TRADER_AGENT_ENDPOINT` | empty | ENSIP-26 endpoints |
+| `CANARY_URL`, `TRADER_URL` | `<HOOKWATCH_URL>/agents/<seat>` | seat URLs |
+| `CANARY_AGENT_ID`, `TRADER_AGENT_ID` | from ENS `agent-id` | pin an ERC-8004 id |
 
 ## What was built
 
@@ -177,7 +185,10 @@ keeper's key list) are read like any other text record.
 | `src/client.ts`, `src/anvil.ts` | viem clients, test-only anvil fork helper |
 | `src/ensv2.ts` | registrar, factory, resolver, registry operations |
 | `src/spike.ts` | step-1 spike |
-| `src/setup.ts` | full local deployment + seed + first keeper run |
+| `src/setup.ts` | full local deployment + seed + seats + first keeper run |
+| `src/live.ts` | real-network setup + keeper (key file, no anvil, waits commitment) |
+| `src/seats.ts` | canary/trader agent seats, ENSIP-25 keys, root records |
+| `src/erc8004.ts` | ERC-8004 identity probe/registration/reuse |
 | `src/keeper.ts` | live keeper (record mirroring, role check) |
 | `src/lookup.ts` | `lookupHookStatus` for agents |
 | `contracts/src/MockHookWatch.sol` | read-compatible stand-in for tests |
@@ -212,3 +223,70 @@ Acceptance after the fixes: `bun test` 29 pass / 0 fail; `./run-spike.sh` exit 0
 - `bun src/setup.ts` needs a deployed router (from `../deployments/11155111.json` or `HOOKWATCH_ADDRESS`); pass `--mock` to use the seeded MockHookWatch instead.
 - Tests no longer rewrite `deployments.local.json`.
 - The keeper scans proof logs from the router deploy block (`deployBlock` in the deployment record, or `HOOKWATCH_FROM_BLOCK`), and skips the scan when the shortfall count in ENS is unchanged.
+
+## Live mode (real Sepolia, no anvil)
+
+```bash
+RPC_URL=https://sepolia.gateway.tenderly.co \
+HOOKWATCH_KEY_FILE=/secure/path/sepolia.key \
+bun src/live.ts
+```
+
+- The wallet is read from the file at `HOOKWATCH_KEY_FILE` (bare `0x…` hex or a
+  JSON object with `privateKey`); its contents are never logged or copied.
+- `RPC_URL` is required (no localhost fallback) and **chainId 1 is always
+  refused**.
+- No `anvil_*` / `evm_*` calls: no funding, no delegation clearing, no clock
+  jump. The `.eth` commit/reveal really waits `MIN_COMMITMENT_AGE` with a
+  countdown (the registrar needs a block timestamp strictly greater than
+  `commitmentAt + minAge`).
+- Every transaction is printed as
+  `https://sepolia.etherscan.io/tx/<hash>` (including the ERC-8004
+  registration).
+- MockUSDC is minted only when the root name still has to be registered (the
+  Sepolia fee is a few test USDC).
+- Idempotent: an existing `hookwatch.eth` owned by this wallet, the
+  resolver/registry proxies, the `hooks.*` subtree, the seats and unchanged
+  records are reused. A second run sends **zero transactions**.
+- `HOOKWATCH_ALLOW_ANVIL=1` is a fork-test-only escape hatch (used by
+  `test/live.test.ts`): it re-enables `anvil_setCode` / `anvil_setBalance` /
+  `evm_increaseTime`. It is refused unless the RPC is localhost and never
+  permits chainId 1.
+
+Fork acceptance (anvil key 0 in a temp key file, deleted afterwards; the test
+harness deploys `MockHookWatch` and passes its address):
+
+```bash
+anvil --fork-url https://sepolia.gateway.tenderly.co --fork-block-number 12275380 --port 8548 --chain-id 11155111
+RPC_URL=http://127.0.0.1:8548 HOOKWATCH_KEY_FILE=/tmp/anvil-key \
+  HOOKWATCH_ALLOW_ANVIL=1 HOOKWATCH_ADDRESS=0x<MockHookWatch> bun src/live.ts   # twice
+```
+
+## Agent seats (ENSIP-25 / ENSIP-26)
+
+`canary.hookwatch.eth` and `trader.hookwatch.eth` are registered directly under
+the root (owner: the live wallet). Each seat carries:
+
+| record | value |
+| --- | --- |
+| `agent-context` | ENSIP-26: what the agent does, its wallet, its mode |
+| `agent-endpoint` | `CANARY_AGENT_ENDPOINT` / `TRADER_AGENT_ENDPOINT`, empty when unset |
+| `url` | `CANARY_URL` / `TRADER_URL`, default `<HOOKWATCH_URL>/agents/<seat>` |
+| `description` | one-line human description |
+| `agent-id` | ERC-8004 id (idempotency helper for re-runs) |
+| `agent-registration[<registry>][<id>]` | `1`, ENSIP-25 link to the ERC-8004 identity; written in ERC-7930 and plain-address form |
+| ETH addr | `CANARY_ADDRESS` / `TRADER_ADDRESS`, default: the live wallet |
+
+The ERC-8004 Identity Registry is
+`0x8004A818BFB912233c491871b3d84c89A494BD9e` on Sepolia. The lane probes it on
+the fork at run time (`register(string)` then `register()`, via `eth_call`); if
+neither works, the seat is still registered and the ENSIP-25 link is skipped
+with a printed reason. On the fork `register(string)` works and each seat gets
+its own identity; a re-run reads `agent-id` and reuses it. Identity reuse on a
+first run scans the registry's `Registered` logs (full history, then the last
+200k blocks); if an old identity is not visible on a pruned RPC, pin it with
+`CANARY_AGENT_ID` / `TRADER_AGENT_ID` or let the lane register a new one.
+
+Root records: `hookwatch.router` (HookWatch address), `hookwatch.chain` =
+`11155111`, `url`, `description`, and an `agent-context` that explains the
+`<hook>.hooks.hookwatch.eth` lookup and the refuse-if-flagged rule.
