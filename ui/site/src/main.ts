@@ -113,7 +113,11 @@ const proofP = readLatestProof();
 
     const runs = await runsP.catch(() => [] as Run[]);
     const run = runs.find((r) => !r.clean && Number(r.block) === proof.blockNumber);
-    if (run) $<HTMLAnchorElement>("[data-hero-proof]")!.href = txUrl(run.tx);
+    const pl = $<HTMLAnchorElement>("[data-proof-tx]")!;
+    if (run) {
+      pl.href = txUrl(run.tx);
+      pl.textContent = `Proof #${proof.proofId} on Etherscan ↗`;
+    } else pl.textContent = `Proof #${proof.proofId}`;
 
     const worst = runs.reduce((m, r) => Math.max(m, r.clean ? 0 : gapPercent(r.quoted, r.settled)), 0);
     whenSeen($(".stats")!, () => {
@@ -266,10 +270,10 @@ const io = new IntersectionObserver(
 );
 $$("[data-reveal]").forEach((el) => io.observe(el));
 
-/* ── Copy buttons ── */
+/* ── Copy buttons: copy the snippet that sits next to the button ── */
 $$<HTMLButtonElement>("[data-copy]").forEach((btn) =>
   btn.addEventListener("click", async () => {
-    const src = btn.dataset.copy === "cmd" ? $("[data-cmd]")! : $("[data-code]")!;
+    const src = btn.parentElement!.querySelector("[data-src], [data-code]")!;
     try {
       await navigator.clipboard.writeText(src.textContent ?? "");
       btn.textContent = "Copied";
@@ -279,3 +283,22 @@ $$<HTMLButtonElement>("[data-copy]").forEach((btn) =>
     setTimeout(() => (btn.textContent = "Copy"), 1600);
   }),
 );
+
+/* ── AI client tabs (arrow keys move between them) ── */
+const clients = $$<HTMLButtonElement>(".client");
+function selectClient(t: HTMLButtonElement, focus = false) {
+  clients.forEach((x) => {
+    const on = x === t;
+    x.setAttribute("aria-selected", String(on));
+    x.tabIndex = on ? 0 : -1;
+    $(`#${x.getAttribute("aria-controls")}`)!.hidden = !on;
+  });
+  if (focus) t.focus();
+}
+clients.forEach((t, i) => {
+  t.addEventListener("click", () => selectClient(t));
+  t.addEventListener("keydown", (e) => {
+    const d = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+    if (d) selectClient(clients[(i + d + clients.length) % clients.length]!, true);
+  });
+});

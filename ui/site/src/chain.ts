@@ -34,9 +34,10 @@ export const KNOWN = {
 const ZERO = "0x0000000000000000000000000000000000000000";
 
 const RPCS = [
+  // All three send CORS headers. drpc's free tier rejects getLogs over 100 blocks, so it is last.
   "https://ethereum-sepolia-rpc.publicnode.com",
+  "https://sepolia.gateway.tenderly.co",
   "https://sepolia.drpc.org",
-  "https://rpc.sepolia.org",
 ];
 
 export const client: PublicClient = createPublicClient({

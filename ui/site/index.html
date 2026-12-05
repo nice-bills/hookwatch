@@ -16,7 +16,7 @@
 <script type="module" src="app.js"></script>
 </head>
 <body>
-<a class="skip" href="#console">Skip to the hook lookup</a>
+<a class="skip" href="#lookup">Skip to the hook lookup</a>
 
 <header class="nav-wrap">
   <nav class="nav" aria-label="Main">
@@ -28,7 +28,7 @@
       <a class="live" href="https://sepolia.etherscan.io/address/0x4d8Cec2Cb392CcE18bb3322461e7F42102F7b732" target="_blank" rel="noopener" aria-label="Live on Sepolia, router on Etherscan">
         <i aria-hidden="true"></i><span class="mono" data-head aria-live="off">Sepolia</span>
       </a>
-      <a class="btn lime sm" href="#console">Look up a hook</a>
+      <a class="btn lime sm" href="#lookup">Look up a hook</a>
     </div>
   </nav>
 </header>
@@ -41,15 +41,35 @@
         <span>Just live</span> <span class="l">proof</span>
         <span>for every</span> <span class="l">Uniswap v4 hook</span>
       </h1>
-      <p class="lede" data-enter>See if a hook paid what it quoted. Proven on chain.</p>
-      <div class="actions" data-enter>
-        <a class="btn lime" href="#console">Look up a hook</a>
-        <a class="btn white" data-hero-proof href="https://sepolia.etherscan.io/address/0x4d8Cec2Cb392CcE18bb3322461e7F42102F7b732" target="_blank" rel="noopener">See the latest proof</a>
-      </div>
-    </div>
+      <p class="lede" data-enter>Plug it into your AI. Ask if a hook is safe before you swap.</p>
 
+      <div class="connect" data-enter>
+        <div class="clients" role="tablist" aria-label="Choose your AI app">
+          <button role="tab" class="client" id="c-code" aria-selected="true" aria-controls="p-code">Claude Code</button>
+          <button role="tab" class="client" id="c-web" aria-selected="false" aria-controls="p-web" tabindex="-1">Claude.ai · ChatGPT</button>
+          <button role="tab" class="client" id="c-cursor" aria-selected="false" aria-controls="p-cursor" tabindex="-1">Cursor</button>
+        </div>
+        <div class="cpanel" role="tabpanel" id="p-code" aria-labelledby="c-code">
+          <p class="hint">Run in your terminal</p>
+          <div class="cmd"><code class="mono" data-src>claude mcp add --transport http hookradar https://hookradar-mcp.onrender.com/mcp</code><button class="btn lime sm" type="button" data-copy>Copy</button></div>
+        </div>
+        <div class="cpanel" role="tabpanel" id="p-web" aria-labelledby="c-web" hidden>
+          <p class="hint">Settings → Connectors → Add custom connector, then paste</p>
+          <div class="cmd"><code class="mono" data-src>https://hookradar-mcp.onrender.com/mcp</code><button class="btn lime sm" type="button" data-copy>Copy</button></div>
+        </div>
+        <div class="cpanel" role="tabpanel" id="p-cursor" aria-labelledby="c-cursor" hidden>
+          <p class="hint">Add to ~/.cursor/mcp.json</p>
+          <div class="cmd"><code class="mono" data-src>{ "mcpServers": { "hookradar": { "url": "https://hookradar-mcp.onrender.com/mcp" } } }</code><button class="btn lime sm" type="button" data-copy>Copy</button></div>
+        </div>
+      </div>
+      <a class="ulink try" href="#lookup" data-enter>Or try a lookup here <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M4 9l4 4 4-4"/></svg></a>
+    </div>
+  </section>
+
+  <section class="lookup-sec" id="lookup" aria-labelledby="h-lookup">
     <div class="wrap">
-      <div class="console" id="console" data-enter>
+      <h2 id="h-lookup" class="big" data-reveal>Look up any hook</h2>
+      <div class="console" id="console" data-reveal>
         <form class="cli-form" data-lookup-form>
           <label class="sr" for="q">Hook address or ENS name</label>
           <span class="prompt mono" aria-hidden="true">$ check</span>
@@ -91,6 +111,7 @@
             <div class="bar"><i class="fill q"></i></div>
             <div class="g-row"><span>Paid</span><b class="mono red" data-g-paid>—</b></div>
             <div class="bar"><i class="fill p"></i><i class="gap"></i></div>
+            <a class="g-foot mono" data-proof-tx target="_blank" rel="noopener">reading proof…</a>
           </div>
         </article>
 
@@ -127,16 +148,6 @@
     </div>
   </section>
 
-  <section class="ai" id="ai" aria-labelledby="h-ai">
-    <div class="wrap">
-      <h2 id="h-ai" class="big" data-reveal>Ask from your <span class="l">AI chatbot</span></h2>
-      <p class="ai-line" data-reveal>Add Hook Radar to Claude in one line.</p>
-      <div class="cmd" data-reveal>
-        <code class="mono" data-cmd>claude mcp add --transport http hookradar https://hookradar-mcp.onrender.com/mcp</code>
-        <button class="btn lime sm" type="button" data-copy="cmd">Copy</button>
-      </div>
-    </div>
-  </section>
 </main>
 
 <footer class="foot">
