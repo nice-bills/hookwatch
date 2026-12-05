@@ -1,0 +1,18 @@
+{
+  "name": "hookwatch-ens",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "setup": "bun src/setup.ts",
+    "spike": "bun src/spike.ts",
+    "keeper": "bun src/keeper.ts",
+    "lookup": "bun src/lookup.ts",
+    "test": "bun test"
+  },
+  "dependencies": {
+    "viem": "^2.58.10"
+  },
+  "devDependencies": {
+    "bun-types": "latest"
+  }
+}
