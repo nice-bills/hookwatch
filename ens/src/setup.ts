@@ -1,18 +1,20 @@
 /**
- * Local end-to-end setup on an anvil fork of Sepolia.
+ * End-to-end setup, shared by the local fork (`setupLocal`) and live mode
+ * (`src/live.ts` → `provision({ live: true })`).
  *
- *   anvil --fork-url https://ethereum-sepolia-rpc.publicnode.com --port 8548
+ *   anvil --fork-url https://sepolia.gateway.tenderly.co --port 8548
  *   cd ens && bun src/setup.ts
  *
  * It registers hookwatch.eth with a fresh ENSv2 PermissionedResolver, builds the
- * hooks.hookwatch.eth subregistry tree, grants the keeper only ROLE_SET_TEXT
- * (+ ROLE_REGISTRAR on the hooks registry), and runs the keeper once.
+ * hooks.hookwatch.eth subregistry tree, registers the canary/trader agent seats,
+ * grants the keeper only ROLE_SET_TEXT (+ ROLE_REGISTRAR on the hooks registry),
+ * and runs the keeper once.
  *
- * The mirrored router is the real HookWatch when `HOOKWATCH_ADDRESS` is set or
- * the repo's `deployments/11155111.json` has a `hookWatch` field (the deploy lane
- * writes it). Only tests / a checkout with no deployment get a seeded
- * MockHookWatch. Idempotent on a persistent fork: an existing hookwatch.eth
- * owned by the same account is reused.
+ * `live: true` forbids every anvil_* / evm_* call: no funding, no delegation
+ * clearing, no clock jump. The .eth commit/reveal really waits
+ * MIN_COMMITMENT_AGE (with a countdown). The flow is idempotent: an existing
+ * hookwatch.eth owned by the same wallet, existing registry proxies, existing
+ * seats and unchanged records cost no transactions.
  */
 import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs'
@@ -23,14 +25,14 @@ import {
   DEPLOYMENTS_FILE,
   ENS_SEPOLIA,
   HOOKS_NAMESPACE,
+  KEEPER_PRIVATE_KEY,
+  LIVE_DEPLOYMENTS_FILE,
   OWNER_PRIVATE_KEY,
   ROOT_NAME,
-  RECORD_KEYS,
   REGISTRY_ROLE,
   RESOLVER_ROLE,
   RPC_URL,
   YEAR,
-  KEEPER_PRIVATE_KEY,
 } from './config'
 import {
   ethRegistrarAbi,
@@ -38,7 +40,7 @@ import {
   permissionedRegistryAbi,
   permissionedResolverAbi,
 } from './abis'
-import { createEnsPublicClient, createEnsWalletClient, expectContract, rpc, type EnsClient } from './client'
+import { createEnsPublicClient, createEnsWalletClient, expectContract } from './client'
 import {
   clearDelegation,
   deployResolver,
@@ -47,12 +49,14 @@ import {
   mintTestUsdc,
   registerEthName,
   registerLabel,
+  setRecordsIfChanged,
   setSubregistry,
-  setTextRecords,
   type TxContext,
+  type TxReporter,
 } from './ensv2'
-import { loadKeeperConfig, syncAll, type EnsDeployment } from './keeper'
-import { CLEAN_GUARANTEE } from './records'
+import { ensureSeats, rootRecords, type SeatResult } from './seats'
+import { loadKeeperConfig, syncAll, type EnsDeployment, type KeeperConfig } from './keeper'
+import { rootAgentContext } from './records'
 
 const LANE_ROOT = resolve(import.meta.dir, '..')
 const MOCK_ARTIFACT = resolve(LANE_ROOT, 'out/MockHookWatch.sol/MockHookWatch.json')
@@ -99,25 +103,15 @@ export async function deployMockHookWatch(ctx: TxContext): Promise<Address> {
   return receipt.contractAddress
 }
 
-export function rootAgentContext(rootName = ROOT_NAME): string {
-  return [
-    'Hook Watch: a Uniswap v4 swap router that proves, in the same transaction, whether a hooked',
-    'pool paid what the official v4 Quoter quoted at identical pre-swap state (quoted vs settled).',
-    '',
-    `Per-hook records live under ${HOOKS_NAMESPACE}: <hook-address-without-0x>.${HOOKS_NAMESPACE}.`,
-    'Read hookwatch.status ("clean" | "flagged"), hookwatch.clean, hookwatch.shortfalls,',
-    'hookwatch.worst-gap-bps and hookwatch.last-proof. Refuse to route through a flagged hook.',
-    '',
-    CLEAN_GUARANTEE,
-    '',
-    `Records are kept by the Hook Watch ENS keeper from IHookWatch on Ethereum Sepolia. Root: ${rootName}.`,
-  ].join('\n')
-}
+/** Kept for callers that used to import it from here. */
+export { rootAgentContext }
 
 export interface SetupOptions {
   rpcUrl?: string
-  /** Write deployments.local.json (default true). */
+  /** Write a deployment file (default true). */
   writeDeployment?: boolean
+  /** Override the deployment file path (live mode defaults to deployments.live.json). */
+  writeDeploymentPath?: string
   /** Seed MockHookWatch and run the keeper (default true). */
   seed?: boolean
   /**
@@ -128,6 +122,21 @@ export interface SetupOptions {
   hookwatch?: Address | 'mock'
   /** Deployment JSON to read `hookWatch` from; `null` disables the file lookup. */
   deploymentFile?: string | null
+  /** Root owner key (default OWNER_PRIVATE_KEY). */
+  ownerKey?: `0x${string}`
+  /** Keeper key (default KEEPER_PRIVATE_KEY; live mode defaults to ownerKey). */
+  keeperKey?: `0x${string}`
+  /** Real network: no anvil_* / evm_* calls, really wait MIN_COMMITMENT_AGE. */
+  live?: boolean
+  /** Fork test only: permit anvil_* / evm_* helpers (HOOKWATCH_ALLOW_ANVIL). */
+  allowAnvil?: boolean
+  /** Register the canary/trader agent seats. */
+  seats?: boolean
+  /** Agent ids from an earlier run (an ENS `agent-id` record takes priority). */
+  knownAgentIds?: Partial<Record<string, bigint>>
+  /** Every transaction this run sends. */
+  onTx?: TxReporter
+  log?: (message: string) => void
 }
 
 export interface ResolvedRouter {
@@ -170,9 +179,11 @@ export interface LocalSetup extends EnsDeployment {
   hooksNamespace: string
   ownerPrivateKey: `0x${string}`
   keeperPrivateKey: `0x${string}`
+  live: boolean
+  seats: SeatResult[]
 }
 
-async function state(client: EnsClient, registry: Address, anyId: bigint) {
+async function state(client: TxContext['client'], registry: Address, anyId: bigint) {
   const s = await client.readContract({
     address: registry,
     abi: permissionedRegistryAbi,
@@ -182,38 +193,75 @@ async function state(client: EnsClient, registry: Address, anyId: bigint) {
   return { status: s.status, expiry: s.expiry, latestOwner: s.latestOwner, tokenId: s.tokenId, resource: s.resource }
 }
 
-export async function setupLocal(opts: SetupOptions = {}): Promise<LocalSetup> {
+/**
+ * The one setup + keeper flow. `live: false` is the anvil-fork path used by
+ * setupLocal and the tests; `live: true` is the real-network path.
+ */
+export async function provision(opts: SetupOptions = {}): Promise<LocalSetup> {
+  const live = opts.live === true
+  const allowAnvil = opts.allowAnvil ?? !live
+  const onTx = opts.onTx
+  const log = opts.log ?? ((message: string) => console.log(message))
   const rpcUrl = opts.rpcUrl ?? RPC_URL
   const client = createEnsPublicClient(rpcUrl)
   const chainId = await client.getChainId()
+  if (chainId === 1) throw new Error('refusing chainId 1 (Ethereum mainnet): this lane is Sepolia only')
   if (chainId !== ENS_SEPOLIA.chainId) {
     throw new Error(`expected Sepolia (11155111) on ${rpcUrl}, got ${chainId}`)
   }
 
-  const owner = createEnsWalletClient(OWNER_PRIVATE_KEY, rpcUrl)
-  const keeper = createEnsWalletClient(KEEPER_PRIVATE_KEY, rpcUrl)
-  const ctx: TxContext = { client, wallet: owner }
+  const ownerKey = opts.ownerKey ?? OWNER_PRIVATE_KEY
+  const keeperKey = opts.keeperKey ?? (live ? ownerKey : KEEPER_PRIVATE_KEY)
+  const owner = createEnsWalletClient(ownerKey, rpcUrl)
+  const keeper = createEnsWalletClient(keeperKey, rpcUrl)
+  const ctx: TxContext = { client, wallet: owner, anvil: allowAnvil, onTx }
 
-  const balance = await client.getBalance({ address: owner.account.address })
-  if (balance < parseEther('1')) await fund(client, owner.account.address, '1000')
-  if ((await client.getBalance({ address: keeper.account.address })) < parseEther('1')) {
-    await fund(client, keeper.account.address, '1000')
+  if (allowAnvil) {
+    const balance = await client.getBalance({ address: owner.account.address })
+    if (balance < parseEther('1')) await fund(client, owner.account.address, '1000')
+    if ((await client.getBalance({ address: keeper.account.address })) < parseEther('1')) {
+      await fund(client, keeper.account.address, '1000')
+    }
+    // Sepolia test EOAs may carry EIP-7702 delegation code; ERC1155 minting then
+    // treats them as contracts. Strip it on the fork.
+    await clearDelegation(client, owner.account.address)
+    await clearDelegation(client, keeper.account.address)
+  } else {
+    const ownerCode = await client.getCode({ address: owner.account.address })
+    if (ownerCode && ownerCode !== '0x') {
+      if (ownerCode.startsWith('0xef0100')) {
+        throw new Error(
+          `wallet ${owner.account.address} has an EIP-7702 delegation; ENSv2 ERC1155 registration will treat it as a contract. Use a plain EOA key.`,
+        )
+      }
+      log(`[setup] warning: wallet ${owner.account.address} has code; ERC1155/721 receivers may reject it`)
+    }
   }
-  // Sepolia test EOAs may carry EIP-7702 delegation code; ERC1155 minting then
-  // treats them as contracts. Strip it on the fork.
-  await clearDelegation(client, owner.account.address)
-  await clearDelegation(client, keeper.account.address)
-  // anvil_setBalance only works on a fork; on Sepolia this line never runs.
-  console.log(`[setup] owner ${owner.account.address} (${formatEther(await client.getBalance({ address: owner.account.address }))} ETH)`)
+  log(`[setup] owner ${owner.account.address} (${formatEther(await client.getBalance({ address: owner.account.address }))} ETH)`)
 
   const [rootLabel, ...rest] = ROOT_NAME.split('.')
   if (!rootLabel || rest.join('.') !== 'eth') throw new Error(`HOOKWATCH_ROOT must be a 2LD .eth name, got ${ROOT_NAME}`)
 
-  await mintTestUsdc(ctx, owner.account.address)
+  // Router to mirror: the real HookWatch from HOOKWATCH_ADDRESS or the repo
+  // deployment record; MockHookWatch only for the fork path.
+  const router = resolveHookWatch(opts)
+  let hookwatch: Address
+  if (!router.mock && router.address) {
+    await expectContract(client, router.address, `HookWatch (${router.source})`)
+    hookwatch = router.address
+    log(`[setup] using HookWatch ${hookwatch} (${router.source}); no mock seed data`)
+  } else {
+    if (live) {
+      throw new Error(
+        'no HookWatch deployment found: set HOOKWATCH_ADDRESS or add hookWatch to deployments/11155111.json (live mode never deploys the mock)',
+      )
+    }
+    hookwatch = await deployMockHookWatch(ctx)
+    log(`[setup] MockHookWatch ${hookwatch} (no HookWatch deployment found; tests only)`)
+  }
 
-  // 1. Per-account PermissionedResolver.
+  // 1. Per-account PermissionedResolver (deterministic, reused on a re-run).
   let resolver = await deployResolver(ctx, owner.account.address)
-  console.log(`[setup] resolver ${resolver}`)
 
   // 2. hookwatch.eth through the ENSv2 ETHRegistrar (commit / reveal).
   const available = await client.readContract({
@@ -224,13 +272,16 @@ export async function setupLocal(opts: SetupOptions = {}): Promise<LocalSetup> {
   })
   let rootTokenId: bigint
   if (available) {
+    // Mint the test USDC only when a registration is about to happen; a re-run
+    // reuses the name and must not top the balance back up (extra tx).
+    await mintTestUsdc(ctx, owner.account.address)
     rootTokenId = await registerEthName(ctx, {
       label: rootLabel,
       owner: owner.account.address,
       resolver,
       duration: YEAR,
     })
-    console.log(`[setup] registered ${ROOT_NAME}`)
+    log(`[setup] registered ${ROOT_NAME}`)
   } else {
     const existingOwner = await client.readContract({
       address: ENS_SEPOLIA.ethRegistry,
@@ -240,7 +291,7 @@ export async function setupLocal(opts: SetupOptions = {}): Promise<LocalSetup> {
     })
     if (existingOwner.toLowerCase() !== owner.account.address.toLowerCase()) {
       throw new Error(
-        `${ROOT_NAME} is already owned by ${existingOwner} on this fork; restart anvil for a fresh fork or set HOOKWATCH_ROOT`,
+        `${ROOT_NAME} is already owned by ${existingOwner}; set HOOKWATCH_ROOT or use the owning wallet`,
       )
     }
     rootTokenId = await client.readContract({
@@ -255,7 +306,7 @@ export async function setupLocal(opts: SetupOptions = {}): Promise<LocalSetup> {
       functionName: 'getResolver',
       args: [rootLabel],
     })
-    console.log(`[setup] reusing ${ROOT_NAME} -> resolver ${resolver}`)
+    log(`[setup] ${ROOT_NAME} already registered by this wallet; reusing resolver ${resolver}`)
   }
 
   const rootState = await state(client, ENS_SEPOLIA.ethRegistry, rootTokenId)
@@ -267,7 +318,7 @@ export async function setupLocal(opts: SetupOptions = {}): Promise<LocalSetup> {
   //    ETHRegistry(hookwatch.eth) --subregistry--> hooksRegistry(U)
   //    U("hooks") --subregistry--> hookRegistry(H) --one reserved label per hook--> resolver
   const hooksRegistry = await deployUserRegistry(ctx, owner.account.address, ROOT_NAME)
-  console.log(`[setup] hooks registry ${hooksRegistry}`)
+  log(`[setup] hooks registry ${hooksRegistry}`)
 
   const currentSubregistry = await client.readContract({
     address: ENS_SEPOLIA.ethRegistry,
@@ -277,13 +328,13 @@ export async function setupLocal(opts: SetupOptions = {}): Promise<LocalSetup> {
   })
   if (currentSubregistry === '0x0000000000000000000000000000000000000000') {
     await setSubregistry(ctx, ENS_SEPOLIA.ethRegistry, rootTokenId, hooksRegistry)
-    console.log(`[setup] attached ${hooksRegistry} as subregistry of ${ROOT_NAME}`)
+    log(`[setup] attached ${hooksRegistry} as subregistry of ${ROOT_NAME}`)
   } else if (currentSubregistry.toLowerCase() !== hooksRegistry.toLowerCase()) {
-    throw new Error(`subregistry of ${ROOT_NAME} is already ${currentSubregistry}; restart anvil or set HOOKWATCH_ROOT`)
+    throw new Error(`subregistry of ${ROOT_NAME} is already ${currentSubregistry}; set HOOKWATCH_ROOT`)
   }
 
   const hookRegistry = await deployUserRegistry(ctx, owner.account.address, HOOKS_NAMESPACE)
-  console.log(`[setup] hook registry ${hookRegistry}`)
+  log(`[setup] hook registry ${hookRegistry}`)
   const hooksLabel = HOOKS_NAMESPACE.split('.')[0]!
   const hooksTokenId = await client.readContract({
     address: hooksRegistry,
@@ -303,13 +354,18 @@ export async function setupLocal(opts: SetupOptions = {}): Promise<LocalSetup> {
       resolver,
       expiry,
     })
-    console.log(`[setup] reserved ${HOOKS_NAMESPACE} in ${hooksRegistry}`)
+    log(`[setup] reserved ${HOOKS_NAMESPACE} in ${hooksRegistry}`)
   }
 
-  // 4. Root-level ENSIP-26 agent context.
-  await setTextRecords(ctx, resolver, ROOT_NAME, {
-    [RECORD_KEYS.agentContext]: rootAgentContext(ROOT_NAME),
-  })
+  // 4. Root records: router + chain + how any agent looks up a hook. Unchanged
+  //    records cost no transaction, so a live re-run writes nothing here.
+  const rootHash = await setRecordsIfChanged(
+    ctx,
+    resolver,
+    ROOT_NAME,
+    rootRecords({ rootName: ROOT_NAME, hooksNamespace: HOOKS_NAMESPACE, hookwatch }),
+  )
+  log(`[setup] root records ${rootHash ? `updated ${rootHash}` : 'unchanged'}`)
 
   // 5. Keeper only gets ROLE_SET_TEXT (+ ROLE_REGISTRAR to add new hook labels).
   const grantResolverRole = await client.readContract({
@@ -326,6 +382,7 @@ export async function setupLocal(opts: SetupOptions = {}): Promise<LocalSetup> {
       args: [RESOLVER_ROLE.SET_TEXT, keeper.account.address],
     })
     await client.waitForTransactionReceipt({ hash })
+    onTx?.(hash, `grant ROLE_SET_TEXT to keeper`)
   }
   const grantRegistrar = await client.readContract({
     address: hookRegistry,
@@ -341,20 +398,26 @@ export async function setupLocal(opts: SetupOptions = {}): Promise<LocalSetup> {
       args: [REGISTRY_ROLE.REGISTRAR, keeper.account.address],
     })
     await client.waitForTransactionReceipt({ hash })
+    onTx?.(hash, `grant ROLE_REGISTRAR to keeper`)
   }
-  console.log(`[setup] granted keeper ${keeper.account.address} ROLE_SET_TEXT + ROLE_REGISTRAR`)
+  log(`[setup] keeper ${keeper.account.address} has ROLE_SET_TEXT + ROLE_REGISTRAR`)
 
-  // 6. Router to mirror: the real HookWatch from HOOKWATCH_ADDRESS or the repo
-  //    deployment record; MockHookWatch only for tests / when none exists.
-  const router = resolveHookWatch(opts)
-  let hookwatch: Address
-  if (!router.mock && router.address) {
-    await expectContract(client, router.address, `HookWatch (${router.source})`)
-    hookwatch = router.address
-    console.log(`[setup] using HookWatch ${hookwatch} (${router.source}); no mock seed data`)
-  } else {
-    hookwatch = await deployMockHookWatch(ctx)
-    console.log(`[setup] MockHookWatch ${hookwatch} (no HookWatch deployment found; tests only)`)
+  // 6. Agent seats directly under the root (canary + trader).
+  let seats: SeatResult[] = []
+  if (opts.seats) {
+    seats = await ensureSeats({
+      ctx,
+      registry: hooksRegistry,
+      resolver,
+      rootName: ROOT_NAME,
+      hooksNamespace: HOOKS_NAMESPACE,
+      hookwatch,
+      owner: owner.account.address,
+      defaultWallet: owner.account.address,
+      expiry,
+      knownAgentIds: opts.knownAgentIds,
+      log,
+    })
   }
 
   const seedMock = router.mock && opts.seed !== false
@@ -385,7 +448,7 @@ export async function setupLocal(opts: SetupOptions = {}): Promise<LocalSetup> {
     await proof(SEED_HOOKS.malicious, 1_000_000n, 950_000n) // id 0
     await proof(SEED_HOOKS.malicious, 2_000_000n, 1_850_000n) // id 1
     await proof(SEED_HOOKS.honest, 1_000_000n, 1_000_000n) // id 2
-    console.log(`[setup] seeded 3 hooks + 3 proofs`)
+    log(`[setup] seeded 3 hooks + 3 proofs`)
   }
 
   const deployment: EnsDeployment = {
@@ -404,32 +467,45 @@ export async function setupLocal(opts: SetupOptions = {}): Promise<LocalSetup> {
   // Mock setup only syncs the data it seeded; the real router is always synced
   // (the keeper writes nothing for hooks whose records already match).
   if (seedMock || !router.mock) {
-    const config = loadKeeperConfig(deployment)
+    const config: KeeperConfig = {
+      ...deployment,
+      privateKey: keeperKey,
+      universalResolver: ENS_SEPOLIA.universalResolver,
+      onTx,
+    }
     const results = await syncAll(config)
     for (const r of results) {
-      console.log(`[setup] synced ${r.name} -> ${r.status}${r.changed ? '' : ' (unchanged)'}`)
+      log(`[setup] synced ${r.name} -> ${r.status}${r.changed ? '' : ' (unchanged)'}`)
     }
   }
 
   if (opts.writeDeployment !== false) {
-    const path = resolve(process.cwd(), DEPLOYMENTS_FILE)
+    const path = resolve(process.cwd(), opts.writeDeploymentPath ?? (live ? LIVE_DEPLOYMENTS_FILE : DEPLOYMENTS_FILE))
     writeFileSync(path, `${JSON.stringify(deployment, null, 2)}\n`)
-    console.log(`[setup] wrote ${path}`)
+    log(`[setup] wrote ${path}`)
   }
 
   return {
     ...deployment,
     hooksNamespace: HOOKS_NAMESPACE,
-    ownerPrivateKey: OWNER_PRIVATE_KEY,
-    keeperPrivateKey: KEEPER_PRIVATE_KEY,
+    ownerPrivateKey: ownerKey,
+    keeperPrivateKey: keeperKey,
+    live,
+    seats,
   }
 }
 
+/** Anvil-fork path used by the CLI, spike and tests. */
+export function setupLocal(opts: SetupOptions = {}): Promise<LocalSetup> {
+  return provision({ ...opts, live: false })
+}
+
 async function main() {
-  // setupLocal picks the real HookWatch from HOOKWATCH_ADDRESS or the repo
-  // deployment record, and falls back to the seeded mock only when neither exists.
-  // --mock: deploy and seed MockHookWatch when no router is deployed. Otherwise the real router is required.
-  const setup = await setupLocal(process.argv.includes('--mock') ? { hookwatch: 'mock' } : {})
+  // --mock: deploy and seed MockHookWatch when no router is deployed. Otherwise
+  // the real router from HOOKWATCH_ADDRESS / the repo deployment file is required.
+  const setup = await setupLocal(
+    process.argv.includes('--mock') ? { hookwatch: 'mock', seats: true } : { seats: true },
+  )
   console.log('')
   console.log(JSON.stringify(setup, null, 2))
 }

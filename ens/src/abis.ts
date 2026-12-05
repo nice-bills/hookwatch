@@ -80,6 +80,26 @@ export const universalResolverAbi = parseAbi([
   'function requireResolver(bytes name) view returns (address resolver)',
 ])
 
+/** ENSIP-10 record read through the Universal Resolver (`resolve(name, addr(node))`). */
+export const resolverAddrAbi = parseAbi(['function addr(bytes32 node) view returns (address)'])
+
+// ERC-8004 Identity Registry (Sepolia). Split ABIs because `register` is
+// overloaded; viem cannot pick an overload from the function name alone.
+export const erc8004RegisterUriAbi = parseAbi(['function register(string agentURI) returns (uint256 agentId)'])
+export const erc8004RegisterNoArgAbi = parseAbi(['function register() returns (uint256 agentId)'])
+export const erc8004ReadAbi = parseAbi([
+  'function name() view returns (string)',
+  'function symbol() view returns (string)',
+  'function balanceOf(address owner) view returns (uint256)',
+  'function ownerOf(uint256 agentId) view returns (address)',
+  'function tokenURI(uint256 agentId) view returns (string)',
+  'function getMetadata(uint256 agentId, string metadataKey) view returns (bytes)',
+  'function getAgentWallet(uint256 agentId) view returns (address)',
+])
+export const registeredEvent = parseAbiItem(
+  'event Registered(uint256 indexed agentId, string agentURI, address indexed owner)',
+)
+
 // Read surface of contracts/src/interfaces/IHookWatch.sol (frozen interface).
 export const hookWatchAbi = parseAbi([
   'function record(address hook) view returns ((uint64 cleanTrades, uint64 shortfalls, uint256 worstGapBps, uint64 lastShortfallBlock))',

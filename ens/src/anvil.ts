@@ -34,7 +34,9 @@ async function reachable(rpcUrl: string): Promise<boolean> {
  *
  * Used by `bun test`; `run-spike.sh` manages anvil for the spike itself.
  */
-export async function ensureAnvil(opts: { rpcUrl?: string; forkUrl?: string; port?: number } = {}): Promise<AnvilHandle> {
+export async function ensureAnvil(
+  opts: { rpcUrl?: string; forkUrl?: string; port?: number; forkBlockNumber?: number | bigint } = {},
+): Promise<AnvilHandle> {
   const rpcUrl = opts.rpcUrl ?? LOCAL_RPC
   const port = opts.port ?? Number(new URL(rpcUrl).port || 8548)
   if (await reachable(rpcUrl)) {
@@ -42,11 +44,9 @@ export async function ensureAnvil(opts: { rpcUrl?: string; forkUrl?: string; por
   }
 
   const forkUrl = opts.forkUrl ?? SEPOLIA_RPC
-  const proc = spawn(
-    anvilBinary(),
-    ['--fork-url', forkUrl, '--port', String(port), '--chain-id', '11155111'],
-    { stdio: ['ignore', 'ignore', 'pipe'], detached: false },
-  )
+  const args = ['--fork-url', forkUrl, '--port', String(port), '--chain-id', '11155111']
+  if (opts.forkBlockNumber !== undefined) args.push('--fork-block-number', String(opts.forkBlockNumber))
+  const proc = spawn(anvilBinary(), args, { stdio: ['ignore', 'ignore', 'pipe'], detached: false })
   let stderr = ''
   proc.stderr?.on('data', (d) => {
     stderr += String(d)

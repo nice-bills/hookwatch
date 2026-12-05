@@ -67,6 +67,34 @@ export const AGENT_CONTEXT = [
   CLEAN_GUARANTEE,
 ].join('\n')
 
+/**
+ * ENSIP-26 `agent-context` for the root name: what Hook Watch is, how any agent
+ * looks up any hook by name, and where the machine-readable root records live.
+ */
+export function rootAgentContext(rootName: string, hooksNamespace: string): string {
+  return [
+    `# Hook Watch root name: ${rootName}`,
+    '',
+    'Hook Watch is a Uniswap v4 swap router that proves, in the same transaction, whether a hooked',
+    'pool paid what the official v4 Quoter quoted at identical pre-swap state (quoted vs settled).',
+    '',
+    'How to look up any hook:',
+    `  name:    <hook address lowercase, no 0x>.${hooksNamespace}`,
+    '  records: hookwatch.status ("clean" | "flagged"), hookwatch.clean, hookwatch.shortfalls,',
+    '           hookwatch.worst-gap-bps, hookwatch.last-proof',
+    '  rule:    refuse to route through a hook whose hookwatch.status is "flagged".',
+    '  read:    hookwatch.router (the HookWatch router) and hookwatch.chain (11155111).',
+    '',
+    'Agent seats live directly under this name (canary, trader) and publish ENSIP-26 agent-context,',
+    'agent-endpoint, url, description and an ENSIP-25 agent-registration record linking each seat',
+    'to its ERC-8004 identity.',
+    '',
+    CLEAN_GUARANTEE,
+    '',
+    `Records are kept by the Hook Watch ENS keeper from IHookWatch on Ethereum Sepolia. Root: ${rootName}.`,
+  ].join('\n')
+}
+
 const int = (value: string | null | undefined): number => {
   if (value == null || value === '') return 0
   const n = Number.parseInt(value, 10)

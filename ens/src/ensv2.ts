@@ -13,7 +13,7 @@ import {
   type Address,
   type Hex,
 } from 'viem'
-import { getEnsText, normalize } from 'viem/ens'
+import { getEnsAddress, getEnsText, normalize } from 'viem/ens'
 import { ALL_ROLES, ENS_SEPOLIA, RECORD_KEYS, YEAR } from './config'
 import {
   erc20Abi,
@@ -28,14 +28,32 @@ import { dnsEncode } from './names'
 const ZERO = zeroAddress as Address
 const ZERO32 = zeroHash as Hex
 
+/** Called with every transaction this process sends (live mode prints links). */
+export type TxReporter = (hash: Hex, label: string) => void
+
 export interface TxContext {
   client: EnsClient
   wallet: EnsWallet
+  /**
+   * True only on a local fork: permits the anvil_* / evm_* helpers (fund,
+   * clearDelegation, evm_increaseTime). Live mode never sets this.
+   */
+  anvil?: boolean
+  onTx?: TxReporter
+}
+
+function note(ctx: TxContext, label: string, hash: Hex) {
+  ctx.onTx?.(hash, label)
 }
 
 /** On a fork, top up any account with anvil_setBalance (test keys only). */
 export async function fund(client: EnsClient, address: Address, ether = '100') {
   await rpc(client, 'anvil_setBalance', [address, `0x${parseEther(ether).toString(16)}`])
+}
+
+/** True when the fork-only anvil helpers are allowed in this context. */
+export function anvilAllowed(ctx: TxContext): boolean {
+  return ctx.anvil === true
 }
 
 /**
@@ -49,15 +67,15 @@ export async function clearDelegation(client: EnsClient, address: Address) {
   if (code && code !== '0x') await rpc(client, 'anvil_setCode', [address, '0x'])
 }
 
-/** Mint MockUSDC (Sepolia test token) to an account. */
-export async function mintTestUsdc(ctx: TxContext, to: Address, amount = 10_000_000_000n) {
+/** Mint MockUSDC (Sepolia test token, public mint) to an account. */
+export async function mintTestUsdc(ctx: TxContext, to: Address, amount = 10_000_000_000n): Promise<Hex | null> {
   const balance = await ctx.client.readContract({
     address: ENS_SEPOLIA.mockUSDC,
     abi: erc20Abi,
     functionName: 'balanceOf',
     args: [to],
   })
-  if (balance >= amount) return
+  if (balance >= amount) return null
   const hash = await ctx.wallet.client.writeContract({
     address: ENS_SEPOLIA.mockUSDC,
     abi: erc20Abi,
@@ -65,11 +83,47 @@ export async function mintTestUsdc(ctx: TxContext, to: Address, amount = 10_000_
     args: [to, amount - balance],
   })
   await ctx.client.waitForTransactionReceipt({ hash })
+  note(ctx, 'MockUSDC.mint', hash)
+  return hash
 }
 
 export async function increaseTime(client: EnsClient, seconds: number) {
   await rpc(client, 'evm_increaseTime', [seconds])
   await rpc(client, 'evm_mine', [])
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+
+/**
+ * Real-time wait for the registrar's MIN_COMMITMENT_AGE. Used on a live network
+ * (no evm_increaseTime): polls `commitmentAt` and the latest block timestamp and
+ * prints a countdown, then returns when the commitment can be revealed.
+ */
+export async function waitForCommitmentAge(
+  client: EnsClient,
+  commitment: Hex,
+  minAge: bigint,
+  log: (message: string) => void = () => {},
+): Promise<void> {
+  for (;;) {
+    const [committedAt, block] = await Promise.all([
+      client.readContract({
+        address: ENS_SEPOLIA.ethRegistrar,
+        abi: ethRegistrarAbi,
+        functionName: 'commitmentAt',
+        args: [commitment],
+      }),
+      client.getBlock({ blockTag: 'latest' }),
+    ])
+    // commitmentAt is 0 for an unknown commitment; a zero time means "ready".
+    const readyAt = committedAt === 0n ? 0n : committedAt + minAge
+    const remaining = readyAt > block.timestamp ? readyAt - block.timestamp : 0n
+    if (remaining === 0n) return
+
+    const shown = remaining > 60n ? `${remaining / 60n}m ${remaining % 60n}s` : `${remaining}s`
+    log(`waiting for MIN_COMMITMENT_AGE: ${shown} left`)
+    await sleep(Number(remaining > 5n ? 5n : remaining) * 1000 + 250)
+  }
 }
 
 /**
@@ -114,6 +168,7 @@ export async function deployProxy(ctx: TxContext, implementation: Address, salt:
   })
   const receipt = await ctx.client.waitForTransactionReceipt({ hash })
   if (receipt.status !== 'success') throw new Error('deployProxy reverted')
+  note(ctx, 'VerifiableFactory.deployProxy', hash)
   for (const log of receipt.logs) {
     try {
       const event = decodeEventLog({ abi: verifiableFactoryAbi, data: log.data, topics: log.topics })
@@ -214,13 +269,19 @@ export async function registerEthName(ctx: TxContext, params: RegisterEthNamePar
     args: [commitment],
   })
   await ctx.client.waitForTransactionReceipt({ hash: commitHash })
+  note(ctx, `${label}.eth commit`, commitHash)
 
   const minAge = await ctx.client.readContract({
     address: ENS_SEPOLIA.ethRegistrar,
     abi: ethRegistrarAbi,
     functionName: 'MIN_COMMITMENT_AGE',
   })
-  await increaseTime(ctx.client, Number(minAge) + 1)
+  if (anvilAllowed(ctx)) {
+    // Test fork only: jump the clock instead of sleeping 60s.
+    await increaseTime(ctx.client, Number(minAge) + 1)
+  } else {
+    await waitForCommitmentAge(ctx.client, commitment, minAge, (m) => console.log(`[ens] ${m}`))
+  }
 
   const [base, premium] = await ctx.client.readContract({
     address: ENS_SEPOLIA.ethRegistrar,
@@ -230,13 +291,23 @@ export async function registerEthName(ctx: TxContext, params: RegisterEthNamePar
   })
   const price = base + premium
   if (price > 0n) {
-    const approve = await ctx.wallet.client.writeContract({
+    // Skip an unchanged allowance so a re-run does not send a pointless approve.
+    const allowance = await ctx.client.readContract({
       address: paymentToken,
       abi: erc20Abi,
-      functionName: 'approve',
-      args: [ENS_SEPOLIA.ethRegistrar, price],
+      functionName: 'allowance',
+      args: [ctx.wallet.account.address, ENS_SEPOLIA.ethRegistrar],
     })
-    await ctx.client.waitForTransactionReceipt({ hash: approve })
+    if (allowance < price) {
+      const approve = await ctx.wallet.client.writeContract({
+        address: paymentToken,
+        abi: erc20Abi,
+        functionName: 'approve',
+        args: [ENS_SEPOLIA.ethRegistrar, price],
+      })
+      await ctx.client.waitForTransactionReceipt({ hash: approve })
+      note(ctx, `${label}.eth approve USDC`, approve)
+    }
   }
 
   const hash = await ctx.wallet.client.writeContract({
@@ -247,6 +318,7 @@ export async function registerEthName(ctx: TxContext, params: RegisterEthNamePar
   })
   const receipt = await ctx.client.waitForTransactionReceipt({ hash })
   if (receipt.status !== 'success') throw new Error('register reverted')
+  note(ctx, `${label}.eth register`, hash)
   for (const log of receipt.logs) {
     try {
       const event = decodeEventLog({ abi: ethRegistrarAbi, data: log.data, topics: log.topics })
@@ -275,6 +347,7 @@ export async function registerLabel(
   })
   const receipt = await ctx.client.waitForTransactionReceipt({ hash })
   if (receipt.status !== 'success') throw new Error(`register(${label}) reverted`)
+  note(ctx, `register ${label}`, hash)
   for (const log of receipt.logs) {
     try {
       const event = decodeEventLog({ abi: permissionedRegistryAbi, data: log.data, topics: log.topics })
@@ -295,6 +368,20 @@ export async function setSubregistry(ctx: TxContext, registry: Address, anyId: b
   })
   const receipt = await ctx.client.waitForTransactionReceipt({ hash })
   if (receipt.status !== 'success') throw new Error('setSubregistry reverted')
+  note(ctx, 'registry.setSubregistry', hash)
+}
+
+/** Point an existing token at a resolver (owner needs SET_RESOLVER). */
+export async function setResolver(ctx: TxContext, registry: Address, anyId: bigint, resolver: Address) {
+  const hash = await ctx.wallet.client.writeContract({
+    address: registry,
+    abi: permissionedRegistryAbi,
+    functionName: 'setResolver',
+    args: [anyId, resolver],
+  })
+  const receipt = await ctx.client.waitForTransactionReceipt({ hash })
+  if (receipt.status !== 'success') throw new Error('setResolver reverted')
+  note(ctx, 'registry.setResolver', hash)
 }
 
 /** Write several text records in one resolver.multicall transaction. */
@@ -303,7 +390,7 @@ export async function setTextRecords(
   resolver: Address,
   name: string,
   records: Record<string, string>,
-) {
+): Promise<Hex> {
   const dnsName = dnsEncode(normalize(name))
   const calls = Object.entries(records).map(([key, value]) =>
     encodeFunctionData({ abi: permissionedResolverAbi, functionName: 'setText', args: [dnsName, key, value] }),
@@ -324,6 +411,87 @@ export async function setTextRecords(
         })
   const receipt = await ctx.client.waitForTransactionReceipt({ hash })
   if (receipt.status !== 'success') throw new Error('setText/multicall reverted')
+  note(ctx, `setText ${name}`, hash)
+  return hash
+}
+
+/**
+ * Write the ETH address record for a name. PermissionedResolver takes the
+ * DNS-encoded name and an opaque address blob (coinType 60).
+ */
+export async function setAddressRecord(
+  ctx: TxContext,
+  resolver: Address,
+  name: string,
+  address: Address,
+): Promise<Hex> {
+  const dnsName = dnsEncode(normalize(name))
+  const hash = await ctx.wallet.client.writeContract({
+    address: resolver,
+    abi: permissionedResolverAbi,
+    functionName: 'setAddress',
+    args: [dnsName, 60n, address],
+  })
+  const receipt = await ctx.client.waitForTransactionReceipt({ hash })
+  if (receipt.status !== 'success') throw new Error(`setAddress(${name}) reverted`)
+  note(ctx, `setAddress ${name}`, hash)
+  return hash
+}
+
+/** Read the ETH address record through the Universal Resolver. */
+export async function readAddress(client: EnsClient, name: string): Promise<Address | null> {
+  const resolved = await getEnsAddress(client as never, {
+    name: normalize(name),
+    universalResolverAddress: ENS_SEPOLIA.universalResolver,
+  })
+  return resolved ?? null
+}
+
+/**
+ * Live-mode idempotent write: read every record first and only send a
+ * multicall for the keys that differ. Returns null when nothing changed.
+ * Empty values count as "already empty" when the record is absent.
+ */
+export async function setRecordsIfChanged(
+  ctx: TxContext,
+  resolver: Address,
+  name: string,
+  records: Record<string, string>,
+  address?: Address,
+): Promise<Hex | null> {
+  const keys = Object.keys(records)
+  const [currentTexts, currentAddress] = await Promise.all([
+    Promise.all(keys.map((key) => readText(ctx.client, name, key))),
+    address ? readAddress(ctx.client, name) : Promise.resolve(null),
+  ])
+
+  const changed = Object.entries(records).filter(([key, value], i) => (currentTexts[i] ?? '') !== value)
+  const addressChanged = address ? (currentAddress?.toLowerCase() ?? '') !== address.toLowerCase() : false
+  if (changed.length === 0 && !addressChanged) return null
+
+  const dnsName = dnsEncode(normalize(name))
+  const calls: Hex[] = changed.map(([key, value]) =>
+    encodeFunctionData({ abi: permissionedResolverAbi, functionName: 'setText', args: [dnsName, key, value] }),
+  )
+  if (addressChanged && address) {
+    calls.push(
+      encodeFunctionData({
+        abi: permissionedResolverAbi,
+        functionName: 'setAddress',
+        args: [dnsName, 60n, address],
+      }),
+    )
+  }
+
+  const hash = await ctx.wallet.client.writeContract({
+    address: resolver,
+    abi: permissionedResolverAbi,
+    functionName: 'multicall',
+    args: [calls],
+  })
+  const receipt = await ctx.client.waitForTransactionReceipt({ hash })
+  if (receipt.status !== 'success') throw new Error(`setRecords(${name}) reverted`)
+  note(ctx, `update ${name}`, hash)
   return hash
 }
 

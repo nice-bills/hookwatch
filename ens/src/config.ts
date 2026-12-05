@@ -97,8 +97,34 @@ export const RECORD_KEYS = {
   lastProof: 'hookwatch.last-proof',
   // ENSIP-26 agent discovery.
   agentContext: 'agent-context',
+  agentEndpoint: 'agent-endpoint',
   agentEndpointWeb: 'agent-endpoint[web]',
+  // Agent seat helper: the ERC-8004 id this seat links to, so a re-run can find
+  // it without a local state file.
+  agentId: 'agent-id',
+  // Root-name records.
+  router: 'hookwatch.router',
+  chain: 'hookwatch.chain',
+  url: 'url',
+  description: 'description',
 } as const
+
+/**
+ * ERC-8004 Identity Registry on Sepolia (canonical deployment, verified source:
+ * register() / register(string) / register(string, MetadataEntry[])).
+ */
+export const ERC8004 = {
+  chainId: 11155111,
+  identityRegistry: '0x8004A818BFB912233c491871b3d84c89A494BD9e',
+} as const
+
+/** Root + agent default URLs. Override with HOOKWATCH_URL on a live deploy. */
+export const HOOKWATCH_URL = process.env.HOOKWATCH_URL ?? 'https://hookwatch.eth.limo'
+
+export const ETHERSCAN_TX = (hash: string) => `https://sepolia.etherscan.io/tx/${hash}`
+
+/** Where live mode records what it deployed (keeper/lookup can read it). */
+export const LIVE_DEPLOYMENTS_FILE = process.env.ENS_LIVE_DEPLOYMENTS ?? 'deployments.live.json'
 
 export const YEAR = 31_536_000n
 

@@ -336,6 +336,18 @@ export async function createViemChain(options: CreateViemChainOptions): Promise<
       });
       notifyTx("approve", hash);
       await publicClient.waitForTransactionReceipt({ hash });
+      // Load-balanced public RPCs can answer the next call from a node that has not seen the
+      // approval yet, so wait until the allowance is visible before swapping.
+      for (let i = 0; i < 10; i++) {
+        const seen = (await publicClient.readContract({
+          address: token,
+          abi: erc20Abi,
+          functionName: "allowance",
+          args: [account.address, spender],
+        })) as bigint;
+        if (seen >= amount) return;
+        await new Promise((r) => setTimeout(r, 1500));
+      }
     },
 
     async mintTestToken(token: Address, to: Address, amount: bigint): Promise<void> {

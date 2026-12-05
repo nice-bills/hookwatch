@@ -2,3 +2,4 @@ out/
 cache/
 node_modules/
 deployments.local.json
+deployments.live.json

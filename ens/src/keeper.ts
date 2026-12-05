@@ -33,7 +33,7 @@ import {
 } from './config'
 import { hookWatchAbi, permissionedRegistryAbi, permissionedResolverAbi, shortfallRecordedEvent } from './abis'
 import { createEnsPublicClient, createEnsWalletClient } from './client'
-import { readText, registerLabel, setTextRecords } from './ensv2'
+import { readText, registerLabel, setTextRecords, type TxReporter } from './ensv2'
 import { hookLabel, hookName } from './names'
 import { CLEAN_GUARANTEE } from './records'
 
@@ -55,6 +55,8 @@ export interface EnsDeployment {
 export interface KeeperConfig extends EnsDeployment {
   privateKey: `0x${string}`
   universalResolver: Address
+  /** Pretty-print every transaction (live mode links it to Etherscan). */
+  onTx?: TxReporter
 }
 
 /** Read deployments.local.json (or ENS_DEPLOYMENTS), with env overrides. */
@@ -219,7 +221,7 @@ export async function ensureSubname(
 ): Promise<bigint> {
   const client = createEnsPublicClient(config.rpcUrl)
   const wallet = createEnsWalletClient(config.privateKey, config.rpcUrl)
-  const ctx = { client, wallet }
+  const ctx = { client, wallet, onTx: config.onTx }
 
   // findTokenId() returns the deterministic id even for an AVAILABLE label,
   // so existence must be checked with getStatus (0 = AVAILABLE, 1 = RESERVED,
@@ -254,7 +256,7 @@ export interface SyncOptions {
 export async function syncHook(config: KeeperConfig, hook: Address, opts: SyncOptions = {}): Promise<SyncedHook> {
   const client = createEnsPublicClient(config.rpcUrl)
   const wallet = createEnsWalletClient(config.privateKey, config.rpcUrl)
-  const ctx = { client, wallet }
+  const ctx = { client, wallet, onTx: config.onTx }
 
   const record = (await client.readContract({
     address: config.hookwatch,
