@@ -54,6 +54,12 @@ interface FakeOptions {
   swapCount?: number;
   /** Output-token transfer from the PoolManager to a third-party fee address. */
   thirdPartyTake?: bigint;
+  /** Output-token transfer from the PoolManager to the swap's own hook. */
+  hookTake?: bigint;
+  /** Output-token transfer from the hook to an address it forwards to. */
+  hookForward?: { to: Address; value: bigint };
+  /** Output-token transfer from the PoolManager to that forward address. */
+  forwardedTake?: bigint;
   /** WETH9 Withdrawal amount after the swap (native-output information). */
   withdrawal?: bigint;
 }
@@ -99,6 +105,45 @@ function makeFake(opts: FakeOptions = {}) {
         value: opts.thirdPartyTake,
         blockNumber: BLOCK,
         logIndex: 7,
+        transactionHash: TX_HASH,
+      }),
+    );
+  }
+  if (opts.hookTake !== undefined) {
+    logs.push(
+      makeTransferLog({
+        token: outputCurrency,
+        from: PM,
+        to: HOOK,
+        value: opts.hookTake,
+        blockNumber: BLOCK,
+        logIndex: 8,
+        transactionHash: TX_HASH,
+      }),
+    );
+  }
+  if (opts.hookForward) {
+    logs.push(
+      makeTransferLog({
+        token: outputCurrency,
+        from: HOOK,
+        to: opts.hookForward.to,
+        value: opts.hookForward.value,
+        blockNumber: BLOCK,
+        logIndex: 9,
+        transactionHash: TX_HASH,
+      }),
+    );
+  }
+  if (opts.forwardedTake !== undefined) {
+    logs.push(
+      makeTransferLog({
+        token: outputCurrency,
+        from: PM,
+        to: opts.hookForward!.to,
+        value: opts.forwardedTake,
+        blockNumber: BLOCK,
+        logIndex: 10,
         transactionHash: TX_HASH,
       }),
     );
@@ -281,6 +326,63 @@ describe("replayTransaction", () => {
         (p) => p.to.toLowerCase() === THIRD_PARTY.toLowerCase(),
       ),
     ).toBe(true);
+  });
+
+  test("pool level excludes a take paid to the hook itself", async () => {
+    // The 0x8dc3 shape: PM pays the recipient the quote and the hook ~1% on
+    // top, so the gross total sits 1% above the quote. That extra is the
+    // hook's own take; it must not hide the measured pool shortfall.
+    const { client } = makeFake({
+      quoted: 1000n,
+      eventOut: 1000n,
+      settled: 990n,
+      hookTake: 20n,
+    });
+    const result = await replayTransaction({
+      client,
+      chain: CHAINS.base,
+      txHash: TX_HASH,
+    });
+    expect(result.poolGrossPaid).toBe("1010");
+    expect(result.poolPaid).toBe("990");
+    expect(result.poolGapVsQuote).toBe("-10");
+    expect(result.poolGapBps).toBe(-100);
+    expect(result.poolVerdict).toBe("shortfall");
+    expect(result.poolTransferCount).toBe(1);
+    expect(result.poolExcludedTo).toContain(HOOK.toLowerCase());
+    expect(result.poolPayouts).toHaveLength(2);
+    const hookPayout = result.poolPayouts!.find(
+      (p) => p.to.toLowerCase() === HOOK.toLowerCase(),
+    )!;
+    expect(hookPayout.counted).toBe(false);
+    expect(
+      result.poolPayouts!.find((p) => p.to.toLowerCase() === USER.toLowerCase())!
+        .counted,
+    ).toBe(true);
+    expect(result.notes.join(" ")).toContain("excluded 20");
+  });
+
+  test("pool level also excludes an address the hook forwards its take to", async () => {
+    const FORWARD = "0x9999999999999999999999999999999999999999" as Address;
+    const { client } = makeFake({
+      quoted: 1000n,
+      eventOut: 1000n,
+      settled: 985n,
+      hookTake: 10n,
+      hookForward: { to: FORWARD, value: 5n },
+      forwardedTake: 5n,
+    });
+    const result = await replayTransaction({
+      client,
+      chain: CHAINS.base,
+      txHash: TX_HASH,
+    });
+    // user 985 + hook 10 (forwarded onward) + forward address 5 = 1000.
+    expect(result.poolGrossPaid).toBe("1000");
+    expect(result.poolPaid).toBe("985");
+    expect(result.poolVerdict).toBe("shortfall");
+    expect(result.poolExcludedTo).toContain(FORWARD.toLowerCase());
+    expect(result.notes.join(" ")).toContain(FORWARD);
   });
 
   test("native output is unknown because receipts have no ETH transfers", async () => {

@@ -27,6 +27,19 @@ function result(gap: string | null, verdict = "shortfall") {
   } as any;
 }
 
+function poolResult(poolGap: string | null, poolVerdict = "shortfall") {
+  return {
+    verdict: "unknown",
+    gapVsQuote: null,
+    gapBps: null,
+    poolVerdict,
+    poolGapVsQuote: poolGap,
+    poolGapBps: poolGap === null ? null : Number(poolGap) / 1000,
+    quoteError: null,
+    poolStateUnchanged: true,
+  } as any;
+}
+
 describe("recheckShortfalls", () => {
   test("confirms a recheck that reproduces the same gap", async () => {
     const checks = [check()];
@@ -67,5 +80,69 @@ describe("recheckShortfalls", () => {
       throw new Error("should not run");
     });
     expect(records).toHaveLength(0);
+  });
+
+  test("rechecks a pool-level shortfall even when the user level is clean", async () => {
+    const checks = [
+      check({
+        verdict: "clean",
+        gapVsQuote: "0",
+        settled: "100000",
+        poolVerdict: "shortfall",
+        poolGapVsQuote: "-2000",
+        poolGapBps: -200,
+      }),
+    ];
+    const records = await recheckShortfalls(checks, 2, 0.1, async () =>
+      poolResult("-2000"),
+    );
+    expect(records).toHaveLength(1);
+    expect(records[0].level).toBe("pool");
+    expect(records[0].confirmed).toBe(true);
+    expect(records[0].attempts.every((a: any) => a.reproduced)).toBe(true);
+    expect(checks[0].unconfirmed).toBeUndefined();
+    expect(checks[0].poolUnconfirmed).toBeUndefined();
+  });
+
+  test("an unreproduced pool-level shortfall is marked poolUnconfirmed", async () => {
+    const checks = [
+      check({
+        verdict: "clean",
+        gapVsQuote: "0",
+        settled: "100000",
+        poolVerdict: "shortfall",
+        poolGapVsQuote: "-2000",
+        poolGapBps: -200,
+      }),
+    ];
+    const records = await recheckShortfalls(checks, 2, 0.1, async () =>
+      poolResult("-4000"),
+    );
+    expect(records[0].level).toBe("pool");
+    expect(records[0].confirmed).toBe(false);
+    expect(checks[0].poolUnconfirmed).toBe(true);
+    expect(checks[0].unconfirmed).toBeUndefined();
+  });
+
+  test("rechecks both levels independently when both are short", async () => {
+    const checks = [
+      check({
+        poolVerdict: "shortfall",
+        poolGapVsQuote: "-2000",
+        poolGapBps: -200,
+      }),
+    ];
+    const records = await recheckShortfalls(checks, 1, 0.1, async () => ({
+      verdict: "shortfall",
+      gapVsQuote: "-1000",
+      gapBps: -100,
+      poolVerdict: "shortfall",
+      poolGapVsQuote: "-2000",
+      poolGapBps: -200,
+      quoteError: null,
+      poolStateUnchanged: true,
+    }));
+    expect(records.map((r: any) => r.level)).toEqual(["user", "pool"]);
+    expect(records.every((r: any) => r.confirmed)).toBe(true);
   });
 });

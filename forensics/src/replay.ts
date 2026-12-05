@@ -101,13 +101,21 @@ export interface ReplayResult {
    * pays afterwards.
    */
   poolPaid: string | null;
+  /**
+   * Gross PoolManager output-token outflow before excluding the hook's own
+   * take (and anything the hook forwards that take to). `poolPaid` is this
+   * total minus those excluded transfers.
+   */
+  poolGrossPaid: string | null;
+  /** Addresses whose PoolManager outflow was excluded from `poolPaid`. */
+  poolExcludedTo: string[] | null;
   poolGapVsQuote: string | null;
   poolGapBps: number | null;
   poolVerdict: Verdict;
   poolReason: string | null;
   poolTransferCount: number | null;
   /** The individual PoolManager output transfers, so the total is auditable. */
-  poolPayouts: Array<{ to: string; value: string }> | null;
+  poolPayouts: Array<{ to: string; value: string; counted: boolean }> | null;
   /**
    * Native-ETH output only: the amount of WETH unwrapped in the receipt after
    * this swap (WETH9 `Withdrawal` logs). Information only: the ETH recipient
@@ -444,8 +452,11 @@ export async function replayTransaction(
   };
   let nativeUnwrapped: bigint | null = null;
   let poolPaid: bigint | null = null;
+  let poolGrossPaid: bigint | null = null;
   let poolTransferCount: number | null = null;
-  let poolPayouts: Array<{ to: string; value: string }> | null = null;
+  let poolPayouts: Array<{ to: string; value: string; counted: boolean }> | null =
+    null;
+  let poolExcludedTo: string[] | null = null;
   if (direction && outputCurrency) {
     // Only transfers after this swap can belong to it. If the same pool is
     // swapped again later in the transaction, stop at that next swap.
@@ -505,24 +516,63 @@ export async function replayTransaction(
       // PoolManager balance, or a claim-based take). Such a trade has no
       // observable ERC20 settlement and must not become a false shortfall.
       const pm = chain.poolManager.toLowerCase();
-      let poolOutflow = 0n;
-      let poolOutflowCount = 0;
+      const hookAddress = key?.hooks?.toLowerCase() ?? null;
+      // A hook that takes its fee through a PoolManager `take` to itself is
+      // part of the caller-requested split, not pool output. The same holds
+      // for an address the hook forwards that output to in this swap window.
+      // Counting them as "pool paid" turns a measured shortfall into "quote
+      // did not reproduce".
+      const excludedRecipients = new Set<string>();
+      if (hookAddress) {
+        excludedRecipients.add(hookAddress);
+        for (const t of transfers) {
+          if (
+            t.token.toLowerCase() === outputCurrency.toLowerCase() &&
+            t.from.toLowerCase() === hookAddress
+          ) {
+            excludedRecipients.add(t.to.toLowerCase());
+          }
+        }
+      }
+      let poolGross = 0n;
+      let poolGrossCount = 0;
+      let poolNet = 0n;
+      let poolNetCount = 0;
+      const excludedPaidTo = new Set<string>();
+      const poolPayoutList: Array<{
+        to: string;
+        value: string;
+        counted: boolean;
+      }> = [];
       for (const t of transfers) {
         if (
-          t.token.toLowerCase() === outputCurrency.toLowerCase() &&
-          t.from.toLowerCase() === pm
+          t.token.toLowerCase() !== outputCurrency.toLowerCase() ||
+          t.from.toLowerCase() !== pm
         ) {
-          poolOutflow += t.value;
-          poolOutflowCount++;
+          continue;
         }
+        const counted = !excludedRecipients.has(t.to.toLowerCase());
+        poolGross += t.value;
+        poolGrossCount++;
+        if (counted) {
+          poolNet += t.value;
+          poolNetCount++;
+        } else {
+          excludedPaidTo.add(t.to.toLowerCase());
+        }
+        poolPayoutList.push({
+          to: t.to,
+          value: t.value.toString(),
+          counted,
+        });
       }
       if (
         direction &&
-        poolOutflow > 0n &&
-        poolOutflow * 100n < direction.eventOut * 99n
+        poolGross > 0n &&
+        poolGross * 100n < direction.eventOut * 99n
       ) {
         notes.push(
-          `PoolManager transferred only ${poolOutflow} of the ${direction.eventOut} Swap-event output after this swap; the rest was not an ERC20 transfer (likely ERC-6909 claim or internal balance), so settlement is not attributable`,
+          `PoolManager transferred only ${poolGross} of the ${direction.eventOut} Swap-event output after this swap; the rest was not an ERC20 transfer (likely ERC-6909 claim or internal balance), so settlement is not attributable`,
         );
         settledInfo = { settled: null, recipient: null, transferCount: 0 };
       }
@@ -552,47 +602,53 @@ export async function replayTransaction(
       }
 
       // Pool level: the TOTAL output-token outflow from the PoolManager in
-      // this swap's window, including any transfer to a third-party fee
-      // recipient that the caller, router, aggregator or front-end asked for.
-      // That is what the pool paid; user level above is what reached the user.
-      poolPaid = poolOutflow > 0n ? poolOutflow : null;
-      poolTransferCount = poolPaid === null ? null : poolOutflowCount;
-      if (poolPaid !== null) {
-        poolPayouts = transfers
-          .filter(
-            (t) =>
-              t.token.toLowerCase() === outputCurrency.toLowerCase() &&
-              t.from.toLowerCase() === pm,
-          )
-          .map((t) => ({ to: t.to, value: t.value.toString() }));
+      // this swap's window, minus the hook's own take (transfers to the hook
+      // itself and to addresses it forwards that take to). Third-party fee
+      // transfers the caller, router, aggregator or front-end asked for stay
+      // in: that is what the pool paid. User level above is what reached the
+      // user.
+      const excluded = poolGross - poolNet;
+      poolPaid = poolGross > 0n ? poolNet : null;
+      poolGrossPaid = poolGross > 0n ? poolGross : null;
+      poolTransferCount = poolPaid === null ? null : poolNetCount;
+      poolPayouts = poolGross > 0n ? poolPayoutList : null;
+      poolExcludedTo = excluded > 0n ? [...excludedPaidTo] : null;
+      if (excluded > 0n) {
+        notes.push(
+          `pool level: excluded ${excluded} of the PoolManager outflow paid to the hook itself or an address it forwards to (${[...excludedPaidTo].join(", ")}); that is the hook's own take and counts against the quote, not as pool output`,
+        );
       }
-      if (
-        poolPaid !== null &&
-        direction &&
-        direction.eventOut > 0n
-      ) {
-        if (poolPaid * 100n < direction.eventOut * 99n) {
+      if (poolPaid !== null && direction && direction.eventOut > 0n) {
+        // The attribution guard uses the GROSS outflow: the question is
+        // whether the PoolManager moved the Swap-event output at all.
+        if (poolGross * 100n < direction.eventOut * 99n) {
           notes.push(
-            `PoolManager paid only ${poolPaid} of the ${direction.eventOut} Swap-event output in output-token transfers; the rest was settled internally (ERC-6909 claim or existing balance), so the pool-level payout is not attributable`,
+            `PoolManager paid only ${poolGross} of the ${direction.eventOut} Swap-event output in output-token transfers; the rest was settled internally (ERC-6909 claim or existing balance), so the pool-level payout is not attributable`,
           );
           poolPaid = null;
           poolTransferCount = null;
           poolPayouts = null;
+          poolExcludedTo = null;
         } else if (
-          poolPaid >
+          poolGross >
           direction.eventOut + direction.eventOut / 100n + 1n
         ) {
           notes.push(
-            `PoolManager output-token transfers (${poolPaid}) exceed the Swap-event output (${direction.eventOut}) by more than 1%; refusing to attribute them to this pool`,
+            `PoolManager output-token transfers (${poolGross}) exceed the Swap-event output (${direction.eventOut}) by more than 1%; refusing to attribute them to this pool`,
           );
           poolPaid = null;
           poolTransferCount = null;
           poolPayouts = null;
+          poolExcludedTo = null;
         }
       }
       if (poolPaid !== null) {
+        const excludedNote =
+          excluded > 0n
+            ? `; ${excluded} paid to the hook or its forward recipients is excluded, leaving ${poolPaid} as pool paid`
+            : "";
         notes.push(
-          `pool level: total PoolManager outflow of ${outputCurrency} was ${poolPaid} in ${poolTransferCount} Transfer log(s), including any third-party fee transfer, before any later router or front-end fee`,
+          `pool level: total PoolManager outflow of ${outputCurrency} was ${poolGross} in ${poolGrossCount} Transfer log(s)${excludedNote}, before any later router or front-end fee`,
         );
       }
     }
@@ -674,6 +730,8 @@ export async function replayTransaction(
     gapBps: comparison.gapBps,
     reason: comparison.reason,
     poolPaid: amount(poolPaid),
+    poolGrossPaid: amount(poolGrossPaid),
+    poolExcludedTo,
     poolGapVsQuote: amount(poolComparison.gapVsQuote),
     poolGapBps: poolComparison.gapBps,
     poolVerdict: poolComparison.verdict,

@@ -216,6 +216,72 @@ describe("summarizeHooks", () => {
     expect(hooks.find((h) => h.hook === "0x1")!.shortfall).toBe(0);
   });
 
+  test("an unconfirmed pool shortfall counts as unknown so the buckets add up", () => {
+    const { hooks, poolTotals } = summarizeHooks(
+      [
+        {
+          hook: "0x1",
+          verdict: "clean",
+          gapBps: 0,
+          txHash: "0xa",
+          poolVerdict: "shortfall",
+          poolGapBps: -50,
+          poolUnconfirmed: true,
+        },
+        {
+          hook: "0x1",
+          verdict: "clean",
+          gapBps: 0,
+          txHash: "0xb",
+          poolVerdict: "clean",
+          poolGapBps: 0,
+        },
+        {
+          hook: "0x2",
+          verdict: "unknown",
+          gapBps: null,
+          txHash: "0xc",
+          poolVerdict: "unknown",
+          poolGapBps: null,
+        },
+      ],
+      ["0x1", "0x2"],
+    );
+    // Every pool-level swap lands in exactly one bucket.
+    expect(
+      poolTotals.cleanSwaps +
+        poolTotals.shortfallSwaps +
+        poolTotals.unknownSwaps,
+    ).toBe(poolTotals.swaps);
+    expect(poolTotals.shortfallSwaps).toBe(0);
+    expect(poolTotals.unknownSwaps).toBe(2);
+    // The hook still had a clean pool swap, so its pool status is clean.
+    const h1 = hooks.find((h) => h.hook === "0x1")!;
+    expect(h1.poolStatus).toBe("clean");
+    expect(h1.poolShortfall).toBe(0);
+    expect(h1.poolUnknown).toBe(1);
+  });
+
+  test("a user-level unconfirmed flag does not suppress a pool shortfall", () => {
+    const { hooks, poolTotals } = summarizeHooks(
+      [
+        {
+          hook: "0x1",
+          verdict: "shortfall",
+          gapBps: -50,
+          txHash: "0xa",
+          unconfirmed: true,
+          poolVerdict: "shortfall",
+          poolGapBps: -70,
+        },
+      ],
+      ["0x1"],
+    );
+    expect(poolTotals.shortfallSwaps).toBe(1);
+    expect(hooks[0].poolStatus).toBe("shortfall");
+    expect(hooks[0].poolMaxShortfallBps).toBe(70);
+  });
+
   test("pool-level classification uses the pool's own verdict", () => {
     const { hooks, totals, poolTotals } = summarizeHooks(
       [

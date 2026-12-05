@@ -90,12 +90,18 @@ interface CheckResult {
   /** Why the user-level payout is still unknown ("quote did not reproduce"). */
   reason: string | null;
   poolPaid: string | null;
+  /** Gross PoolManager outflow before excluding the hook's own take. */
+  poolGrossPaid: string | null;
+  /** Addresses whose outflow was excluded from poolPaid. */
+  poolExcludedTo: string[] | null;
   poolGapVsQuote: string | null;
   poolGapBps: number | null;
   poolVerdict: "clean" | "shortfall" | "unknown";
   poolReason: string | null;
   poolTransferCount: number | null;
-  poolPayouts: Array<{ to: string; value: string }> | null;
+  poolPayouts:
+    | Array<{ to: string; value: string; counted?: boolean }>
+    | null;
   nativeUnwrapped: string | null;
   outputCurrency: string | null;
   poolStateUnchanged: boolean | null;
@@ -112,6 +118,8 @@ interface CheckResult {
   quoteSource?: "fresh" | "recorded" | "none";
   /** A shortfall that did not reproduce on both re-checks. */
   unconfirmed?: boolean;
+  /** A pool-level shortfall that did not reproduce on both re-checks. */
+  poolUnconfirmed?: boolean;
 }
 
 function unknownReason(r: CheckResult): string {
@@ -349,7 +357,12 @@ function swapDeltaSummary(
  * Re-run every confirmed shortfall and require the SAME GAP, not just the same
  * verdict. Two runs can both report "shortfall" while measuring different
  * amounts; that is not a reproduction. A recheck only confirms when its
- * gapVsQuote agrees with the first run inside the same bps tolerance.
+ * level's gap agrees with the first run inside the same bps tolerance.
+ *
+ * User-level and pool-level shortfalls are re-checked independently: a swap
+ * can be short at pool level while the user got the quote (or the other way
+ * round), so re-checking only when the user level is short would leave a
+ * pool-level shortfall uncorroborated.
  */
 export async function recheckShortfalls(
   checks: CheckResult[],
@@ -358,30 +371,49 @@ export async function recheckShortfalls(
   run: (check: CheckResult) => Promise<any>,
 ): Promise<any[]> {
   const records: any[] = [];
-  for (const check of checks) {
-    if (check.verdict !== "shortfall") continue;
+
+  const recheckOne = async (
+    check: CheckResult,
+    level: "user" | "pool",
+  ): Promise<void> => {
+    const firstGapSource =
+      level === "user" ? check.gapVsQuote : check.poolGapVsQuote;
     const firstGap =
-      check.gapVsQuote === null ? null : BigInt(check.gapVsQuote);
+      firstGapSource === null ? null : BigInt(firstGapSource);
     const firstQuoted = check.quoted === null ? null : BigInt(check.quoted);
     const record: any = {
+      level,
       hook: check.hook,
       poolId: check.poolId,
       txHash: check.txHash,
       block: check.block,
       toleranceBps,
-      firstResult: {
-        verdict: check.verdict,
-        gapVsQuote: check.gapVsQuote,
-        gapBps: check.gapBps,
-      },
+      firstResult:
+        level === "user"
+          ? {
+              verdict: check.verdict,
+              gapVsQuote: check.gapVsQuote,
+              gapBps: check.gapBps,
+              poolPaid: check.poolPaid,
+            }
+          : {
+              poolVerdict: check.poolVerdict,
+              poolGapVsQuote: check.poolGapVsQuote,
+              poolGapBps: check.poolGapBps,
+              poolPaid: check.poolPaid,
+              poolGrossPaid: check.poolGrossPaid ?? null,
+            },
       attempts: [],
       confirmed: true,
     };
     for (let k = 0; k < recheckCount; k++) {
       try {
         const result = await run(check);
-        const gap =
-          result.gapVsQuote === null ? null : BigInt(result.gapVsQuote);
+        const gapSource =
+          level === "user" ? result.gapVsQuote : result.poolGapVsQuote;
+        const verdict =
+          level === "user" ? result.verdict : result.poolVerdict;
+        const gap = gapSource === null ? null : BigInt(gapSource);
         const gapDiffBps =
           gap !== null && firstGap !== null && firstQuoted !== null
             ? Number(((gap - firstGap) * 1_000_000n) / firstQuoted) / 100
@@ -390,12 +422,13 @@ export async function recheckShortfalls(
           gap !== null &&
           firstGap !== null &&
           firstQuoted !== null &&
-          result.verdict === "shortfall" &&
+          verdict === "shortfall" &&
           gapsAgree(firstGap, gap, firstQuoted, toleranceBps);
         record.attempts.push({
-          verdict: result.verdict,
-          gapVsQuote: result.gapVsQuote,
-          gapBps: result.gapBps,
+          verdict,
+          gapVsQuote: gapSource,
+          gapBps:
+            level === "user" ? result.gapBps : result.poolGapBps,
           gapDiffBps,
           reproduced,
           quoteError: result.quoteError,
@@ -412,8 +445,16 @@ export async function recheckShortfalls(
         record.confirmed = false;
       }
     }
-    if (!record.confirmed) check.unconfirmed = true;
+    if (!record.confirmed) {
+      if (level === "user") check.unconfirmed = true;
+      else check.poolUnconfirmed = true;
+    }
     records.push(record);
+  };
+
+  for (const check of checks) {
+    if (check.verdict === "shortfall") await recheckOne(check, "user");
+    if (check.poolVerdict === "shortfall") await recheckOne(check, "pool");
   }
   return records;
 }
@@ -556,6 +597,8 @@ async function rescanFromJson(opts: {
       gapBps: result.gapBps,
       reason: result.reason,
       poolPaid: result.poolPaid,
+      poolGrossPaid: result.poolGrossPaid ?? null,
+      poolExcludedTo: result.poolExcludedTo ?? null,
       poolGapVsQuote: result.poolGapVsQuote,
       poolGapBps: result.poolGapBps,
       poolVerdict: result.poolVerdict,
@@ -603,6 +646,8 @@ async function rescanFromJson(opts: {
       reason: cmp.reason,
       // Without a receipt this pass the pool-level payout is not observable.
       poolPaid: null,
+      poolGrossPaid: null,
+      poolExcludedTo: null,
       poolGapVsQuote: null,
       poolGapBps: null,
       poolVerdict: "unknown",
@@ -743,6 +788,7 @@ async function rescanFromJson(opts: {
     poolVerdict: c.poolVerdict,
     poolGapBps: c.poolGapBps,
     unconfirmed: c.unconfirmed ?? false,
+    poolUnconfirmed: c.poolUnconfirmed ?? false,
   }));
   const { hooks: hookSummaries, totals, poolTotals } = summarizeHooks(
     swapChecks,
@@ -769,14 +815,14 @@ async function rescanFromJson(opts: {
     if (check.verdict === "unknown") {
       const reason = unknownReason(check);
       unknownReasons[reason] = (unknownReasons[reason] ?? 0) + 1;
+    } else if (check.unconfirmed) {
+      unknownReasons["unconfirmed-shortfall"] =
+        (unknownReasons["unconfirmed-shortfall"] ?? 0) + 1;
     }
     if (check.poolVerdict === "unknown") {
       const reason = poolUnknownReason(check);
       poolUnknownReasons[reason] = (poolUnknownReasons[reason] ?? 0) + 1;
-    }
-    if (check.unconfirmed) {
-      unknownReasons["unconfirmed-shortfall"] =
-        (unknownReasons["unconfirmed-shortfall"] ?? 0) + 1;
+    } else if (check.poolUnconfirmed) {
       poolUnknownReasons["unconfirmed-shortfall"] =
         (poolUnknownReasons["unconfirmed-shortfall"] ?? 0) + 1;
     }
@@ -1342,6 +1388,8 @@ async function main(): Promise<void> {
         gapBps: result.gapBps,
         reason: result.reason,
         poolPaid: result.poolPaid,
+        poolGrossPaid: result.poolGrossPaid,
+        poolExcludedTo: result.poolExcludedTo,
         poolGapVsQuote: result.poolGapVsQuote,
         poolGapBps: result.poolGapBps,
         poolVerdict: result.poolVerdict,
@@ -1374,6 +1422,8 @@ async function main(): Promise<void> {
         gapBps: null,
         reason: null,
         poolPaid: null,
+        poolGrossPaid: null,
+        poolExcludedTo: null,
         poolGapVsQuote: null,
         poolGapBps: null,
         poolVerdict: "unknown",
@@ -1449,6 +1499,7 @@ async function main(): Promise<void> {
     poolVerdict: c.poolVerdict,
     poolGapBps: c.poolGapBps,
     unconfirmed: c.unconfirmed ?? false,
+    poolUnconfirmed: c.poolUnconfirmed ?? false,
   }));
   const { hooks: hookSummaries, totals, poolTotals } = summarizeHooks(
     swapChecks,
@@ -1468,14 +1519,14 @@ async function main(): Promise<void> {
     if (check.verdict === "unknown") {
       const reason = unknownReason(check);
       unknownReasons[reason] = (unknownReasons[reason] ?? 0) + 1;
+    } else if (check.unconfirmed) {
+      unknownReasons["unconfirmed-shortfall"] =
+        (unknownReasons["unconfirmed-shortfall"] ?? 0) + 1;
     }
     if (check.poolVerdict === "unknown") {
       const reason = poolUnknownReason(check);
       poolUnknownReasons[reason] = (poolUnknownReasons[reason] ?? 0) + 1;
-    }
-    if (check.unconfirmed) {
-      unknownReasons["unconfirmed-shortfall"] =
-        (unknownReasons["unconfirmed-shortfall"] ?? 0) + 1;
+    } else if (check.poolUnconfirmed) {
       poolUnknownReasons["unconfirmed-shortfall"] =
         (poolUnknownReasons["unconfirmed-shortfall"] ?? 0) + 1;
     }

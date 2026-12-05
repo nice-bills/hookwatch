@@ -187,6 +187,8 @@ export interface SwapCheck {
   poolGapBps?: number | null;
   /** Set when a shortfall was re-run and did not reproduce. */
   unconfirmed?: boolean;
+  /** Set when a pool-level shortfall was re-run and did not reproduce. */
+  poolUnconfirmed?: boolean;
 }
 
 export interface HookSummary {
@@ -273,14 +275,16 @@ export function summarizeHooks(
 
     const poolVerdictOf = (c: SwapCheck): Verdict =>
       c.poolVerdict ?? "unknown";
+    // A pool-level shortfall that a re-check did not reproduce is neither a
+    // confirmed shortfall nor a confirmed clean, so it must count as unknown.
     const poolShortfalls = hookChecks.filter(
-      (c) => poolVerdictOf(c) === "shortfall" && !c.unconfirmed,
+      (c) => poolVerdictOf(c) === "shortfall" && !c.poolUnconfirmed,
     );
     const poolClean = hookChecks.filter(
       (c) => poolVerdictOf(c) === "clean",
     ).length;
     const poolUnknown = hookChecks.filter(
-      (c) => poolVerdictOf(c) === "unknown",
+      (c) => poolVerdictOf(c) === "unknown" || c.poolUnconfirmed === true,
     ).length;
     const poolStatus: Verdict =
       poolShortfalls.length > 0
@@ -289,7 +293,9 @@ export function summarizeHooks(
           ? "clean"
           : "unknown";
     const poolGapValues = hookChecks
-      .filter((c) => poolVerdictOf(c) === "shortfall")
+      .filter(
+        (c) => poolVerdictOf(c) === "shortfall" && !c.poolUnconfirmed,
+      )
       .map((c) => c.poolGapBps)
       .filter((g): g is number => g !== null);
     const poolWorst =
@@ -350,10 +356,10 @@ export function summarizeHooks(
     cleanSwaps: checks.filter((c) => (c.poolVerdict ?? "unknown") === "clean")
       .length,
     shortfallSwaps: checks.filter(
-      (c) => (c.poolVerdict ?? "unknown") === "shortfall" && !c.unconfirmed,
+      (c) => (c.poolVerdict ?? "unknown") === "shortfall" && !c.poolUnconfirmed,
     ).length,
     unknownSwaps: checks.filter(
-      (c) => (c.poolVerdict ?? "unknown") === "unknown",
+      (c) => (c.poolVerdict ?? "unknown") === "unknown" || c.poolUnconfirmed,
     ).length,
   };
   return { hooks: summaries, totals, poolTotals };
