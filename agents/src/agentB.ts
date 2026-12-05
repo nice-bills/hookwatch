@@ -8,7 +8,7 @@ import {
   type Pool,
   type TokenInfo,
 } from "./types";
-import { minBigInt, sameAddress, toPoolKey } from "./util";
+import { isContractRevert, minBigInt, sameAddress, toPoolKey } from "./util";
 
 export type Candidate = {
   pool: Pool;
@@ -17,6 +17,8 @@ export type Candidate = {
   quote: QuoteResult;
   /** Set when the quote reverted; such a pool is refused, never routed through. */
   quoteError?: string;
+  /** Set for a transport/timeout/API failure: skipped, not refused and not narrated. */
+  unavailable?: string;
 };
 
 export type LossAvoided = {
@@ -70,6 +72,7 @@ export type TraderResult = {
   minOut?: bigint;
   explanation?: string;
   refused: Candidate[];
+  unavailable: Candidate[];
   lossAvoided: LossAvoided[];
   reason?: string;
 };
@@ -81,6 +84,9 @@ export type TraderResult = {
  */
 export function compareCandidates(a: Candidate, b: Candidate): number {
   if (a.status.flagged !== b.status.flagged) return a.status.flagged ? 1 : -1;
+  const aUnavailable = a.unavailable !== undefined;
+  const bUnavailable = b.unavailable !== undefined;
+  if (aUnavailable !== bUnavailable) return aUnavailable ? 1 : -1;
   const aFailed = a.quoteError !== undefined;
   const bFailed = b.quoteError !== undefined;
   if (aFailed !== bFailed) return aFailed ? 1 : -1;
@@ -98,6 +104,15 @@ function isRefused(candidate: Candidate): boolean {
 
 function refusalReason(candidate: Candidate): string {
   return candidate.quoteError !== undefined ? "refused: quote reverted" : "flagged";
+}
+
+/** Pass each refusal's real reason and source to the fallback narrator. */
+function narrateRefused(candidates: Candidate[]) {
+  return candidates.map((c) => ({
+    pool: c.pool.label,
+    reason: refusalReason(c),
+    source: c.status.source,
+  }));
 }
 
 function directionFor(pool: Pool, tokenIn: TokenInfo, tokenOut: TokenInfo): boolean | null {
@@ -156,15 +171,24 @@ export async function runTrader(opts: {
     const status = await opts.lookupHookStatus(pool.hooks);
     // A hook can make the quoter revert (for example only for sender == Quoter).
     // That must mark this pool refused, not abort the decision for every pool.
+    // A transport/timeout/API failure is different: the pool is unavailable and is
+    // skipped, never accused of a shortfall or of refusing to quote.
     let quote: QuoteResult;
     let quoteError: string | undefined;
+    let unavailable: string | undefined;
     try {
       quote = await opts.quote(pool, zeroForOne, opts.amountIn);
     } catch (error) {
-      quoteError = (error as Error)?.message ?? String(error);
-      quote = { amountOut: 0n, source: "onchain", note: "quote reverted" };
+      const message = (error as Error)?.message ?? String(error);
+      if (isContractRevert(error)) {
+        quoteError = message;
+        quote = { amountOut: 0n, source: "onchain", note: "quote reverted" };
+      } else {
+        unavailable = message;
+        quote = { amountOut: 0n, source: "onchain", note: "quote unavailable" };
+      }
     }
-    const candidate: Candidate = { pool, zeroForOne, status, quote, quoteError };
+    const candidate: Candidate = { pool, zeroForOne, status, quote, quoteError, unavailable };
     evaluations.push(candidate);
 
     opts.logger.log("trader", "candidate", {
@@ -183,12 +207,14 @@ export async function runTrader(opts: {
       quoteSource: quote.source,
       ...(quote.note ? { quoteNote: quote.note } : {}),
       ...(quoteError ? { quoteError, refusedReason: "refused: quote reverted" } : {}),
+      ...(unavailable ? { unavailableError: unavailable, skippedReason: "unavailable" } : {}),
     });
   }
 
   const ranked = [...evaluations].sort(compareCandidates);
   const refused = ranked.filter(isRefused);
-  const safe = ranked.filter((c) => !isRefused(c));
+  const unavailable = ranked.filter((c) => c.unavailable !== undefined && !isRefused(c));
+  const safe = ranked.filter((c) => !isRefused(c) && c.unavailable === undefined);
 
   // The contract quotes again on chain; use the smaller of the decision quote and the
   // pool's own quote so a Trading API route cannot set an unreachable minOut. If that
@@ -202,26 +228,42 @@ export async function runTrader(opts: {
       chosen = candidate;
       break;
     } catch (error) {
-      candidate.quoteError = (error as Error)?.message ?? String(error);
-      refused.push(candidate);
-      opts.logger.log("trader", "candidate_refused", {
-        pool: candidate.pool.label,
-        hook: candidate.pool.hooks,
-        reason: "refused: quote reverted",
-        quoteError: candidate.quoteError,
-      });
+      const message = (error as Error)?.message ?? String(error);
+      if (isContractRevert(error)) {
+        candidate.quoteError = message;
+        refused.push(candidate);
+        opts.logger.log("trader", "candidate_refused", {
+          pool: candidate.pool.label,
+          hook: candidate.pool.hooks,
+          reason: "refused: quote reverted",
+          quoteError: candidate.quoteError,
+        });
+      } else {
+        candidate.unavailable = message;
+        unavailable.push(candidate);
+        opts.logger.log("trader", "candidate_unavailable", {
+          pool: candidate.pool.label,
+          hook: candidate.pool.hooks,
+          reason: "unavailable (skipped, not refused)",
+          error: message,
+        });
+      }
     }
   }
   refused.sort(compareCandidates);
 
-  const lossAvoided: LossAvoided[] = refused.map((c) => ({
-    pool: c.pool.label,
-    hook: c.pool.hooks,
-    worstGapBps: c.status.record.worstGapBps,
-    quoted: c.quote.amountOut,
-    amount: (c.quote.amountOut * c.status.record.worstGapBps) / 10_000n,
-    source: c.status.source,
-  }));
+  // Only a flagged pool has a recorded shortfall to estimate; a pool refused because
+  // its quote reverted (or was unavailable) must not print an "avoided: 0" line.
+  const lossAvoided: LossAvoided[] = refused
+    .filter((c) => c.status.flagged && c.quoteError === undefined && c.quote.amountOut > 0n)
+    .map((c) => ({
+      pool: c.pool.label,
+      hook: c.pool.hooks,
+      worstGapBps: c.status.record.worstGapBps,
+      quoted: c.quote.amountOut,
+      amount: (c.quote.amountOut * c.status.record.worstGapBps) / 10_000n,
+      source: c.status.source,
+    }));
 
   const baseDecision: TraderDecision = {
     trade: {
@@ -252,14 +294,20 @@ export async function runTrader(opts: {
   };
 
   if (!chosen || guardQuote === undefined) {
-    const reason = "every candidate pool was refused (flagged or quote reverted)";
+    const refusalKinds = [
+      refused.some((c) => c.status.flagged) ? "flagged" : null,
+      refused.some((c) => c.quoteError !== undefined) ? "quote reverted" : null,
+      unavailable.length > 0 ? "unavailable" : null,
+    ].filter((kind): kind is string => kind !== null);
+    const reason = `every candidate pool was unusable (${refusalKinds.join(", ") || "none"})`;
     const decision = { ...baseDecision, chosen: undefined };
     const explanation =
       (await opts.explain?.(decision).catch(() => null)) ??
       deterministicExplanation({
         chosen: undefined,
-        refused: refused.map((c) => c.pool.label),
-        reason: "Every candidate pool was flagged or refused to quote.",
+        refused: narrateRefused(refused),
+        unavailable: unavailable.map((c) => c.pool.label),
+        reason: `Every candidate pool was unusable (${refusalKinds.join(", ") || "none"}).`,
       });
     opts.logger.log("trader", "refused", {
       reason,
@@ -270,9 +318,15 @@ export async function runTrader(opts: {
         reason: refusalReason(c),
         ...(c.quoteError ? { quoteError: c.quoteError } : {}),
       })),
+      unavailable: unavailable.map((c) => ({
+        pool: c.pool.label,
+        hook: c.pool.hooks,
+        reason: "unavailable (skipped, not refused)",
+        ...(c.unavailable ? { error: c.unavailable } : {}),
+      })),
       lossAvoidedEstimate: lossAvoided,
     });
-    return { outcome: "refused", evaluations, refused, lossAvoided, explanation, reason };
+    return { outcome: "refused", evaluations, refused, unavailable, lossAvoided, explanation, reason };
   }
 
   const minOut =
@@ -297,7 +351,8 @@ export async function runTrader(opts: {
   explanation ??=
     deterministicExplanation({
       chosen: chosen.pool.label,
-      refused: refused.map((c) => c.pool.label),
+      refused: narrateRefused(refused),
+      unavailable: unavailable.map((c) => c.pool.label),
     });
 
   opts.logger.log("trader", "decision", {
@@ -358,6 +413,7 @@ export async function runTrader(opts: {
         evaluations,
         chosen,
         refused,
+        unavailable,
         lossAvoided,
         explanation,
         quoted: error.quoted,
@@ -396,6 +452,7 @@ export async function runTrader(opts: {
     minOut,
     explanation: explanation ?? undefined,
     refused,
+    unavailable,
     lossAvoided,
   };
 }

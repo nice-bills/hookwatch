@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import type { Address } from 'viem'
 import { ensureAnvil, type AnvilHandle } from '../src/anvil'
 import {
@@ -36,7 +36,8 @@ beforeAll(async () => {
   anvil = await ensureAnvil()
   // Tests mirror a seeded MockHookWatch on purpose; the CLI defaults to the
   // real HookWatch recorded in ../deployments/11155111.json.
-  setup = await setupLocal({ rpcUrl: anvil.rpcUrl, hookwatch: 'mock' })
+  // writeDeployment: false keeps the CLI's deployments.local.json pointing at the real router.
+  setup = await setupLocal({ rpcUrl: anvil.rpcUrl, hookwatch: 'mock', writeDeployment: false })
   client = createEnsPublicClient(anvil.rpcUrl)
 }, 240_000)
 
@@ -263,7 +264,8 @@ describe('subnames + keeper', () => {
 })
 
 describe('router selection (H3)', () => {
-  test('the repo deployment record names the real HookWatch', () => {
+  // Local fork deployment records are not committed, so skip on a clean checkout.
+  test.skipIf(!existsSync(REPO_DEPLOYMENT_FILE))('the repo deployment record names the real HookWatch', () => {
     const repo = JSON.parse(readFileSync(REPO_DEPLOYMENT_FILE, 'utf8')) as { hookWatch?: string }
     expect(repo.hookWatch).toMatch(/^0x[0-9a-fA-F]{40}$/)
     expect(hookWatchFromDeployment()).toBe(repo.hookWatch)

@@ -168,3 +168,37 @@ Summary of the changes made for H2, M1, M2, M6 (ranking), L4 and the loss estima
 
 Acceptance re-run after these changes: `bun test` -> 42 pass, 0 fail;
 `bun src/demo.ts --dry` -> exit 0.
+
+## Review 2 fixes (agents lane)
+
+Summary of N1, N9, N3, N4 and N4b in `docs/review-2.md`:
+
+- **N1, honest fallback narration.** `deterministicExplanation` now takes each refused
+  pool's real reason and source. A flagged pool is described as
+  `(flagged: settled below quote, source: ens|onchain|ens+onchain)`; a pool refused
+  because its quote reverted is described only as `(quote reverted)`. The sentence about
+  where the verdict came from says "ENS + on-chain records" whenever a source includes
+  ENS. Pools refused by a reverted quote are excluded from `lossAvoided`, so no
+  `estimated loss avoided: 0` lines are printed for them.
+- **N9, revert vs unavailable.** `isContractRevert` (`src/util.ts`) counts only a viem
+  `ContractFunctionRevertedError`, a `ContractFunctionExecutionError` whose cause is a
+  revert, or the dry-chain `execution reverted` equivalent. Transport, timeout and API
+  errors mark the pool `unavailable`: it is skipped (logged `candidate_unavailable`),
+  never called `refused: quote reverted`, and the narration says "unavailable" rather
+  than claiming a shortfall. The guard quote before the swap follows the same rule.
+- **N3, ENS RPC order.** `demo.ts` now uses `ENS_RPC_URL ?? --rpc ?? RPC_URL`, the same
+  precedence as the chain RPC, so a shell `RPC_URL` cannot silently point ENS and the
+  chain at different nodes.
+- **N4, no-hook pool is a candidate.** The trader receives every matching pool
+  (`allPools`), not only the canary's hooked pools. If every hooked pool is refused, a
+  plain pool can still fill the trade. The canary still probes only hooked pools.
+  With the fixture this means the demo routes through the no-hook pool (best quote).
+- **N4b, ENS name only when ENS was used.** The refused line prints
+  `source: ensName` only when `source` includes `ens`; with `--no-ens` it shows just
+  `(onchain)`.
+
+Tests added/updated for N1 (`llm.test.ts`: per-reason wording, ENS wording, unavailable
+narration), N9 (`trader.test.ts`: transport error is unavailable, not refused, and adds
+no loss estimate) and N4 (`demo.test.ts`: the no-hook pool is routed). Acceptance after
+these changes: `bun test` -> 46 pass, 0 fail; `bun src/demo.ts --dry` -> exit 0;
+`bunx tsc --noEmit` -> clean.

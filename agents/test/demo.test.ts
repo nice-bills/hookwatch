@@ -20,10 +20,17 @@ describe("demo", () => {
     const stdout = result.stdout;
     expect(stdout).toContain("dry run on fixture");
     expect(stdout).toContain("18.00% short, proof #0");
-    expect(stdout).toContain("routed through hwUSD/hwETH 0.30% + disclosed-fee hook");
+    // The no-hook pool is a candidate again: it pays 0.999 and has the best quote, so
+    // the trader routes through it instead of a hooked pool.
+    expect(stdout).toContain("routed through hwUSD/hwETH 0.30% (no hook)");
     expect(stdout).toContain("estimated loss avoided");
     expect(stdout).toContain("0.17982 hwETH = 0.999 × 18.00%");
     expect(stdout).toContain("refused: hwUSD/hwETH 0.30% + planted quote-dodging hook");
+    expect(stdout).toContain("flagged: settled below quote, source: ens+onchain");
+    expect(stdout).toContain("ENS + on-chain records");
+    // A quote revert is not a recorded shortfall; this fixture has none, so the
+    // narration must never use that word.
+    expect(stdout).not.toContain("has recorded a shortfall");
 
     expect(existsSync(logPath)).toBe(true);
     const lines = readFileSync(logPath, "utf8").trim().split("\n").map((line) => JSON.parse(line));

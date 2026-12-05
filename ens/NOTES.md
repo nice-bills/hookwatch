@@ -207,3 +207,8 @@ keeper's key list) are read like any other text record.
 
 Acceptance after the fixes: `bun test` 29 pass / 0 fail; `./run-spike.sh` exit 0
 (`[spike] SUCCESS`).
+
+## Round-2 fixes
+- `bun src/setup.ts` needs a deployed router (from `../deployments/11155111.json` or `HOOKWATCH_ADDRESS`); pass `--mock` to use the seeded MockHookWatch instead.
+- Tests no longer rewrite `deployments.local.json`.
+- The keeper scans proof logs from the router deploy block (`deployBlock` in the deployment record, or `HOOKWATCH_FROM_BLOCK`), and skips the scan when the shortfall count in ENS is unchanged.

@@ -71,4 +71,46 @@ describe("LLM narration", () => {
     expect(text).toContain("planted pool");
     expect(deterministicExplanation({ chosen: undefined, reason: "none safe" })).toContain("refused");
   });
+
+  test("fallback narration gives each refusal its real reason and source", () => {
+    const text = deterministicExplanation({
+      chosen: "clean pool",
+      refused: [
+        { pool: "flagged pool", reason: "flagged", source: "ens+onchain" },
+        { pool: "onchain pool", reason: "flagged", source: "onchain" },
+        { pool: "revert pool", reason: "refused: quote reverted", source: "onchain" },
+      ],
+    });
+    expect(text).toContain("flagged pool (flagged: settled below quote, source: ens+onchain)");
+    expect(text).toContain("onchain pool (flagged: settled below quote, source: onchain)");
+    expect(text).toContain("revert pool (quote reverted)");
+    expect(text).toContain("ENS + on-chain records");
+    // A quote revert has no recorded shortfall, and a flagged pool must not be
+    // described as if it were refused by a revert.
+    const revertPart = text.slice(text.indexOf("revert pool"));
+    expect(revertPart).not.toContain("shortfall");
+    const flaggedPart = text.slice(text.indexOf("flagged pool"), text.indexOf("onchain pool"));
+    expect(flaggedPart).not.toContain("quote reverted");
+  });
+
+  test("fallback narration does not mention ENS when every source is on-chain", () => {
+    const text = deterministicExplanation({
+      chosen: "clean pool",
+      refused: [{ pool: "flagged pool", reason: "flagged", source: "onchain" }],
+    });
+    expect(text).toContain("on-chain Hook Watch records");
+    expect(text).not.toContain("ENS");
+  });
+
+  test("unavailable pools are narrated as skipped, never as refused", () => {
+    const text = deterministicExplanation({
+      chosen: "clean pool",
+      refused: [],
+      unavailable: ["timed-out pool"],
+    });
+    expect(text).toContain("timed-out pool (unavailable)");
+    expect(text).not.toContain("shortfall");
+    expect(text).not.toContain("quote reverted");
+    expect(text).not.toContain("Every candidate pool was clean");
+  });
 });

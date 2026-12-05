@@ -98,11 +98,12 @@ async function main(): Promise<void> {
           return hook?.ensStatus ?? null;
         }
       : createEnsTextGetter({
-          // Sepolia (or the anvil fork of it), never mainnet.
+          // Sepolia (or the anvil fork of it), never mainnet. Same precedence as the
+          // chain RPC below: an explicit ENS_RPC_URL wins, then --rpc, then RPC_URL.
           rpcUrl:
             process.env.ENS_RPC_URL ??
-            process.env.RPC_URL ??
             valueOf("--rpc") ??
+            process.env.RPC_URL ??
             "http://127.0.0.1:8547",
           universalResolver: config.ens.universalResolver,
         });
@@ -156,11 +157,12 @@ async function main(): Promise<void> {
           timeoutMs: Number(process.env.HOOKWATCH_LLM_TIMEOUT_MS ?? 15_000),
         });
 
-  // The trader routes among the hook-backed pools: the trust question only exists
-  // there, and each candidate is ranked by its quote, not by its clean-trade count.
+  // The trader considers every matching pool, including a pool with no hook: if every
+  // hooked pool is refused, a plain pool can still fill the trade. The canary above
+  // still probes only hooked pools, since a pool with no hook has nothing to accuse.
   const trader = await runTrader({
     chain,
-    pools: canaryPools,
+    pools: allPools,
     tokenIn,
     tokenOut,
     amountIn,
@@ -171,14 +173,25 @@ async function main(): Promise<void> {
     slippageBps: Number(process.env.HOOKWATCH_SLIPPAGE_BPS ?? 50),
   });
 
+  if (trader.unavailable.length > 0) {
+    console.log(
+      `[trader] skipped (unavailable, not refused): ${trader.unavailable
+        .map((c) => `${c.pool.label} (${c.unavailable})`)
+        .join(", ")}`,
+    );
+  }
+
   if (trader.refused.length > 0) {
     console.log(
       `[trader] refused: ${trader.refused
-        .map((c) =>
-          c.quoteError
-            ? `${c.pool.label} (refused: quote reverted)`
-            : `${c.pool.label} (${c.status.source}${c.status.ensName ? `: ${c.status.ensName}` : ""})`,
-        )
+        .map((c) => {
+          if (c.quoteError) return `${c.pool.label} (refused: quote reverted)`;
+          // Only name the ENS mirror when the verdict actually used it (not --no-ens).
+          const ens = c.status.source.includes("ens") && c.status.ensName
+            ? `: ${c.status.ensName}`
+            : "";
+          return `${c.pool.label} (${c.status.source}${ens})`;
+        })
         .join(", ")}`,
     );
   }

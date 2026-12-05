@@ -428,7 +428,8 @@ export async function setupLocal(opts: SetupOptions = {}): Promise<LocalSetup> {
 async function main() {
   // setupLocal picks the real HookWatch from HOOKWATCH_ADDRESS or the repo
   // deployment record, and falls back to the seeded mock only when neither exists.
-  const setup = await setupLocal()
+  // --mock: deploy and seed MockHookWatch when no router is deployed. Otherwise the real router is required.
+  const setup = await setupLocal(process.argv.includes('--mock') ? { hookwatch: 'mock' } : {})
   console.log('')
   console.log(JSON.stringify(setup, null, 2))
 }

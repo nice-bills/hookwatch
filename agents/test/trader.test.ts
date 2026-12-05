@@ -209,6 +209,43 @@ describe("agent B (trader)", () => {
     expect(candidate.refusedReason).toBe("refused: quote reverted");
   });
 
+  test("a transport error marks the pool unavailable, not refused", async () => {
+    const { deployment, chain, logger, lookupHookStatus, quote } = fixture();
+    const honest = poolByLabel(deployment, "disclosed-fee");
+    const noHook = deployment.pools.find((p) => p.label.includes("no hook"))!;
+    await runCanary({ chain, pools: [honest], amountIn: 10n ** 15n, logger });
+
+    const result = await runTrader({
+      chain,
+      pools: [honest, noHook],
+      tokenIn: deployment.tokens.hwUSD,
+      tokenOut: deployment.tokens.hwETH,
+      amountIn: 10n ** 18n,
+      logger,
+      lookupHookStatus,
+      quote: async (pool, zeroForOne, amountIn) => {
+        if (pool.label.includes("no hook")) throw new Error("fetch failed: ETIMEDOUT");
+        return quote(pool, zeroForOne, amountIn);
+      },
+    });
+
+    expect(result.outcome).toBe("swapped");
+    expect(result.chosen?.pool.label).toContain("disclosed");
+    expect(result.refused.some((c) => c.pool.label.includes("no hook"))).toBe(false);
+    expect(result.unavailable.some((c) => c.pool.label.includes("no hook"))).toBe(true);
+    // No shortfall estimate for a pool that was never refused.
+    expect(result.lossAvoided).toHaveLength(0);
+    expect(result.explanation).not.toContain("shortfall");
+    expect(result.explanation).not.toContain("quote reverted");
+
+    const candidate = logger.records.find(
+      (r) => r.agent === "trader" && r.action === "candidate" && String(r.pool).includes("no hook"),
+    )!;
+    expect(candidate.skippedReason).toBe("unavailable");
+    expect(candidate.refusedReason).toBeUndefined();
+    expect(logger.records.some((r) => r.action === "candidate_refused")).toBe(false);
+  });
+
   test("a guard quote that reverts refuses that pool and falls back to the next best", async () => {
     const { deployment, chain, logger, lookupHookStatus } = fixture();
     const honest = poolByLabel(deployment, "disclosed-fee");

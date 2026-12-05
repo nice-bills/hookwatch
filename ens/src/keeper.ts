@@ -130,7 +130,17 @@ export function agentContext(hook: Address, name: string, status: string, record
  * Block the keeper starts the ShortfallRecorded log scan from. Set it to the
  * HookWatch deploy block on a real network; it also caps the worst-case scan.
  */
-const LOG_FROM_BLOCK = process.env.HOOKWATCH_FROM_BLOCK ? BigInt(process.env.HOOKWATCH_FROM_BLOCK) : 0n
+const LOG_FROM_BLOCK = (() => {
+  if (process.env.HOOKWATCH_FROM_BLOCK) return BigInt(process.env.HOOKWATCH_FROM_BLOCK)
+  // Default to the router's deploy block from the repo deployment record: no proof can be older.
+  try {
+    const repo = JSON.parse(readFileSync(resolve(import.meta.dir, '../../deployments/11155111.json'), 'utf8')) as { deployBlock?: number | string }
+    if (repo.deployBlock !== undefined) return BigInt(repo.deployBlock)
+  } catch {
+    // no deployment record: fall back to a full scan
+  }
+  return 0n
+})()
 /**
  * RPCs cap eth_getLogs ranges (anvil here: 50k blocks), so scan back in chunks.
  * Lower HOOKWATCH_LOG_CHUNK if the provider has a smaller cap.
@@ -262,14 +272,21 @@ export async function syncHook(config: KeeperConfig, hook: Address, opts: SyncOp
   const status = statusFor(record)
   // No proof means the empty text record, never proof id 0 (which is a real
   // proof belonging to some hook). Only a flagged hook can have a proof.
-  const lastProof = status === 'flagged' ? await findLastProof(client, config.hookwatch, hook) : null
   const records: Record<string, string> = {
     [RECORD_KEYS.status]: status,
     [RECORD_KEYS.clean]: record.cleanTrades.toString(),
     [RECORD_KEYS.shortfalls]: record.shortfalls.toString(),
     [RECORD_KEYS.worstGapBps]: record.worstGapBps.toString(),
-    [RECORD_KEYS.lastProof]: lastProof == null ? '' : lastProof.toString(),
+    [RECORD_KEYS.lastProof]: '',
     [RECORD_KEYS.agentContext]: agentContext(hook, name, status, record),
+  }
+  // The latest proof only changes when the shortfall count changes, so skip the
+  // log scan when ENS already holds this shortfall count with a proof id.
+  const known = opts.records === false ? {} : await readCurrentTexts(client, name, Object.keys(records))
+  if (status === 'flagged') {
+    const reuse = known[RECORD_KEYS.shortfalls] === records[RECORD_KEYS.shortfalls] && (known[RECORD_KEYS.lastProof] ?? '') !== ''
+    const lastProof = reuse ? null : await findLastProof(client, config.hookwatch, hook)
+    records[RECORD_KEYS.lastProof] = reuse ? known[RECORD_KEYS.lastProof]! : lastProof == null ? '' : lastProof.toString()
   }
 
   // Ensure-only mode: no record comparison, no record writes.
@@ -281,7 +298,7 @@ export async function syncHook(config: KeeperConfig, hook: Address, opts: SyncOp
   // Read the current texts first. If they already mirror the on-chain record,
   // skip the subname registration and the multicall: an unchanged hook costs
   // zero transactions, so attacker-made hooks cannot make the keeper pay.
-  const current = await readCurrentTexts(client, name, Object.keys(records))
+  const current = known
   const unchanged = Object.entries(records).every(([key, value]) => (current[key] ?? '') === value)
   if (unchanged) {
     const subnameTokenId = await client.readContract({

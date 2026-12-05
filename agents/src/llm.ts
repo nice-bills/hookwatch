@@ -93,18 +93,69 @@ export async function explainDecision(
   return null;
 }
 
+export type RefusalNarration = {
+  pool: string;
+  /** "flagged" for a recorded shortfall, "quote reverted" for a refused quote. */
+  reason: string;
+  /** Where the flag came from: ens, onchain or ens+onchain. */
+  source?: string;
+};
+
+function describeRefusal(refusal: RefusalNarration): string {
+  if (refusal.reason.startsWith("flagged")) {
+    return `${refusal.pool} (flagged: settled below quote, source: ${refusal.source ?? "onchain"})`;
+  }
+  if (refusal.reason.includes("quote reverted")) {
+    // A reverted quote has no record and no shortfall: never accuse it of one.
+    return `${refusal.pool} (quote reverted)`;
+  }
+  return `${refusal.pool} (${refusal.reason})`;
+}
+
 /** Deterministic fallback when the LLM is not configured or is unreachable. */
 export function deterministicExplanation(decision: {
   chosen?: string;
-  refused?: string[];
+  refused?: Array<string | RefusalNarration>;
+  /** Pools skipped for a transport/API failure; never described as refused. */
+  unavailable?: string[];
   reason?: string;
 }): string {
+  const refused = (decision.refused ?? []).map((entry) =>
+    typeof entry === "string"
+      ? // Legacy callers pass bare labels; never imply a shortfall we cannot name.
+        { pool: entry, reason: "refused", source: undefined }
+      : entry,
+  );
+  const unavailable = decision.unavailable ?? [];
+
   if (!decision.chosen) {
-    return `No pool passed the safety check, so the trade was refused. ${decision.reason ?? ""}`.trim();
+    const details = [
+      ...refused.map(describeRefusal),
+      ...unavailable.map((pool) => `${pool} (unavailable)`),
+    ];
+    const detailText = details.length > 0 ? ` ${details.join(", ")}.` : "";
+    const usedEns = refused.some(
+      (entry) => entry.reason.startsWith("flagged") && entry.source?.includes("ens"),
+    );
+    const sourceText = usedEns
+      ? " Some of these refusals were read from ENS + on-chain records."
+      : "";
+    return `No pool passed the safety check, so the trade was refused.${detailText}${sourceText} ${decision.reason ?? ""}`.trim();
   }
-  const refused =
-    decision.refused && decision.refused.length > 0
-      ? ` It skipped ${decision.refused.join(", ")} because Hook Watch has recorded a shortfall there.`
-      : " Every candidate pool was clean.";
-  return `The trade was routed through ${decision.chosen}.${refused} The choice came from on-chain Hook Watch records, not from a price guess.`;
+
+  let skipped: string;
+  if (refused.length > 0) {
+    skipped = ` It skipped ${refused.map(describeRefusal).join(", ")}.`;
+  } else if (unavailable.length > 0) {
+    skipped = ` It skipped ${unavailable.join(", ")} (unavailable), so it did not claim a result there.`;
+  } else {
+    skipped = " Every candidate pool was clean.";
+  }
+  const usedEns = refused.some(
+    (entry) => entry.reason.startsWith("flagged") && entry.source?.includes("ens"),
+  );
+  const source = usedEns
+    ? "The choice came from Hook Watch records, read from ENS + on-chain records, not from a price guess."
+    : "The choice came from on-chain Hook Watch records, not from a price guess.";
+  return `The trade was routed through ${decision.chosen}.${skipped} ${source}`;
 }

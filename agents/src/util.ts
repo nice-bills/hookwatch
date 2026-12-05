@@ -31,3 +31,22 @@ export function sameAddress(a: Address, b: Address): boolean {
 export function minBigInt(a: bigint, b: bigint): bigint {
   return a < b ? a : b;
 }
+
+/**
+ * True only for a contract revert: a viem `ContractFunctionRevertedError`, a
+ * `ContractFunctionExecutionError` whose cause is one, or the dry-chain equivalent
+ * (`execution reverted`). Transport, timeout and API errors are not reverts; callers
+ * must treat those pools as unavailable rather than accusing them of refusing to quote.
+ */
+export function isContractRevert(error: unknown): boolean {
+  let current: any = error;
+  const seen = new Set<unknown>();
+  while (current && typeof current === "object" && !seen.has(current)) {
+    seen.add(current);
+    if (current.name === "ContractFunctionRevertedError") return true;
+    const message = typeof current.message === "string" ? current.message : "";
+    if (/execution reverted/i.test(message)) return true;
+    current = current.cause;
+  }
+  return false;
+}
