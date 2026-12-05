@@ -5,6 +5,7 @@ import {
   INITIALIZE_TOPIC,
   SWAP_TOPIC,
   TRANSFER_TOPIC,
+  WITHDRAWAL_TOPIC,
   computePoolId,
   type PoolKey,
   type RawLog,
@@ -54,13 +55,33 @@ export function makeTransferLog(opts: {
   blockNumber?: bigint;
   logIndex?: number;
   transactionHash?: Hex;
-}): RawLog {
-  return {
+}): RawLog {  return {
     address: opts.token,
     topics: [TRANSFER_TOPIC, pad32(opts.from), pad32(opts.to)],
     data: encodeAbiParameters([{ type: "uint256" }], [opts.value]),
     blockNumber: opts.blockNumber ?? 100n,
     logIndex: opts.logIndex ?? 1,
+    transactionHash:
+      opts.transactionHash ??
+      "0x0000000000000000000000000000000000000000000000000000000000000001",
+  };
+}
+
+/** WETH9 `Withdrawal(address indexed src, uint256 wad)`. */
+export function makeWithdrawalLog(opts: {
+  token: Address;
+  src: Address;
+  wad: bigint;
+  blockNumber?: bigint;
+  logIndex?: number;
+  transactionHash?: Hex;
+}): RawLog {
+  return {
+    address: opts.token,
+    topics: [WITHDRAWAL_TOPIC, pad32(opts.src)],
+    data: encodeAbiParameters([{ type: "uint256" }], [opts.wad]),
+    blockNumber: opts.blockNumber ?? 100n,
+    logIndex: opts.logIndex ?? 2,
     transactionHash:
       opts.transactionHash ??
       "0x0000000000000000000000000000000000000000000000000000000000000001",

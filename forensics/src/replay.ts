@@ -28,6 +28,7 @@ import {
   computePoolId,
   decodeSwapLog,
   decodeTransferLog,
+  decodeWithdrawalLog,
   DEFAULT_TOLERANCE_BPS,
   hasEarlierPoolLog,
   hookPermissions,
@@ -63,6 +64,14 @@ export interface ReplayOptions {
   /** Politeness delay before each RPC call (0 for one-off CLI use). */
   paceMs?: number;
   toleranceBps?: number;
+  /**
+   * A quote recorded by an earlier pass. When set, no eth_call is made and the
+   * recorded value is compared against freshly read settlement. Used to
+   * re-derive a scan from data already collected.
+   */
+  quotedOverride?: bigint | null;
+  /** Output currency recorded by an earlier pass (used when the key is lost). */
+  outputCurrencyOverride?: Address | null;
 }
 
 export interface ReplayResult {
@@ -81,9 +90,28 @@ export interface ReplayResult {
   gapVsQuote: string | null;
   gapBps: number | null;
   /**
+   * Why a comparable user-level payout is still unknown. Currently only
+   * "quote did not reproduce" (payout above the quote by more than tolerance).
+   */
+  reason: string | null;
+  /**
+   * Pool level: the TOTAL output-token outflow from the PoolManager in this
+   * swap's window, including any transfer to a third-party fee recipient.
+   * This is what the pool paid, before any router or front-end fee the user
+   * pays afterwards.
+   */
+  poolPaid: string | null;
+  poolGapVsQuote: string | null;
+  poolGapBps: number | null;
+  poolVerdict: Verdict;
+  poolReason: string | null;
+  poolTransferCount: number | null;
+  /** The individual PoolManager output transfers, so the total is auditable. */
+  poolPayouts: Array<{ to: string; value: string }> | null;
+  /**
    * Native-ETH output only: the amount of WETH unwrapped in the receipt after
-   * this swap (from ERC20 Transfer-to-zero logs). Information only: the ETH
-   * recipient is not observable, so the verdict remains unknown.
+   * this swap (WETH9 `Withdrawal` logs). Information only: the ETH recipient
+   * is not observable, so the verdict remains unknown.
    */
   nativeUnwrapped: string | null;
   /**
@@ -107,6 +135,8 @@ export interface ReplayResult {
   settledTransferCount: number | null;
   quoteBlock: number | null;
   quoteError: string | null;
+  /** The quote reverted (a contract answer), not an endpoint failure. */
+  quoteReverted: boolean;
   stateCheckError: string | null;
   rpc: string;
 }
@@ -312,11 +342,12 @@ export async function replayTransaction(
         : key.currency1
       : null;
   const outputCurrency =
-    key && direction
+    opts.outputCurrencyOverride ??
+    (key && direction
       ? direction.outputIndex === 0
         ? key.currency0
         : key.currency1
-      : null;
+      : null);
 
   // --- Same-block pool-state check ---------------------------------------
   let poolStateUnchanged = false;
@@ -348,7 +379,15 @@ export async function replayTransaction(
   // --- Quote at block-1 ---------------------------------------------------
   let quoted: bigint | null = null;
   let quoteError: string | null = null;
-  if (key && direction && direction.amountIn > 0n) {
+  let quoteReverted = false;
+  if (opts.quotedOverride !== undefined) {
+    quoted = opts.quotedOverride;
+    if (quoted !== null) {
+      notes.push(
+        `reused the quote recorded by the earlier pass at block ${block > 0n ? block - 1n : 0n}; no eth_call was made in this pass`,
+      );
+    }
+  } else if (key && direction && direction.amountIn > 0n) {
     const quoteBlock = block > 0n ? block - 1n : 0n;
     try {
       await pace();
@@ -369,7 +408,11 @@ export async function replayTransaction(
         data,
         blockNumber: quoteBlock,
       });
-      if (!res.data) throw new Error("empty eth_call return data");
+      if (!res.data || res.data === "0x") {
+        throw new Error(
+          "eth_call returned no data (the quote reverted or the hook rejected the empty hookData)",
+        );
+      }
       const decoded = decodeFunctionResult({
         abi: quoterAbi,
         functionName: "quoteExactInputSingle",
@@ -384,6 +427,9 @@ export async function replayTransaction(
       );
     } catch (e) {
       quoteError = errorMessage(e);
+      quoteReverted = /returned no data|execution reverted|revert/i.test(
+        quoteError,
+      );
       notes.push(
         `quote at block ${quoteBlock} failed: ${quoteError}. Old-block eth_call may need an archive RPC; verdict is unknown`,
       );
@@ -397,7 +443,10 @@ export async function replayTransaction(
     transferCount: 0,
   };
   let nativeUnwrapped: bigint | null = null;
-  if (key && direction && outputCurrency) {
+  let poolPaid: bigint | null = null;
+  let poolTransferCount: number | null = null;
+  let poolPayouts: Array<{ to: string; value: string }> | null = null;
+  if (direction && outputCurrency) {
     // Only transfers after this swap can belong to it. If the same pool is
     // swapped again later in the transaction, stop at that next swap.
     const selectedIndex = Number(selected.log.logIndex ?? -1);
@@ -409,14 +458,14 @@ export async function replayTransaction(
       )
       .map((s) => Number(s.log.logIndex ?? -1))
       .sort((a, b) => a - b)[0];
-    const transfers = receipt.logs
-      .filter((l: any) => {
-        const index = Number(l.logIndex ?? -1);
-        return (
-          index > selectedIndex &&
-          (nextSamePool === undefined || index < nextSamePool)
-        );
-      })
+    const windowLogs = receipt.logs.filter((l: any) => {
+      const index = Number(l.logIndex ?? -1);
+      return (
+        index > selectedIndex &&
+        (nextSamePool === undefined || index < nextSamePool)
+      );
+    });
+    const transfers = windowLogs
       .map((l: any) => decodeTransferLog(l as RawLog))
       .filter((t: any): t is NonNullable<typeof t> => t !== null);
 
@@ -424,25 +473,24 @@ export async function replayTransaction(
       notes.push(
         "output currency is native ETH: public RPC receipts carry no ETH transfer logs and trace_* is not available, so settled is unknown",
       );
-      // Best effort: a v4 native-output swap unwraps WETH inside PoolManager,
-      // which emits an ERC20 Transfer to the zero address. That shows how much
-      // WETH was unwrapped, not who received the ETH, so it stays information
-      // only and cannot turn the verdict into clean/shortfall.
+      // Best effort: a router that unwraps WETH calls WETH9.withdraw, which
+      // emits Withdrawal(src, wad) (not a Transfer to 0x0). That shows how
+      // much WETH was unwrapped, not who received the ETH, so it stays
+      // information only and cannot turn the verdict into clean/shortfall.
       const weth = chain.wrappedNative.toLowerCase();
-      const zero = "0x0000000000000000000000000000000000000000";
-      let burned = 0n;
-      for (const t of transfers) {
-        if (
-          t.token.toLowerCase() === weth &&
-          t.to.toLowerCase() === zero
-        ) {
-          burned += t.value;
+      let withdrawn = 0n;
+      let withdrawCount = 0;
+      for (const l of windowLogs) {
+        const w = decodeWithdrawalLog(l as RawLog);
+        if (w && w.token.toLowerCase() === weth) {
+          withdrawn += w.wad;
+          withdrawCount++;
         }
       }
-      if (burned > 0n) {
-        nativeUnwrapped = burned;
+      if (withdrawn > 0n) {
+        nativeUnwrapped = withdrawn;
         notes.push(
-          `native output: ${burned} WETH was unwrapped after this swap (ERC20 Transfer to 0x0); the ETH recipient is not observable from receipt logs, so this stays information only`,
+          `native output: ${withdrawn} WETH was unwrapped after this swap in ${withdrawCount} WETH9 Withdrawal log(s); the ETH recipient is not observable from receipt logs, so this stays information only`,
         );
       }
     } else {
@@ -458,12 +506,14 @@ export async function replayTransaction(
       // observable ERC20 settlement and must not become a false shortfall.
       const pm = chain.poolManager.toLowerCase();
       let poolOutflow = 0n;
+      let poolOutflowCount = 0;
       for (const t of transfers) {
         if (
           t.token.toLowerCase() === outputCurrency.toLowerCase() &&
           t.from.toLowerCase() === pm
         ) {
           poolOutflow += t.value;
+          poolOutflowCount++;
         }
       }
       if (
@@ -500,6 +550,51 @@ export async function replayTransaction(
           `settled from ${settledInfo.transferCount} ERC20 Transfer log(s) of ${outputCurrency} to ${settledInfo.recipient}`,
         );
       }
+
+      // Pool level: the TOTAL output-token outflow from the PoolManager in
+      // this swap's window, including any transfer to a third-party fee
+      // recipient that the caller, router, aggregator or front-end asked for.
+      // That is what the pool paid; user level above is what reached the user.
+      poolPaid = poolOutflow > 0n ? poolOutflow : null;
+      poolTransferCount = poolPaid === null ? null : poolOutflowCount;
+      if (poolPaid !== null) {
+        poolPayouts = transfers
+          .filter(
+            (t) =>
+              t.token.toLowerCase() === outputCurrency.toLowerCase() &&
+              t.from.toLowerCase() === pm,
+          )
+          .map((t) => ({ to: t.to, value: t.value.toString() }));
+      }
+      if (
+        poolPaid !== null &&
+        direction &&
+        direction.eventOut > 0n
+      ) {
+        if (poolPaid * 100n < direction.eventOut * 99n) {
+          notes.push(
+            `PoolManager paid only ${poolPaid} of the ${direction.eventOut} Swap-event output in output-token transfers; the rest was settled internally (ERC-6909 claim or existing balance), so the pool-level payout is not attributable`,
+          );
+          poolPaid = null;
+          poolTransferCount = null;
+          poolPayouts = null;
+        } else if (
+          poolPaid >
+          direction.eventOut + direction.eventOut / 100n + 1n
+        ) {
+          notes.push(
+            `PoolManager output-token transfers (${poolPaid}) exceed the Swap-event output (${direction.eventOut}) by more than 1%; refusing to attribute them to this pool`,
+          );
+          poolPaid = null;
+          poolTransferCount = null;
+          poolPayouts = null;
+        }
+      }
+      if (poolPaid !== null) {
+        notes.push(
+          `pool level: total PoolManager outflow of ${outputCurrency} was ${poolPaid} in ${poolTransferCount} Transfer log(s), including any third-party fee transfer, before any later router or front-end fee`,
+        );
+      }
     }
   }
 
@@ -520,6 +615,11 @@ export async function replayTransaction(
       `settled is ${-comparison.gapVsQuote} base units below quoted, inside the ${opts.toleranceBps ?? DEFAULT_TOLERANCE_BPS} bps rounding tolerance`,
     );
   }
+  if (comparison.reason === "quote did not reproduce") {
+    notes.push(
+      `settled is ${comparison.gapVsQuote} base units above quoted (${comparison.gapBps} bps), more than the ${opts.toleranceBps ?? DEFAULT_TOLERANCE_BPS} bps tolerance: the quote did not reproduce this trade, so the verdict is unknown (this can also hide a take)`,
+    );
+  }
   if (
     settledInfo.settled !== null &&
     direction &&
@@ -532,6 +632,28 @@ export async function replayTransaction(
   if (perms?.hasSwapDelta) {
     notes.push(
       `hook advertises a swap-delta permission (${perms.names.join(", ")})`,
+    );
+  }
+
+  // --- Pool-level verdict -------------------------------------------------
+  const poolComparison = compareOutcome({
+    quoted,
+    settled: poolPaid,
+    eventOut: direction?.eventOut ?? 0n,
+    poolStateUnchanged,
+    toleranceBps: opts.toleranceBps ?? DEFAULT_TOLERANCE_BPS,
+  });
+  if (poolComparison.reason === "quote did not reproduce") {
+    notes.push(
+      `pool level: the PoolManager paid ${poolComparison.gapVsQuote} base units above quoted (${poolComparison.gapBps} bps); the quote did not reproduce this trade, so the pool-level verdict is unknown`,
+    );
+  }
+  if (
+    poolComparison.verdict === "shortfall" &&
+    poolComparison.gapVsQuote !== null
+  ) {
+    notes.push(
+      `pool level: the PoolManager paid ${-poolComparison.gapVsQuote} base units below quoted (${poolComparison.gapBps} bps)`,
     );
   }
 
@@ -550,6 +672,14 @@ export async function replayTransaction(
     hookTakeFromEvent: amount(comparison.hookTakeFromEvent),
     gapVsQuote: amount(comparison.gapVsQuote),
     gapBps: comparison.gapBps,
+    reason: comparison.reason,
+    poolPaid: amount(poolPaid),
+    poolGapVsQuote: amount(poolComparison.gapVsQuote),
+    poolGapBps: poolComparison.gapBps,
+    poolVerdict: poolComparison.verdict,
+    poolReason: poolComparison.reason,
+    poolTransferCount,
+    poolPayouts,
     nativeUnwrapped: amount(nativeUnwrapped),
     poolStateUnchanged,
     verdict: comparison.verdict,
@@ -567,6 +697,7 @@ export async function replayTransaction(
       settledInfo.settled === null ? null : settledInfo.transferCount,
     quoteBlock: block > 0n ? Number(block - 1n) : 0,
     quoteError,
+    quoteReverted,
     stateCheckError,
     rpc: "",
   };

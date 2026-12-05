@@ -24,7 +24,7 @@ import {
   type Address,
   type Hex,
 } from "viem";
-import { erc20Abi, poolManagerAbi } from "./abi";
+import { erc20Abi, poolManagerAbi, wethAbi } from "./abi";
 
 export type Verdict = "clean" | "shortfall" | "unknown";
 
@@ -87,6 +87,12 @@ export const INITIALIZE_TOPIC = encodeEventTopics({
 export const TRANSFER_TOPIC = encodeEventTopics({
   abi: erc20Abi,
   eventName: "Transfer",
+})[0] as Hex;
+
+/** WETH9 withdraw: `Withdrawal(address indexed src, uint256 wad)`. */
+export const WITHDRAWAL_TOPIC = encodeEventTopics({
+  abi: wethAbi,
+  eventName: "Withdrawal",
 })[0] as Hex;
 
 /** keccak256(abi.encode(poolKey)) — the v4 PoolId. */
@@ -167,6 +173,36 @@ export function decodeTransferLog(log: RawLog): TransferEventArgs | null {
       value: bigint;
     };
     return { token: log.address, from: a.from, to: a.to, value: a.value };
+  } catch {
+    return null;
+  }
+}
+
+export interface WithdrawalEventArgs {
+  token: Address;
+  src: Address;
+  wad: bigint;
+}
+
+/**
+ * WETH9 `Withdrawal(address indexed src, uint256 wad)`. A withdraw unwraps WETH
+ * to ETH; it is not an ERC20 Transfer to 0x0, so the native-output path reads
+ * this event instead.
+ */
+export function decodeWithdrawalLog(log: RawLog): WithdrawalEventArgs | null {
+  if (log.topics[0]?.toLowerCase() !== WITHDRAWAL_TOPIC.toLowerCase()) {
+    return null;
+  }
+  if (!log.address) return null;
+  try {
+    const decoded = decodeEventLog({
+      abi: wethAbi,
+      eventName: "Withdrawal",
+      topics: log.topics as [Hex, ...Hex[]],
+      data: log.data,
+    });
+    const a = decoded.args as unknown as { src: Address; wad: bigint };
+    return { token: log.address, src: a.src, wad: a.wad };
   } catch {
     return null;
   }
@@ -342,9 +378,42 @@ export interface Comparison {
   gapBps: number | null;
   verdict: Verdict;
   withinTolerance: boolean;
+  /** The payout was above the quote by more than the tolerance. */
+  aboveTolerance: boolean;
+  /**
+   * Why a comparable payout is still `unknown`. Only set for a payout that the
+   * quote did not reproduce; every other unknown reason lives in the replay.
+   */
+  reason: "quote did not reproduce" | null;
 }
 
 export const DEFAULT_TOLERANCE_BPS = 0.1;
+
+/** Absolute tolerance in quote base units for a bps setting. */
+export function toleranceWei(quoted: bigint, toleranceBps: number): bigint {
+  // toleranceBps basis points == quoted * toleranceBps / 10_000
+  return (
+    (quoted * BigInt(Math.max(1, Math.round(toleranceBps * 100)))) /
+    1_000_000n
+  );
+}
+
+/**
+ * True when two observed gaps (settled - quoted) agree to within the same bps
+ * tolerance. Re-checks use this instead of comparing verdict labels: two runs
+ * can both say "shortfall" while measuring different shortfalls, and that is
+ * not a reproduction.
+ */
+export function gapsAgree(
+  a: bigint,
+  b: bigint,
+  quoted: bigint,
+  toleranceBps: number = DEFAULT_TOLERANCE_BPS,
+): boolean {
+  const tolerance = toleranceWei(quoted, toleranceBps);
+  const diff = a > b ? a - b : b - a;
+  return diff <= tolerance;
+}
 
 export function compareOutcome(input: ComparisonInput): Comparison {
   const toleranceBps = input.toleranceBps ?? DEFAULT_TOLERANCE_BPS;
@@ -357,22 +426,29 @@ export function compareOutcome(input: ComparisonInput): Comparison {
   const gapBps =
     gap === null ? null : Number((gap * 1_000_000n) / input.quoted!) / 100;
 
-  // toleranceBps basis points == quoted * toleranceBps / 10_000
   const tolerance =
-    input.quoted === null
-      ? 0n
-      : (input.quoted * BigInt(Math.max(1, Math.round(toleranceBps * 100)))) /
-        1_000_000n;
-  const withinTolerance = gap !== null && gap < 0n && -gap <= tolerance;
+    input.quoted === null ? 0n : toleranceWei(input.quoted, toleranceBps);
+  const withinTolerance =
+    gap !== null && gap <= tolerance && gap >= -tolerance;
+  const aboveTolerance = gap !== null && gap > tolerance;
+
+  // A payout above the quote by more than the tolerance means the replay did
+  // not reproduce the trade (different route, hookData, block-1 state or an
+  // unrelated transfer). That could also mask a take, so it must not be
+  // reported as clean.
+  const reason: Comparison["reason"] =
+    canCompare && aboveTolerance ? "quote did not reproduce" : null;
 
   // A gap is still reported when the pool state may have moved (information,
   // not proof), but the verdict may not claim proof in that case.
   const verdict: Verdict =
     !canCompare || !input.poolStateUnchanged
       ? "unknown"
-      : gap! >= 0n || withinTolerance
-        ? "clean"
-        : "shortfall";
+      : aboveTolerance
+        ? "unknown"
+        : withinTolerance
+          ? "clean"
+          : "shortfall";
 
   return {
     hookTakeFromEvent,
@@ -380,6 +456,8 @@ export function compareOutcome(input: ComparisonInput): Comparison {
     gapBps,
     verdict,
     withinTolerance,
+    aboveTolerance,
+    reason,
   };
 }
 

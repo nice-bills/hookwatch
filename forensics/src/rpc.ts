@@ -63,6 +63,51 @@ export function isRangeError(error: unknown): boolean {
   );
 }
 
+const TRANSPORT_ERROR_HINTS = [
+  "timeout",
+  "timed out",
+  "fetch failed",
+  "network",
+  "econnreset",
+  "econrefused",
+  "socket",
+  "http request failed",
+  "429",
+  "502",
+  "503",
+  "504",
+];
+
+/**
+ * True when a failed `eth_call` is the contract reverting, which is a real
+ * answer (the quoter or hook refused) rather than a broken endpoint. Those must
+ * not rotate the whole pool into cooldown: a hook that reverts on every node
+ * would otherwise stall the scan.
+ *
+ * Missing archive state and rate limits are NOT reverts; another endpoint (or a
+ * later retry) can still succeed.
+ */
+export function isExecutionRevert(error: unknown): boolean {
+  if (isRateLimitError(error)) return false;
+  const m = errorMessage(error).toLowerCase();
+  if (
+    m.includes("missing trie node") ||
+    m.includes("historical state") ||
+    m.includes("archive") ||
+    m.includes("header not found") ||
+    m.includes("could not decode")
+  ) {
+    return false;
+  }
+  if (TRANSPORT_ERROR_HINTS.some((hint) => m.includes(hint))) return false;
+  return (
+    m.includes("execution reverted") ||
+    m.includes("revert") ||
+    m.includes("vm exception") ||
+    m.includes("contract function execution")
+  );
+}
+
 export interface RpcPoolOptions {
   /** Politeness delay before every RPC request. */
   paceMs?: number;
@@ -156,7 +201,7 @@ export class RpcPool {
   private async execute<T>(
     fn: (client: PublicClient) => Promise<T>,
     label: string,
-    opts: { preferLogs?: boolean } = {},
+    opts: { preferLogs?: boolean; revertAsResult?: boolean } = {},
   ): Promise<T> {
     const errors: string[] = [];
     const order = this.endpointOrder(opts.preferLogs ?? false);
@@ -175,6 +220,14 @@ export class RpcPool {
           state.consecutiveFailures = 0;
           return result;
         } catch (e) {
+          // A contract revert is an answer, not an endpoint failure. Return an
+          // empty call result so the caller records "quote reverted" without
+          // putting every endpoint into cooldown.
+          if (opts.revertAsResult && isExecutionRevert(e)) {
+            state.ok++;
+            state.consecutiveFailures = 0;
+            return { data: "0x" } as T;
+          }
           state.failed++;
           state.consecutiveFailures++;
           state.lastError = errorMessage(e);
@@ -338,7 +391,9 @@ export class RpcPool {
         );
       },
       call: (args: any) =>
-        this.execute((c) => c.call(args), "eth_call"),
+        this.execute((c) => c.call(args), "eth_call", {
+          revertAsResult: true,
+        }),
       readContract: (args: any) =>
         this.execute((c) => c.readContract(args), "eth_call"),
     };

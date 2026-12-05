@@ -11,8 +11,10 @@ import {
   decodeInitializeLog,
   decodeSwapLog,
   decodeTransferLog,
+  decodeWithdrawalLog,
   DEFAULT_TOLERANCE_BPS,
   findPoolKeyInCalldata,
+  gapsAgree,
   hasEarlierPoolLog,
   hookPermissions,
   parseSwapDirection,
@@ -25,6 +27,7 @@ import {
   makeInitializeLog,
   makeSwapLog,
   makeTransferLog,
+  makeWithdrawalLog,
 } from "./helpers";
 
 // Real Base pool observed during development (Initialize event, block ~66360000).
@@ -153,6 +156,18 @@ describe("log decoding", () => {
       amount0: 1n,
       amount1: -2n,
     });
+    expect(decodeTransferLog(log)).toBeNull();
+  });
+
+  test("decodes a WETH9 Withdrawal, not a Transfer to 0x0", () => {
+    const log = makeWithdrawalLog({
+      token: "0x4200000000000000000000000000000000000006",
+      src: "0x6fF5693b99212Da76ad316178A184AB56D299b43",
+      wad: 123n,
+    });
+    const w = decodeWithdrawalLog(log);
+    expect(w).not.toBeNull();
+    expect(w!.wad).toBe(123n);
     expect(decodeTransferLog(log)).toBeNull();
   });
 });
@@ -287,6 +302,41 @@ describe("quote comparison", () => {
       poolStateUnchanged: true,
     });
     expect(c.verdict).toBe("shortfall");
+  });
+
+  test("a payout above the quote by more than the tolerance is not clean", () => {
+    const quoted = 1_000_000n; // 0.1 bps = 10 wei
+    const c = compareOutcome({
+      quoted,
+      settled: quoted + 11n,
+      eventOut: quoted + 11n,
+      poolStateUnchanged: true,
+    });
+    expect(c.verdict).toBe("unknown");
+    expect(c.aboveTolerance).toBe(true);
+    expect(c.withinTolerance).toBe(false);
+    expect(c.reason).toBe("quote did not reproduce");
+    expect(c.gapVsQuote).toBe(11n);
+  });
+
+  test("a payout above the quote inside the tolerance is clean", () => {
+    const quoted = 1_000_000n;
+    const c = compareOutcome({
+      quoted,
+      settled: quoted + 1n,
+      eventOut: quoted + 1n,
+      poolStateUnchanged: true,
+    });
+    expect(c.verdict).toBe("clean");
+    expect(c.reason).toBeNull();
+  });
+
+  test("gapsAgree requires the same gap, not just the same verdict", () => {
+    const quoted = 1_000_000n;
+    // Two different shortfalls, 100 bps apart: both "shortfall", not the same.
+    expect(gapsAgree(-10_000n, -11_000n, quoted)).toBe(false);
+    // One wei apart is inside the 0.1 bps (10 wei) tolerance.
+    expect(gapsAgree(-10_000n, -10_001n, quoted)).toBe(true);
   });
 });
 

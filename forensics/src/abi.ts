@@ -43,6 +43,18 @@ export const erc20Abi = [
   },
 ] as const;
 
+/** WETH9, used only to read the unwrap event for native-output information. */
+export const wethAbi = [
+  {
+    type: "event",
+    name: "Withdrawal",
+    inputs: [
+      { name: "src", type: "address", indexed: true },
+      { name: "wad", type: "uint256", indexed: false },
+    ],
+  },
+] as const;
+
 export const positionManagerAbi = [
   {
     type: "function",

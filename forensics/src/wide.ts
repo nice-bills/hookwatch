@@ -160,6 +160,8 @@ export function pickHookSamples(
           ...sorted.filter((c) => !c.firstInBlock),
         ]);
   if (source.length <= limit) return source;
+  if (limit <= 0) return [];
+  if (limit === 1) return [source[0]];
 
   // Spread the picks evenly across the source, including both ends.
   const out: HookCandidate[] = [];
@@ -180,6 +182,9 @@ export interface SwapCheck {
   verdict: Verdict;
   gapBps: number | null;
   txHash: string;
+  /** Pool-level verdict and gap (what the PoolManager itself paid). */
+  poolVerdict?: Verdict;
+  poolGapBps?: number | null;
   /** Set when a shortfall was re-run and did not reproduce. */
   unconfirmed?: boolean;
 }
@@ -197,6 +202,13 @@ export interface HookSummary {
   status: Verdict;
   shortfallTxs: string[];
   unconfirmedShortfallTxs: string[];
+  /** Pool level: the PoolManager itself paid less than quoted. */
+  poolClean: number;
+  poolShortfall: number;
+  poolUnknown: number;
+  poolStatus: Verdict;
+  poolMaxShortfallBps: number | null;
+  poolShortfallTxs: string[];
 }
 
 export interface HookTotals {
@@ -213,7 +225,7 @@ export interface HookTotals {
 export function summarizeHooks(
   checks: SwapCheck[],
   hooks: string[],
-): { hooks: HookSummary[]; totals: HookTotals } {
+): { hooks: HookSummary[]; totals: HookTotals; poolTotals: HookTotals } {
   const byHook = new Map<string, SwapCheck[]>();
   for (const check of checks) {
     const arr = byHook.get(check.hook);
@@ -242,7 +254,12 @@ export function summarizeHooks(
       .map((c) => c.gapBps)
       .filter((g): g is number => g !== null);
     const clean = hookChecks.filter((c) => c.verdict === "clean").length;
-    const unknown = hookChecks.filter((c) => c.verdict === "unknown").length;
+    // An unconfirmed shortfall is a swap that was neither confirmed clean nor
+    // confirmed short, so it counts as unknown. Otherwise the three buckets
+    // would not add up to the number of swaps.
+    const unknown = hookChecks.filter(
+      (c) => c.verdict === "unknown" || c.unconfirmed === true,
+    ).length;
     const status: Verdict =
       confirmedShortfalls.length > 0
         ? "shortfall"
@@ -253,6 +270,31 @@ export function summarizeHooks(
       confirmedGapValues.length === 0
         ? null
         : Math.min(...confirmedGapValues);
+
+    const poolVerdictOf = (c: SwapCheck): Verdict =>
+      c.poolVerdict ?? "unknown";
+    const poolShortfalls = hookChecks.filter(
+      (c) => poolVerdictOf(c) === "shortfall" && !c.unconfirmed,
+    );
+    const poolClean = hookChecks.filter(
+      (c) => poolVerdictOf(c) === "clean",
+    ).length;
+    const poolUnknown = hookChecks.filter(
+      (c) => poolVerdictOf(c) === "unknown",
+    ).length;
+    const poolStatus: Verdict =
+      poolShortfalls.length > 0
+        ? "shortfall"
+        : poolClean > 0
+          ? "clean"
+          : "unknown";
+    const poolGapValues = hookChecks
+      .filter((c) => poolVerdictOf(c) === "shortfall")
+      .map((c) => c.poolGapBps)
+      .filter((g): g is number => g !== null);
+    const poolWorst =
+      poolGapValues.length === 0 ? null : Math.min(...poolGapValues);
+
     summaries.push({
       hook,
       swapsChecked: hookChecks.length,
@@ -268,6 +310,13 @@ export function summarizeHooks(
       status,
       shortfallTxs: confirmedShortfalls.map((c) => c.txHash),
       unconfirmedShortfallTxs: unconfirmed.map((c) => c.txHash),
+      poolClean,
+      poolShortfall: poolShortfalls.length,
+      poolUnknown,
+      poolStatus,
+      poolMaxShortfallBps:
+        poolWorst === null ? null : Math.max(0, -poolWorst),
+      poolShortfallTxs: poolShortfalls.map((c) => c.txHash),
     });
   }
 
@@ -288,9 +337,26 @@ export function summarizeHooks(
     shortfallSwaps: checks.filter(
       (c) => c.verdict === "shortfall" && !c.unconfirmed,
     ).length,
-    unknownSwaps: checks.filter((c) => c.verdict === "unknown").length,
+    unknownSwaps: checks.filter(
+      (c) => c.verdict === "unknown" || c.unconfirmed === true,
+    ).length,
   };
-  return { hooks: summaries, totals };
+  const poolTotals: HookTotals = {
+    hooks: summaries.length,
+    shortfall: summaries.filter((h) => h.poolStatus === "shortfall").length,
+    clean: summaries.filter((h) => h.poolStatus === "clean").length,
+    unknown: summaries.filter((h) => h.poolStatus === "unknown").length,
+    swaps: checks.length,
+    cleanSwaps: checks.filter((c) => (c.poolVerdict ?? "unknown") === "clean")
+      .length,
+    shortfallSwaps: checks.filter(
+      (c) => (c.poolVerdict ?? "unknown") === "shortfall" && !c.unconfirmed,
+    ).length,
+    unknownSwaps: checks.filter(
+      (c) => (c.poolVerdict ?? "unknown") === "unknown",
+    ).length,
+  };
+  return { hooks: summaries, totals, poolTotals };
 }
 
 /**
@@ -299,6 +365,14 @@ export function summarizeHooks(
  */
 export function headline(totals: HookTotals): string {
   return `of ${totals.hooks} hooks with real trades on Base, ${totals.shortfall} settled worse than quoted, ${totals.clean} settled clean, ${totals.unknown} could not be checked`;
+}
+
+/**
+ * Pool-level headline: "settled worse" means the PoolManager itself paid less
+ * than the quote, so a fee taken after the pool does not count.
+ */
+export function poolHeadline(totals: HookTotals): string {
+  return `of ${totals.hooks} hooks with real trades on Base, ${totals.shortfall} made the pool itself pay less than quoted, ${totals.clean} settled clean at pool level, ${totals.unknown} could not be checked`;
 }
 
 /** Re-export for callers that want the same comparison as the replay. */

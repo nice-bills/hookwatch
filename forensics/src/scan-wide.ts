@@ -28,6 +28,9 @@ import {
   decodeInitializeLog,
   decodeSwapLog,
   findPoolKeyInCalldata,
+  compareOutcome,
+  DEFAULT_TOLERANCE_BPS,
+  gapsAgree,
   hookPermissions,
   INITIALIZE_TOPIC,
   SWAP_TOPIC,
@@ -40,6 +43,7 @@ import {
   buildCandidates,
   headline,
   pickHookSamples,
+  poolHeadline,
   summarizeHooks,
   type HookCandidate,
   type SwapCheck,
@@ -65,8 +69,10 @@ const MULTICALL3 =
 const CAVEATS = [  "Information, not proof: this replays a real trade against V4Quoter at block-1, it does not run the on-chain ShortfallProof.",
   "The pool state at block-1 is only the trade's pre-state when no earlier PoolManager event touched the same pool in that block (poolStateUnchanged). That check is per pool; it does not see other pools sharing the hook.",
   "The hook's own storage, block.timestamp and block.number can differ at block-1, and the quote always passes hookData 0x while the real trade may pass non-empty hookData.",
-  "Settlement is read from ERC20 Transfer logs. Multi-hop routes, split routes, aggregator fees, refunds, hook-paid bonuses and ERC-6909 claim-based takes can distort it; suspicious over-counts are labelled unknown instead of shortfall.",
-  "Native-ETH output has no ETH Transfer log. A WETH unwrap (Transfer to 0x0) in the receipt is reported as information only because the ETH recipient is not observable.",
+  "A payout above the quote by more than the tolerance is labelled unknown ('quote did not reproduce'), not clean: a replay that does not reproduce the trade could also mask a take.",
+  "User level is the ERC20 settlement read from Transfer logs. Pool level is the TOTAL output-token outflow from the PoolManager in the swap's window, including a transfer to a third-party fee recipient. A fee paid after the pool therefore separates the two numbers. Multi-hop, split routes, aggregator fees, refunds, token taxes and ERC-6909 claims can distort settlement; suspicious over-counts are labelled unknown instead of shortfall.",
+  "A hook that takes its cut through an ERC-6909 claim rather than an ERC20 Transfer is labelled could-not-check, because the pool outflow is not attributable. That is a conservative miss, not a clean result.",
+  "Native-ETH output has no ETH Transfer log. A WETH9 Withdrawal after the swap is decoded and reported as information only; raw ETH sent by the PoolManager emits no log at all, and the final ETH recipient is not observable.",
   "Exact-output swaps are not detected; the replay always quotes the amount actually paid in. Hooks that require specific hookData may revert and stay unknown.",
 ];
 
@@ -81,29 +87,56 @@ interface CheckResult {
   eventOut: string | null;
   gapVsQuote: string | null;
   gapBps: number | null;
+  /** Why the user-level payout is still unknown ("quote did not reproduce"). */
+  reason: string | null;
+  poolPaid: string | null;
+  poolGapVsQuote: string | null;
+  poolGapBps: number | null;
+  poolVerdict: "clean" | "shortfall" | "unknown";
+  poolReason: string | null;
+  poolTransferCount: number | null;
+  poolPayouts: Array<{ to: string; value: string }> | null;
   nativeUnwrapped: string | null;
   outputCurrency: string | null;
   poolStateUnchanged: boolean | null;
   firstInBlock: boolean;
   poolKeySource: string | null;
   quoteError: string | null;
+  quoteReverted: boolean;
   stateCheckError: string | null;
   settledRecipient: string | null;
   settledTransferCount: number | null;
   notes: string[];
   error?: string;
+  /** How this pass obtained the quote (re-derivation only). */
+  quoteSource?: "fresh" | "recorded" | "none";
   /** A shortfall that did not reproduce on both re-checks. */
   unconfirmed?: boolean;
 }
 
 function unknownReason(r: CheckResult): string {
   if (r.error) return "replay-failed";
-  if (r.quoteError) return "quote-failed";
+  if (r.quoteError) return r.quoteReverted ? "quote-reverted" : "quote-failed";
+  if (r.reason === "quote did not reproduce") return "quote-did-not-reproduce";
   if (r.outputCurrency?.toLowerCase() === NATIVE_CURRENCY)
     return "native-eth-output";
   if (r.poolStateUnchanged === false)
     return "earlier-pool-event-in-block";
   if (r.settled === null) return "settlement-not-attributable";
+  return "other";
+}
+
+function poolUnknownReason(r: CheckResult): string {
+  if (r.error) return "replay-failed";
+  if (r.quoteError || r.quoted === null)
+    return r.quoteReverted ? "quote-reverted" : "quote-failed";
+  if (r.poolReason === "quote did not reproduce")
+    return "quote-did-not-reproduce";
+  if (r.outputCurrency?.toLowerCase() === NATIVE_CURRENCY)
+    return "native-eth-output";
+  if (r.poolStateUnchanged === false)
+    return "earlier-pool-event-in-block";
+  if (r.poolPaid === null) return "pool-payout-not-attributable";
   return "other";
 }
 
@@ -284,6 +317,546 @@ async function resolveFromInitializeHistory(
   return resolved;
 }
 
+/** Counts for hooks whose address advertises a swap-delta permission. */
+function swapDeltaSummary(
+  summaries: Array<{ hook: string; status: string; poolStatus: string }>,
+): {
+  hooks: number;
+  user: { shortfall: number; clean: number; unknown: number };
+  pool: { shortfall: number; clean: number; unknown: number };
+} {
+  const delta = summaries.filter(
+    (h) => hookPermissions(h.hook as Address).hasSwapDelta,
+  );
+  const count = (level: "status" | "poolStatus", value: string) =>
+    delta.filter((h) => h[level] === value).length;
+  return {
+    hooks: delta.length,
+    user: {
+      shortfall: count("status", "shortfall"),
+      clean: count("status", "clean"),
+      unknown: count("status", "unknown"),
+    },
+    pool: {
+      shortfall: count("poolStatus", "shortfall"),
+      clean: count("poolStatus", "clean"),
+      unknown: count("poolStatus", "unknown"),
+    },
+  };
+}
+
+/**
+ * Re-run every confirmed shortfall and require the SAME GAP, not just the same
+ * verdict. Two runs can both report "shortfall" while measuring different
+ * amounts; that is not a reproduction. A recheck only confirms when its
+ * gapVsQuote agrees with the first run inside the same bps tolerance.
+ */
+export async function recheckShortfalls(
+  checks: CheckResult[],
+  recheckCount: number,
+  toleranceBps: number,
+  run: (check: CheckResult) => Promise<any>,
+): Promise<any[]> {
+  const records: any[] = [];
+  for (const check of checks) {
+    if (check.verdict !== "shortfall") continue;
+    const firstGap =
+      check.gapVsQuote === null ? null : BigInt(check.gapVsQuote);
+    const firstQuoted = check.quoted === null ? null : BigInt(check.quoted);
+    const record: any = {
+      hook: check.hook,
+      poolId: check.poolId,
+      txHash: check.txHash,
+      block: check.block,
+      toleranceBps,
+      firstResult: {
+        verdict: check.verdict,
+        gapVsQuote: check.gapVsQuote,
+        gapBps: check.gapBps,
+      },
+      attempts: [],
+      confirmed: true,
+    };
+    for (let k = 0; k < recheckCount; k++) {
+      try {
+        const result = await run(check);
+        const gap =
+          result.gapVsQuote === null ? null : BigInt(result.gapVsQuote);
+        const gapDiffBps =
+          gap !== null && firstGap !== null && firstQuoted !== null
+            ? Number(((gap - firstGap) * 1_000_000n) / firstQuoted) / 100
+            : null;
+        const reproduced =
+          gap !== null &&
+          firstGap !== null &&
+          firstQuoted !== null &&
+          result.verdict === "shortfall" &&
+          gapsAgree(firstGap, gap, firstQuoted, toleranceBps);
+        record.attempts.push({
+          verdict: result.verdict,
+          gapVsQuote: result.gapVsQuote,
+          gapBps: result.gapBps,
+          gapDiffBps,
+          reproduced,
+          quoteError: result.quoteError,
+          quoteSource: result.recheckQuoteSource ?? "fresh",
+          poolStateUnchanged: result.poolStateUnchanged,
+        });
+        if (!reproduced) record.confirmed = false;
+      } catch (e) {
+        record.attempts.push({
+          verdict: "unknown",
+          error: errorMessage(e),
+          reproduced: false,
+        });
+        record.confirmed = false;
+      }
+    }
+    if (!record.confirmed) check.unconfirmed = true;
+    records.push(record);
+  }
+  return records;
+}
+
+/**
+ * Re-derive the published JSON from a previous run, re-replaying only the swaps
+ * that run already sampled. No Swap-log block scan, no 75k-block refetch.
+ *
+ * The original collection pass's shape (block range, pools seen, key-source
+ * counts) is carried over as recorded fact. Everything the headline uses is
+ * recomputed here: verdicts, both settlement levels, rechecks and totals.
+ */
+async function rescanFromJson(opts: {
+  sourcePath: string;
+  outPath: string;
+  chain: ChainConfig;
+  pool: RpcPool;
+  replayClient: any;
+  recheckCount: number;
+  concurrency: number;
+  toleranceBps: number;
+}): Promise<void> {
+  const source = JSON.parse(readFileSync(opts.sourcePath, "utf8"));
+  const sourceResults: any[] = source.results ?? [];
+  const hookList: string[] = (source.hooks ?? []).map((h: any) => h.hook);
+  if (sourceResults.length === 0) {
+    throw new Error(`no results in ${opts.sourcePath}`);
+  }
+  console.error(
+    `[wide] re-derive: ${sourceResults.length} already-sampled swaps across ${hookList.length} hooks; no block scan`,
+  );
+
+  const firstTxByPool = new Map<string, string>();
+  for (const r of sourceResults) {
+    if (!firstTxByPool.has(r.poolId)) firstTxByPool.set(r.poolId, r.txHash);
+  }
+
+  // Recover PoolKeys for the sampled pools only: swap calldata first, then
+  // PositionManager.poolKeys. This is key recovery, not a log scan.
+  const keys = new Map<string, PoolKey>();
+  const txs = new Map<string, any>();
+  const hashes = [...new Set(firstTxByPool.values())];
+  for (let i = 0; i < hashes.length; i += 50) {
+    const batch = await fetchTransactionsBatch(
+      opts.chain,
+      hashes.slice(i, i + 50),
+      [],
+    );
+    for (const [hash, tx] of batch) txs.set(hash, tx);
+  }
+  let keysFromCalldata = 0;
+  for (const [id, hash] of firstTxByPool) {
+    const tx = txs.get(hash.toLowerCase());
+    if (!tx) continue;
+    const key = findPoolKeyInCalldata(tx.input, id as Hex);
+    if (key && computePoolId(key).toLowerCase() === id) {
+      keys.set(id, key);
+      keysFromCalldata++;
+    }
+  }
+  let keysFromPositionManager = 0;
+  const remaining = [...firstTxByPool.keys()].filter((id) => !keys.has(id));
+  for (let i = 0; i < remaining.length; i += 100) {
+    const ids = remaining.slice(i, i + 100);
+    try {
+      const results: any[] = await opts.pool.multicall({
+        multicallAddress: MULTICALL3,
+        allowFailure: true,
+        contracts: ids.map((id) => ({
+          address: opts.chain.positionManager,
+          abi: positionManagerAbi,
+          functionName: "poolKeys",
+          args: [id.slice(0, 52) as Hex],
+        })),
+      });
+      results.forEach((res, j) => {
+        if (res?.status !== "success") return;
+        const arr = res.result as readonly [
+          Address,
+          Address,
+          number,
+          number,
+          Address,
+        ];
+        if (!arr || Number(arr[3]) === 0) return;
+        const key: PoolKey = {
+          currency0: arr[0],
+          currency1: arr[1],
+          fee: Number(arr[2]),
+          tickSpacing: Number(arr[3]),
+          hooks: arr[4],
+        };
+        if (computePoolId(key).toLowerCase() !== ids[j]) return;
+        keys.set(ids[j], key);
+        keysFromPositionManager++;
+      });
+    } catch (e) {
+      console.error(
+        `[wide] re-derive PositionManager batch failed: ${errorMessage(e)}`,
+      );
+    }
+  }
+  const keysUnresolved = [...firstTxByPool.keys()].filter(
+    (id) => !keys.has(id),
+  ).length;
+  console.error(
+    `[wide] re-derive keys: calldata ${keysFromCalldata}, PositionManager ${keysFromPositionManager}, unresolved ${keysUnresolved}`,
+  );
+
+  const stats = { fresh: 0, recorded: 0, offline: 0 };
+  const checks: CheckResult[] = [];
+  let cursor = 0;
+  let done = 0;
+
+  const baseOf = (r: any) => ({
+    hook: r.hook,
+    poolId: r.poolId,
+    txHash: r.txHash,
+    block: r.block,
+    firstInBlock: Boolean(r.firstInBlock),
+    outputCurrency: r.outputCurrency ?? null,
+    // Keep the original run's key provenance instead of labelling every
+    // replayed swap "caller".
+    poolKeySource: r.poolKeySource ?? null,
+  });
+
+  function toCheck(
+    base: ReturnType<typeof baseOf>,
+    result: any,
+    quoteSource: "fresh" | "recorded",
+  ): CheckResult {
+    return {
+      ...base,
+      outputCurrency: result.outputCurrency ?? base.outputCurrency,
+      verdict: result.verdict,
+      quoted: result.quoted,
+      settled: result.settled,
+      eventOut: result.eventOut,
+      gapVsQuote: result.gapVsQuote,
+      gapBps: result.gapBps,
+      reason: result.reason,
+      poolPaid: result.poolPaid,
+      poolGapVsQuote: result.poolGapVsQuote,
+      poolGapBps: result.poolGapBps,
+      poolVerdict: result.poolVerdict,
+      poolReason: result.poolReason,
+      poolTransferCount: result.poolTransferCount,
+      poolPayouts: result.poolPayouts ?? null,
+      nativeUnwrapped: result.nativeUnwrapped,
+      poolStateUnchanged: result.poolStateUnchanged,
+      quoteError: result.quoteError,
+      quoteReverted: result.quoteReverted ?? false,
+      stateCheckError: result.stateCheckError,
+      settledRecipient: result.settledRecipient,
+      settledTransferCount: result.settledTransferCount,
+      notes: result.notes,
+      quoteSource,
+    };
+  }
+
+  function offlineCheck(
+    base: ReturnType<typeof baseOf>,
+    r: any,
+    error: string,
+  ): CheckResult {
+    const quoted =
+      r.quoted === null || r.quoted === undefined ? null : BigInt(r.quoted);
+    const settled =
+      r.settled === null || r.settled === undefined ? null : BigInt(r.settled);
+    const eventOut =
+      r.eventOut === null || r.eventOut === undefined ? 0n : BigInt(r.eventOut);
+    const cmp = compareOutcome({
+      quoted,
+      settled,
+      eventOut,
+      poolStateUnchanged: Boolean(r.poolStateUnchanged),
+      toleranceBps: opts.toleranceBps,
+    });
+    return {
+      ...base,
+      verdict: cmp.verdict,
+      quoted: r.quoted ?? null,
+      settled: r.settled ?? null,
+      eventOut: r.eventOut ?? null,
+      gapVsQuote: cmp.gapVsQuote === null ? null : cmp.gapVsQuote.toString(),
+      gapBps: cmp.gapBps,
+      reason: cmp.reason,
+      // Without a receipt this pass the pool-level payout is not observable.
+      poolPaid: null,
+      poolGapVsQuote: null,
+      poolGapBps: null,
+      poolVerdict: "unknown",
+      poolReason: null,
+      poolTransferCount: null,
+      poolPayouts: null,
+      nativeUnwrapped: r.nativeUnwrapped ?? null,
+      poolStateUnchanged:
+        typeof r.poolStateUnchanged === "boolean"
+          ? r.poolStateUnchanged
+          : null,
+      quoteError: r.quoteError ?? null,
+      quoteReverted: Boolean(r.quoteReverted),
+      stateCheckError: null,
+      settledRecipient: r.settledRecipient ?? null,
+      settledTransferCount: r.settledTransferCount ?? null,
+      notes: r.notes ?? [],
+      error,
+      quoteSource: "none",
+    };
+  }
+
+  async function deriveOne(r: any): Promise<CheckResult> {
+    const base = baseOf(r);
+    const key = keys.get(r.poolId);
+    const storedQuoted =
+      r.quoted === null || r.quoted === undefined ? null : BigInt(r.quoted);
+    const storedOutput = r.outputCurrency
+      ? (r.outputCurrency as Address)
+      : null;
+    try {
+      const res = await replayTransaction({
+        client: opts.replayClient,
+        chain: opts.chain,
+        txHash: r.txHash as Hex,
+        poolId: r.poolId as Hex,
+        poolKey: key,
+        toleranceBps: opts.toleranceBps,
+      });
+      if (res.quoted === null && storedQuoted !== null) {
+        throw new Error("fresh quote failed; falling back to the recorded quote");
+      }
+      stats.fresh++;
+      return toCheck(base, res, "fresh");
+    } catch (freshError) {
+      if (storedQuoted === null) {
+        stats.offline++;
+        return offlineCheck(base, r, errorMessage(freshError));
+      }
+      try {
+        const res = await replayTransaction({
+          client: opts.replayClient,
+          chain: opts.chain,
+          txHash: r.txHash as Hex,
+          poolId: r.poolId as Hex,
+          poolKey: key,
+          toleranceBps: opts.toleranceBps,
+          quotedOverride: storedQuoted,
+          outputCurrencyOverride: storedOutput,
+        });
+        stats.recorded++;
+        return toCheck(base, res, "recorded");
+      } catch (e) {
+        stats.offline++;
+        return offlineCheck(base, r, errorMessage(e));
+      }
+    } finally {
+      done++;
+      if (done === 1 || done % 25 === 0) {
+        console.error(`[wide] re-derive replay ${done}/${sourceResults.length}`);
+      }
+    }
+  }
+
+  async function worker(): Promise<void> {
+    while (true) {
+      const index = cursor++;
+      if (index >= sourceResults.length) return;
+      checks.push(await deriveOne(sourceResults[index]));
+    }
+  }
+  await Promise.all(
+    Array.from({ length: Math.max(1, opts.concurrency) }, () => worker()),
+  );
+  checks.sort(
+    (a, b) =>
+      a.hook.localeCompare(b.hook) ||
+      a.block - b.block ||
+      a.txHash.localeCompare(b.txHash),
+  );
+
+  // Rechecks: same transaction, fresh quote when possible, otherwise the
+  // recorded quote, and require the same gap within tolerance.
+  opts.pool.resetCooldowns();
+  const rechecks = await recheckShortfalls(
+    checks,
+    opts.recheckCount,
+    opts.toleranceBps,
+    async (check) => {
+      const key = keys.get(check.poolId);
+      const runFresh = async (): Promise<any> => {
+        const res = await replayTransaction({
+          client: opts.replayClient,
+          chain: opts.chain,
+          txHash: check.txHash as Hex,
+          poolId: check.poolId as Hex,
+          poolKey: key,
+          toleranceBps: opts.toleranceBps,
+        });
+        return Object.assign(res, { recheckQuoteSource: "fresh" });
+      };
+      try {
+        return await runFresh();
+      } catch (e) {
+        if (check.quoted === null) throw e;
+        const res = await replayTransaction({
+          client: opts.replayClient,
+          chain: opts.chain,
+          txHash: check.txHash as Hex,
+          poolId: check.poolId as Hex,
+          poolKey: key,
+          toleranceBps: opts.toleranceBps,
+          quotedOverride: BigInt(check.quoted),
+          outputCurrencyOverride: check.outputCurrency
+            ? (check.outputCurrency as Address)
+            : null,
+        });
+        return Object.assign(res, { recheckQuoteSource: "recorded" });
+      }
+    },
+  );
+
+  const swapChecks: SwapCheck[] = checks.map((c) => ({
+    hook: c.hook,
+    verdict: c.verdict,
+    gapBps: c.gapBps,
+    txHash: c.txHash,
+    poolVerdict: c.poolVerdict,
+    poolGapBps: c.poolGapBps,
+    unconfirmed: c.unconfirmed ?? false,
+  }));
+  const { hooks: hookSummaries, totals, poolTotals } = summarizeHooks(
+    swapChecks,
+    hookList,
+  );
+  const swapDelta = swapDeltaSummary(hookSummaries);
+
+  const flagCounts = { beforeSwapReturnsDelta: 0, afterSwapReturnsDelta: 0 };
+  for (const hook of hookList) {
+    const perms = hookPermissions(hook as Address);
+    if (perms.beforeSwapReturnsDelta) flagCounts.beforeSwapReturnsDelta++;
+    if (perms.afterSwapReturnsDelta) flagCounts.afterSwapReturnsDelta++;
+  }
+
+  const unknownReasons: Record<string, number> = {};
+  const poolUnknownReasons: Record<string, number> = {};
+  let firstInBlockChecked = 0;
+  let nativeOutputChecked = 0;
+  let hooksNoReplayableSwap = 0;
+  for (const hook of hookSummaries) {
+    if (hook.swapsChecked === 0) hooksNoReplayableSwap++;
+  }
+  for (const check of checks) {
+    if (check.verdict === "unknown") {
+      const reason = unknownReason(check);
+      unknownReasons[reason] = (unknownReasons[reason] ?? 0) + 1;
+    }
+    if (check.poolVerdict === "unknown") {
+      const reason = poolUnknownReason(check);
+      poolUnknownReasons[reason] = (poolUnknownReasons[reason] ?? 0) + 1;
+    }
+    if (check.unconfirmed) {
+      unknownReasons["unconfirmed-shortfall"] =
+        (unknownReasons["unconfirmed-shortfall"] ?? 0) + 1;
+      poolUnknownReasons["unconfirmed-shortfall"] =
+        (poolUnknownReasons["unconfirmed-shortfall"] ?? 0) + 1;
+    }
+    if (check.firstInBlock) firstInBlockChecked++;
+    if (check.outputCurrency?.toLowerCase() === NATIVE_CURRENCY) {
+      nativeOutputChecked++;
+    }
+  }
+
+  const s = source.scan ?? {};
+  const payload = {
+    lane: "forensics",
+    label: "information, not proof",
+    generatedAt: new Date().toISOString(),
+    chain: opts.chain.name,
+    chainId: opts.chain.chainId,
+    /** Headline is the pool-level number; totals below is user level. */
+    headline: poolHeadline(poolTotals),
+    poolTotals,
+    userHeadline: headline(totals),
+    totals,
+    blockRange: source.blockRange,
+    scan: {
+      swapChunkBlocks: s.swapChunkBlocks ?? null,
+      perHook: s.perHook ?? null,
+      recheckAttempts: opts.recheckCount,
+      concurrency: opts.concurrency,
+      initFrom: s.initFrom ?? null,
+      initChunks: s.initChunks ?? null,
+      swapsScanned: s.swapsScanned ?? null,
+      poolsSeen: s.poolsSeen ?? null,
+      poolsResolved: s.poolsResolved ?? null,
+      poolsUnresolved: s.poolsUnresolved ?? null,
+      // The original collection pass. This re-derivation did not re-resolve
+      // the full pool set; see rerun.keyResolution below.
+      keySources: s.keySources ?? null,
+      hooksWithSwaps: hookList.length,
+      hooksNoReplayableSwap,
+      swapsReplayed: checks.length,
+      firstInBlockReplays: firstInBlockChecked,
+      nativeOutputReplays: nativeOutputChecked,
+    },
+    rerun: {
+      sourceGeneratedAt: source.generatedAt ?? null,
+      sourceResults: sourceResults.length,
+      method:
+        "re-replayed only the swaps already sampled in the source JSON; no Swap-log block scan",
+      sourceScanNote:
+        "blockRange and scan describe the original collection pass; scan.keySources is that pass's key resolution, not this re-derivation",
+      sampledPools: firstTxByPool.size,
+      keyResolution: {
+        fromCalldata: keysFromCalldata,
+        fromPositionManager: keysFromPositionManager,
+        unresolved: keysUnresolved,
+      },
+      quotes: {
+        fresh: stats.fresh,
+        recorded: stats.recorded,
+        offlineFallback: stats.offline,
+      },
+      toleranceBps: opts.toleranceBps,
+    },
+    hookFlagCounts: { ...flagCounts, hooksWithSwapDelta: swapDelta.hooks },
+    swapDeltaHooks: swapDelta,
+    unknownReasons,
+    poolUnknownReasons,
+    hooks: hookSummaries,
+    rechecks,
+    results: checks,
+    rpc: opts.pool.stats(),
+    caveats: CAVEATS,
+  };
+
+  await mkdir(dirname(opts.outPath), { recursive: true });
+  await writeFile(opts.outPath, JSON.stringify(payload, null, 2));
+  console.error(`[wide] wrote ${opts.outPath}`);
+  console.log(`\n[wide] ${payload.headline}`);
+  console.log(`[wide] user level: ${payload.userHeadline}`);
+}
+
 async function main(): Promise<void> {
   const { parseArgs } = await import("node:util");
   const { values } = parseArgs({
@@ -308,6 +881,8 @@ async function main(): Promise<void> {
       "no-history-scan": { type: "boolean" },
       concurrency: { type: "string" },
       recheck: { type: "string" },
+      "rescan-json": { type: "string" },
+      "tolerance-bps": { type: "string" },
       rpc: { type: "string", multiple: true },
       help: { type: "boolean", short: "h" },
     },
@@ -315,7 +890,7 @@ async function main(): Promise<void> {
 
   if (values.help) {
     console.log(
-      "usage: bun src/scan-wide.ts --chain base --blocks 50000 [--per-hook 5] [--chunk 10000] [--pace 120] [--concurrency 3] [--out out/base-scan-wide.json] [--cache /tmp/wide-cache.json] [--from-block N --to-block N] [--init-from N] [--max-calldata 500] [--calldata-attempts 2] [--history-workers 4] [--no-history-scan] [--recheck 2] [--rpc URL ...]",
+      "usage: bun src/scan-wide.ts --chain base --blocks 50000 [--per-hook 5] [--chunk 10000] [--pace 120] [--concurrency 3] [--out out/base-scan-wide.json] [--cache /tmp/wide-cache.json] [--from-block N --to-block N] [--init-from N] [--max-calldata 500] [--calldata-attempts 2] [--history-workers 4] [--no-history-scan] [--recheck 2] [--rpc URL ...]\n       bun src/scan-wide.ts --rescan-json out/base-scan-wide.json [--out out/base-scan-wide.json] [--recheck 2] [--concurrency 4] [--tolerance-bps 0.1]",
     );
     return;
   }
@@ -333,8 +908,28 @@ async function main(): Promise<void> {
   if (perHook <= 0) throw new Error("--per-hook must be positive");
   const recheckCount = intOption(values.recheck, 2, "--recheck");
   const paceMs = intOption(values.pace, 120, "--pace");
+  const toleranceBps = values["tolerance-bps"]
+    ? Number(values["tolerance-bps"])
+    : DEFAULT_TOLERANCE_BPS;
+  if (!Number.isFinite(toleranceBps) || toleranceBps < 0) {
+    throw new Error(`invalid --tolerance-bps: ${values["tolerance-bps"]}`);
+  }
 
   const pool = new RpcPool(chain, values.rpc ?? [], { paceMs });
+
+  if (values["rescan-json"]) {
+    await rescanFromJson({
+      sourcePath: values["rescan-json"],
+      outPath: values.out ?? `out/${chainName}-scan-wide.json`,
+      chain,
+      pool,
+      replayClient: pool.asReplayClient(),
+      recheckCount,
+      concurrency: intOption(values.concurrency, 3, "--concurrency"),
+      toleranceBps,
+    });
+    return;
+  }
 
   const latest = BigInt(await pool.request("eth_blockNumber", []));
   const toBlock = values["to-block"]
@@ -449,6 +1044,7 @@ async function main(): Promise<void> {
   const keys = new Map<string, PoolKey>();
   const keySources = new Map<string, string>();
   const unresolved = new Set(pools.keys());
+  let cacheRestored = 0;
   if (cachedKeys) {
     for (const [id, key] of Object.entries(cachedKeys)) {
       if (!unresolved.has(id)) continue;
@@ -456,6 +1052,7 @@ async function main(): Promise<void> {
       keys.set(id, key);
       keySources.set(id, "cache");
       unresolved.delete(id);
+      cacheRestored++;
     }
     console.error(
       `[wide] cache restored ${keys.size} keys, unresolved ${unresolved.size}`,
@@ -726,6 +1323,7 @@ async function main(): Promise<void> {
           txHash: swap.tx as Hex,
           poolId: swap.id as Hex,
           poolKey: candidate.key,
+          toleranceBps,
         }),
         new Promise<never>((_, reject) =>
           setTimeout(() => reject(new Error("replay timed out after 45s")), 45_000),
@@ -742,12 +1340,21 @@ async function main(): Promise<void> {
         eventOut: result.eventOut,
         gapVsQuote: result.gapVsQuote,
         gapBps: result.gapBps,
+        reason: result.reason,
+        poolPaid: result.poolPaid,
+        poolGapVsQuote: result.poolGapVsQuote,
+        poolGapBps: result.poolGapBps,
+        poolVerdict: result.poolVerdict,
+        poolReason: result.poolReason,
+        poolTransferCount: result.poolTransferCount,
+        poolPayouts: result.poolPayouts,
         nativeUnwrapped: result.nativeUnwrapped,
         outputCurrency: result.outputCurrency,
         poolStateUnchanged: result.poolStateUnchanged,
         firstInBlock: candidate.firstInBlock,
         poolKeySource: keySources.get(swap.id) ?? result.poolKeySource,
         quoteError: result.quoteError,
+        quoteReverted: result.quoteReverted,
         stateCheckError: result.stateCheckError,
         settledRecipient: result.settledRecipient,
         settledTransferCount: result.settledTransferCount,
@@ -765,12 +1372,21 @@ async function main(): Promise<void> {
         eventOut: null,
         gapVsQuote: null,
         gapBps: null,
+        reason: null,
+        poolPaid: null,
+        poolGapVsQuote: null,
+        poolGapBps: null,
+        poolVerdict: "unknown",
+        poolReason: null,
+        poolTransferCount: null,
+        poolPayouts: null,
         nativeUnwrapped: null,
         outputCurrency: null,
         poolStateUnchanged: null,
         firstInBlock: candidate.firstInBlock,
         poolKeySource: null,
         quoteError: null,
+        quoteReverted: false,
         stateCheckError: null,
         settledRecipient: null,
         settledTransferCount: null,
@@ -807,46 +1423,22 @@ async function main(): Promise<void> {
 
   // --- Shortfall re-checks ------------------------------------------------
   pool.resetCooldowns();
-  for (const check of checks) {
-    if (check.verdict !== "shortfall") continue;
-    const record: any = {
-      hook: check.hook,
-      poolId: check.poolId,
-      txHash: check.txHash,
-      block: check.block,
-      firstResult: {
-        verdict: check.verdict,
-        gapVsQuote: check.gapVsQuote,
-        gapBps: check.gapBps,
-      },
-      attempts: [],
-      confirmed: true,
-    };
-    for (let k = 0; k < recheckCount; k++) {
-      try {
-        const result = await replayTransaction({
+  rechecks.push(
+    ...(await recheckShortfalls(
+      checks,
+      recheckCount,
+      toleranceBps,
+      (check) =>
+        replayTransaction({
           client: replayClient,
           chain,
           txHash: check.txHash as Hex,
           poolId: check.poolId as Hex,
           poolKey: keys.get(check.poolId) ?? undefined,
-        });
-        record.attempts.push({
-          verdict: result.verdict,
-          gapVsQuote: result.gapVsQuote,
-          gapBps: result.gapBps,
-          quoteError: result.quoteError,
-          poolStateUnchanged: result.poolStateUnchanged,
-        });
-        if (result.verdict !== "shortfall") record.confirmed = false;
-      } catch (e) {
-        record.attempts.push({ verdict: "unknown", error: errorMessage(e) });
-        record.confirmed = false;
-      }
-    }
-    if (!record.confirmed) check.unconfirmed = true;
-    rechecks.push(record);
-  }
+          toleranceBps,
+        }),
+    )),
+  );
 
   // --- Summary ------------------------------------------------------------
   const swapChecks: SwapCheck[] = checks.map((c) => ({
@@ -854,14 +1446,18 @@ async function main(): Promise<void> {
     verdict: c.verdict,
     gapBps: c.gapBps,
     txHash: c.txHash,
+    poolVerdict: c.poolVerdict,
+    poolGapBps: c.poolGapBps,
     unconfirmed: c.unconfirmed ?? false,
   }));
-  const { hooks: hookSummaries, totals } = summarizeHooks(
+  const { hooks: hookSummaries, totals, poolTotals } = summarizeHooks(
     swapChecks,
     hookList,
   );
+  const swapDelta = swapDeltaSummary(hookSummaries);
 
   const unknownReasons: Record<string, number> = {};
+  const poolUnknownReasons: Record<string, number> = {};
   let firstInBlockChecked = 0;
   let nativeOutputChecked = 0;
   let hooksNoReplayableSwap = 0;
@@ -873,9 +1469,15 @@ async function main(): Promise<void> {
       const reason = unknownReason(check);
       unknownReasons[reason] = (unknownReasons[reason] ?? 0) + 1;
     }
+    if (check.poolVerdict === "unknown") {
+      const reason = poolUnknownReason(check);
+      poolUnknownReasons[reason] = (poolUnknownReasons[reason] ?? 0) + 1;
+    }
     if (check.unconfirmed) {
       unknownReasons["unconfirmed-shortfall"] =
         (unknownReasons["unconfirmed-shortfall"] ?? 0) + 1;
+      poolUnknownReasons["unconfirmed-shortfall"] =
+        (poolUnknownReasons["unconfirmed-shortfall"] ?? 0) + 1;
     }
     if (check.firstInBlock) firstInBlockChecked++;
     if (check.outputCurrency?.toLowerCase() === NATIVE_CURRENCY) {
@@ -889,7 +1491,10 @@ async function main(): Promise<void> {
     generatedAt: new Date().toISOString(),
     chain: chainName,
     chainId: chain.chainId,
-    headline: headline(totals),
+    /** Headline is the pool-level number; totals below is user level. */
+    headline: poolHeadline(poolTotals),
+    poolTotals,
+    userHeadline: headline(totals),
     totals,
     blockRange: {
       from: Number(fromBlock),
@@ -908,6 +1513,7 @@ async function main(): Promise<void> {
       poolsResolved: keys.size,
       poolsUnresolved: unresolved.size,
       keySources: {
+        cacheRestored,
         positionManager: posmResolved,
         txCalldata: calldataResolved,
         initialize: initResolved,
@@ -918,8 +1524,10 @@ async function main(): Promise<void> {
       firstInBlockReplays: firstInBlockChecked,
       nativeOutputReplays: nativeOutputChecked,
     },
-    hookFlagCounts: flagCounts,
+    hookFlagCounts: { ...flagCounts, hooksWithSwapDelta: swapDelta.hooks },
+    swapDeltaHooks: swapDelta,
     unknownReasons,
+    poolUnknownReasons,
     hooks: hookSummaries,
     rechecks,
     results: checks,

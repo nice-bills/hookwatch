@@ -9,12 +9,18 @@ import { quoterAbi } from "../src/abi";
 import { CHAINS } from "../src/chains";
 import { computePoolId, hookPermissions, type PoolKey } from "../src/decode";
 import { replayTransaction, type ReplayClient } from "../src/replay";
-import { encodeKeyCalldata, makeSwapLog, makeTransferLog } from "./helpers";
+import {
+  encodeKeyCalldata,
+  makeSwapLog,
+  makeTransferLog,
+  makeWithdrawalLog,
+} from "./helpers";
 
 const PM = CHAINS.base.poolManager;
 const QUOTER = CHAINS.base.v4Quoter;
 const USER = "0xF8c6ae236ae239052592909f2c460bec5626c96e" as Address;
 const ROUTER = "0x6fF5693b99212Da76ad316178A184AB56D299b43" as Address;
+const THIRD_PARTY = "0xBd0c3ba131329943EbF4B81930DDD72c324Ca265" as Address;
 const TOKEN = "0x0E633Cb6DF8917127e7D082d5aF2Ba99D3cB5661" as Address;
 const WETH = "0x4200000000000000000000000000000000000006" as Address;
 const HOOK = "0x0000000000000000000000000000000000000044" as Address;
@@ -46,6 +52,10 @@ interface FakeOptions {
   earlierPoolLog?: boolean;
   includeTransfer?: boolean;
   swapCount?: number;
+  /** Output-token transfer from the PoolManager to a third-party fee address. */
+  thirdPartyTake?: bigint;
+  /** WETH9 Withdrawal amount after the swap (native-output information). */
+  withdrawal?: bigint;
 }
 
 function makeFake(opts: FakeOptions = {}) {
@@ -76,6 +86,31 @@ function makeFake(opts: FakeOptions = {}) {
         value: settled,
         blockNumber: BLOCK,
         logIndex: 6,
+        transactionHash: TX_HASH,
+      }),
+    );
+  }
+  if (opts.thirdPartyTake !== undefined) {
+    logs.push(
+      makeTransferLog({
+        token: outputCurrency,
+        from: PM,
+        to: THIRD_PARTY,
+        value: opts.thirdPartyTake,
+        blockNumber: BLOCK,
+        logIndex: 7,
+        transactionHash: TX_HASH,
+      }),
+    );
+  }
+  if (opts.withdrawal !== undefined) {
+    logs.push(
+      makeWithdrawalLog({
+        token: WETH,
+        src: PM,
+        wad: opts.withdrawal,
+        blockNumber: BLOCK,
+        logIndex: 8,
         transactionHash: TX_HASH,
       }),
     );
@@ -197,6 +232,55 @@ describe("replayTransaction", () => {
     expect(result.verdict).toBe("clean");
     expect(result.gapVsQuote).toBe("0");
     expect(result.hookTakeFromEvent).toBe("0");
+    expect(result.poolVerdict).toBe("clean");
+  });
+
+  test("a payout above the quote is unknown, not clean", async () => {
+    const { client } = makeFake({
+      quoted: 1000n,
+      settled: 1100n,
+      eventOut: 1100n,
+    });
+    const result = await replayTransaction({
+      client,
+      chain: CHAINS.base,
+      txHash: TX_HASH,
+    });
+    expect(result.verdict).toBe("unknown");
+    expect(result.reason).toBe("quote did not reproduce");
+    expect(result.poolVerdict).toBe("unknown");
+    expect(result.notes.join(" ")).toContain("did not reproduce");
+  });
+
+  test("pool level counts every PoolManager output transfer, including a third-party take", async () => {
+    // The 0xbbf0… shape: PM pays the router 0.3% less and a third party the
+    // rest, and the two transfers sum to the quote exactly.
+    const { client } = makeFake({
+      quoted: 12_103_212n,
+      eventOut: 12_103_212n,
+      settled: 12_066_903n,
+      thirdPartyTake: 36_309n,
+    });
+    const result = await replayTransaction({
+      client,
+      chain: CHAINS.base,
+      txHash: TX_HASH,
+    });
+    expect(result.settled).toBe("12066903");
+    expect(result.verdict).toBe("shortfall");
+    expect(result.poolPaid).toBe("12103212");
+    expect(result.poolGapVsQuote).toBe("0");
+    expect(result.poolVerdict).toBe("clean");
+    expect(result.poolTransferCount).toBe(2);
+    expect(result.poolPayouts).toHaveLength(2);
+    expect(
+      result.poolPayouts!.reduce((sum, p) => sum + BigInt(p.value), 0n),
+    ).toBe(12_103_212n);
+    expect(
+      result.poolPayouts!.some(
+        (p) => p.to.toLowerCase() === THIRD_PARTY.toLowerCase(),
+      ),
+    ).toBe(true);
   });
 
   test("native output is unknown because receipts have no ETH transfers", async () => {
@@ -249,6 +333,23 @@ describe("replayTransaction", () => {
     });
     expect(result.quoted).toBeNull();
     expect(result.quoteError).toContain("execution reverted");
+    expect(result.quoteReverted).toBe(true);
+    expect(result.verdict).toBe("unknown");
+  });
+
+  test("native output reads a WETH9 Withdrawal as information only", async () => {
+    const { client } = makeFake({
+      key: NATIVE_POOL,
+      includeTransfer: false,
+      withdrawal: 777n,
+    });
+    const result = await replayTransaction({
+      client,
+      chain: CHAINS.base,
+      txHash: TX_HASH,
+    });
+    expect(result.nativeUnwrapped).toBe("777");
+    expect(result.notes.join(" ")).toContain("WETH9 Withdrawal");
     expect(result.verdict).toBe("unknown");
   });
 

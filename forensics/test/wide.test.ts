@@ -9,6 +9,7 @@ import {
   markFirstInBlock,
   NO_HOOK,
   pickHookSamples,
+  poolHeadline,
   summarizeHooks,
   swapKey,
   type WideSwap,
@@ -107,6 +108,19 @@ describe("buildCandidates", () => {
 });
 
 describe("pickHookSamples", () => {
+  test("a limit of 1 never returns undefined", () => {
+    const a = swap({ tx: "0x1", block: 10, index: 1 });
+    const b = swap({ tx: "0x2", block: 11, index: 1 });
+    const c = swap({ tx: "0x3", block: 12, index: 1 });
+    const pools = new Map([["0xaa", [a, b, c]]]);
+    const keys = new Map([["0xaa", key]]);
+    const byHook = buildCandidates(pools, keys, [a, b, c]);
+    const picks = pickHookSamples(byHook.get(HOOK.toLowerCase())!, 1);
+    expect(picks).toHaveLength(1);
+    expect(picks[0]).toBeDefined();
+    expect(pickHookSamples(byHook.get(HOOK.toLowerCase())!, 0)).toEqual([]);
+  });
+
   test("prefers first-in-block and ERC20 output, and distinct transactions", () => {
     const firstClean = swap({ tx: "0x1", block: 10, index: 1 });
     const laterClean = swap({ tx: "0x2", block: 10, index: 5 });
@@ -169,10 +183,71 @@ describe("summarizeHooks", () => {
     expect(first.maxShortfallBps).toBe(50);
     expect(first.shortfallTxs).toEqual(["0xa"]);
     expect(headline(totals)).toContain("of 3 hooks");
+    expect(poolHeadline(totals)).toContain("made the pool itself pay less");
   });
 
   test("a hook with no checks is still counted as unknown", () => {
     const { totals } = summarizeHooks([], ["0x1", "0x2"]);
     expect(totals).toMatchObject({ hooks: 2, unknown: 2 });
+  });
+
+  test("an unconfirmed shortfall counts as unknown so the buckets add up", () => {
+    const { hooks, totals } = summarizeHooks(
+      [
+        {
+          hook: "0x1",
+          verdict: "shortfall",
+          gapBps: -50,
+          txHash: "0xa",
+          unconfirmed: true,
+        },
+        { hook: "0x1", verdict: "clean", gapBps: 0, txHash: "0xb" },
+        { hook: "0x2", verdict: "unknown", gapBps: null, txHash: "0xc" },
+      ],
+      ["0x1", "0x2"],
+    );
+    expect(totals.cleanSwaps + totals.shortfallSwaps + totals.unknownSwaps).toBe(
+      totals.swaps,
+    );
+    expect(totals.unknownSwaps).toBe(2);
+    expect(totals.shortfallSwaps).toBe(0);
+    // The hook still had a clean swap, so its status is clean.
+    expect(hooks.find((h) => h.hook === "0x1")!.status).toBe("clean");
+    expect(hooks.find((h) => h.hook === "0x1")!.shortfall).toBe(0);
+  });
+
+  test("pool-level classification uses the pool's own verdict", () => {
+    const { hooks, totals, poolTotals } = summarizeHooks(
+      [
+        {
+          hook: "0x1",
+          verdict: "shortfall",
+          gapBps: -29.99,
+          poolVerdict: "clean",
+          poolGapBps: 0,
+          txHash: "0xa",
+        },
+        {
+          hook: "0x2",
+          verdict: "unknown",
+          gapBps: null,
+          poolVerdict: "shortfall",
+          poolGapBps: -50,
+          txHash: "0xb",
+        },
+      ],
+      ["0x1", "0x2"],
+    );
+    expect(totals).toMatchObject({ shortfall: 1, unknown: 1 });
+    expect(poolTotals).toMatchObject({
+      hooks: 2,
+      shortfall: 1,
+      clean: 1,
+      unknown: 0,
+    });
+    const h2 = hooks.find((h) => h.hook === "0x2")!;
+    expect(h2.poolStatus).toBe("shortfall");
+    expect(h2.poolMaxShortfallBps).toBe(50);
+    expect(h2.poolShortfallTxs).toEqual(["0xb"]);
   });
 });
