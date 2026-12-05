@@ -8,13 +8,14 @@ Everything is under `agents/` (this folder); nothing outside it was edited.
 ```bash
 cd agents
 bun install          # already done; viem + bun types
-bun test             # 42 tests, no network
+bun test             # 55 tests, no network
 bunx tsc --noEmit    # typecheck
 bun src/demo.ts --dry
 ```
 
-Acceptance (both verified on 5 Dec 2026): `bun test` -> 42 pass, 0 fail;
-`bun src/demo.ts --dry` -> exit 0 with the canary proof and the trader's refusal.
+Acceptance (verified on 5 Dec 2026): `bun test` -> 55 pass, 0 fail;
+`bun src/demo.ts --dry` -> exit 0 with the canary proof and the trader's refusal;
+`bunx tsc --noEmit` -> clean.
 
 `--dry` runs both agents against `fixtures/deployments.example.json` and appends one
 JSON line per action to `out/run.jsonl` (the file is truncated at the start of each
@@ -27,16 +28,96 @@ Real local run (needs the deploy lane's `deployments/11155111.json` and anvil):
 RPC_URL=http://127.0.0.1:8547 bun src/demo.ts
 ```
 
-The real client refuses any non-local RPC, so this lane cannot touch Sepolia or a
-funded key. `ANVIL_PRIVATE_KEY` is optional (anvil key #0 is the default).
+Without `--live` the real client refuses any non-local RPC, so an ordinary run cannot
+touch Sepolia or a funded key. `ANVIL_PRIVATE_KEY` is optional (anvil key #0 is the
+default). Live mode is described below.
 
-Options: `--fixture <path>`, `--deployment <path>`, `--amount 1`, `--token-in`,
+Options: `--live`, `--fixture <path>`, `--deployment <path>`, `--amount 1`, `--token-in`,
 `--token-out`, `--rpc`, `--log`, `--append`, `--no-llm`, `--no-ens`.
 
-Environment: `UNISWAP_API_KEY` (Trading API quote), `HOOKWATCH_SLIPPAGE_BPS` (50),
-`HOOKWATCH_LLM_TIMEOUT_MS` (15000), `HOOKWATCH_RUN_LOG`, `ANVIL_PRIVATE_KEY`,
-`HOOKWATCH_ENS_NAMESPACE` (default `hooks.hookwatch.eth`), and `ENS_RPC_URL`
-(ENS text reads; defaults to `RPC_URL`, i.e. the anvil fork, never mainnet).
+Environment: `HOOKWATCH_LIVE` (`1` is the same as `--live`), `HOOKWATCH_KEY_FILE`
+(live wallet key file; required by live mode), `UNISWAP_API_KEY` (Trading API quote),
+`HOOKWATCH_SLIPPAGE_BPS` (50), `HOOKWATCH_LLM_TIMEOUT_MS` (15000), `HOOKWATCH_RUN_LOG`,
+`ANVIL_PRIVATE_KEY`, `HOOKWATCH_ENS_NAMESPACE` (default `hooks.hookwatch.eth`),
+`CANARY_ENS` / `TRADER_ENS` (agent identities; default `canary.hookwatch.eth` /
+`trader.hookwatch.eth`), and `ENS_RPC_URL` (ENS text reads; defaults to the chain RPC,
+i.e. the anvil fork, never mainnet).
+
+## Live mode
+
+`--live` (or `HOOKWATCH_LIVE=1`) turns the real client from anvil-only into a Sepolia
+client. The guard is on the RPC's actual `eth_chainId`, not on the URL:
+
+- chainId `11155111` (Sepolia) is the only chain live mode accepts;
+- chainId `1` (Ethereum mainnet) is refused in every mode, live or not;
+- any other chainId is refused;
+- the deployment file must also say `chainId: 11155111`.
+
+The wallet comes from a file whose path is in `HOOKWATCH_KEY_FILE` (a 0x-prefixed
+32-byte hex key, or the same without `0x`). The file is read at runtime, only after the
+chain check; the key is never logged, echoed or written. The canary and the trader use
+the same wallet.
+
+Exact command, from `agents/`:
+
+```bash
+HOOKWATCH_KEY_FILE=/path/to/sepolia.key bun src/demo.ts --live
+```
+
+That uses `config/sepolia.json`'s `publicRpc`. To use a different Sepolia RPC, add
+`--rpc https://...` (or set `RPC_URL`). Amounts stay tiny: the default trade is 1 demo
+token and the canary spends one thousandth of it (0.001 token per hooked pool).
+
+Every transaction hash is printed as soon as it is sent, with a
+`https://sepolia.etherscan.io/tx/<hash>` link, and logged as a `system`/`tx` line in
+`agents/out/run.jsonl` (`txKind` approve/swap/mint, `txHash`, `txLink`). The canary and
+trader swap lines also carry `txHash` and `txLink`.
+
+Demo tokens: `TestToken.mint(address,uint256)` is **deployer-only**
+(`contracts/script/TestToken.sol`), so it is not a public faucet. Live mode checks the
+wallet's input balances before it starts. If a balance is short it tries `mint` for the
+difference (which works when the wallet is the token deployer, e.g. the demo deployer),
+and otherwise fails with the amount and address to fund instead of sending a swap that
+would revert.
+
+Agent identities: every canary/trader JSON line carries `ens`, default
+`canary.hookwatch.eth` / `trader.hookwatch.eth`. Override with `CANARY_ENS` /
+`TRADER_ENS`; the demo header prints both.
+
+Live-mode logic was exercised on a local anvil fork of Sepolia, started with
+`--chain-id 11155111` so the client sees the real Sepolia chain id:
+
+```bash
+anvil --fork-url https://sepolia.gateway.tenderly.co --chain-id 11155111 --port 8547
+HOOKWATCH_KEY_FILE=/tmp/.../anvil-key-0.key bun src/demo.ts --live \
+  --rpc http://127.0.0.1:8547 --no-llm --no-ens
+```
+
+Fork result: exit 0. The canary found the planted hook 17.99% short and recorded proof
+#0; the trader refused it and routed through the no-hook pool. Every approve and swap
+printed and logged its explorer link. The temp key file held anvil key #0 and was
+deleted afterwards. The fork was taken at the current head (block 12275398); the older
+pinned block 12275130 predates the deployment (`deployBlock` 12275381), so at that pin
+the client correctly stops at `No HookWatch code at ...`. Key 0 was funded by
+impersonating the deployer on anvil only (a local cheat code, no real key involved).
+
+## Uniswap Trading API on Sepolia
+
+Tested directly with `curl` on 5 Dec 2026 against
+`https://trade-api.gateway.uniswap.org/v1/quote`, Sepolia (`chainId: 11155111`),
+WETH `0xfFf9976782d46CC05630D1f6eBAb18b2324d6B14` -> USDC
+`0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238`, 0.001 WETH, no API key. The API said,
+verbatim:
+
+```json
+{"errorCode":"Unauthorized","detail":"Unauthenticated api key or session","requestId":"acbbbd49bb12737fc7a8178acefd28ff"}
+```
+
+HTTP 401. So the Trading API needs a key even on Sepolia; the existing
+`UNISWAP_API_KEY`-gated path and on-chain V4Quoter fallback are unchanged. No
+"Trading API quote ... routes via ..." comparison line is printed without a key, and no
+credits were spent. With a key, the quote is still only a comparison/source for the
+decision; the trader's minOut guard always uses the pool's own on-chain quote.
 
 ## What works
 
@@ -91,14 +172,16 @@ Environment: `UNISWAP_API_KEY` (Trading API quote), `HOOKWATCH_SLIPPAGE_BPS` (50
   with `ShortfallError` and records nothing, like the contract.
 - **Logging** (`src/log.ts`): one JSON object per action to stdout and appended to
   `out/run.jsonl`; bigints serialize as decimal strings. Each record has `ts`, `agent`,
-  `action` and action fields.
-- **Tests** (`bun test`): 42 passing. Covers ABI encoding and pool ids, deployment shape
+  `action` and action fields; canary/trader records also carry `ens`, the agent's name.
+- **Tests** (`bun test`): 55 passing. Covers ABI encoding and pool ids, deployment shape
   tolerance, dry-chain clean/shortfall/protect/minOut paths, canary proof logging and
   receipt-only verdicts (no off-chain quote, no guessed proof id), trader
   refusal/price-first ranking/quote-revert/protect-on-late-malice, exact ENS status
   matching, ENS name derivation and namespace override, Trading API parsing/fallback,
   LLM key handling, no-thinking request and empty-content retry, the demo end-to-end via
-  `--dry --no-llm`, and the local-RPC guard.
+  `--dry --no-llm`, agent ENS identity lines and env overrides, the local-RPC guard,
+  the live chain policy (Sepolia only; chainId 1 always refused), live key-file reading
+  (and that the key never appears in an error), and the explorer link.
 
 Demo story (`bun src/demo.ts --dry`): the canary pays 0.000999 hwETH in the planted pool
 and gets 0.00081918 (18.00% short, proof #0); the trader refuses that pool via
@@ -108,13 +191,15 @@ pools; the no-hook pool is shown but has no trust question to answer.
 
 ## What does not work yet / limits
 
-- The real viem client (`src/viemChain.ts`) is written, type-checked, and guarded to
-  local RPCs, but has not run end to end because `contracts/src/HookWatch.sol` is still
-  the skeleton and no deployment exists yet. It will be exercised once the contracts and
-  deploy lanes land; nothing in the agent decision logic differs between dry and viem
-  clients.
-- The Trading API path is tested with stubbed fetch only. No key was used and no credits
-  were spent; a real quote is attempted automatically when `UNISWAP_API_KEY` is present.
+- The real viem client (`src/viemChain.ts`) has run end to end against an anvil fork of
+  Sepolia with the current `deployments/11155111.json` (see "Live mode"). It has not sent
+  a transaction to the public Sepolia network from this lane; that is the project
+  manager's live run. Nothing in the agent decision logic differs between dry, anvil and
+  live clients.
+- The Trading API path is tested with stubbed fetch, and the real endpoint was probed
+  once with `curl`: Sepolia needs an API key (HTTP 401, see "Uniswap Trading API on
+  Sepolia"). No key was used and no credits were spent; a real quote is attempted
+  automatically when `UNISWAP_API_KEY` is present.
 - The LLM call is attempted by the demo and was verified against the live endpoint
   with the runtime key: `run.jsonl` records `explanationSource: "llm"`. If the endpoint
   is unreachable or the key file is absent, a deterministic narration is used and the

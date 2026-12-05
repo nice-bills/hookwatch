@@ -126,6 +126,27 @@ export const erc20Abi = [
   { type: "function", name: "symbol", stateMutability: "view", inputs: [], outputs: [{ name: "", type: "string" }] },
 ] as const satisfies Abi;
 
+/** contracts/script/TestToken.sol. `mint` is deployer-only, by design. */
+export const testTokenAbi = [
+  {
+    type: "function",
+    name: "mint",
+    stateMutability: "nonpayable",
+    inputs: [
+      { name: "to", type: "address" },
+      { name: "amount", type: "uint256" },
+    ],
+    outputs: [],
+  },
+  {
+    type: "function",
+    name: "deployer",
+    stateMutability: "view",
+    inputs: [],
+    outputs: [{ name: "", type: "address" }],
+  },
+] as const satisfies Abi;
+
 /** v4-periphery V4Quoter, quoteExactInputSingle. */
 export const v4QuoterAbi = [
   {

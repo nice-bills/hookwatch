@@ -36,6 +36,20 @@ describe("demo", () => {
     const lines = readFileSync(logPath, "utf8").trim().split("\n").map((line) => JSON.parse(line));
     expect(lines.some((l) => l.agent === "canary" && l.action === "swap" && l.proofId === "0")).toBe(true);
     expect(lines.some((l) => l.agent === "trader" && l.action === "swap" && l.mode === "Protect")).toBe(true);
+    // Both agents' ENS identities are stamped onto every canary/trader line.
+    expect(lines.filter((l) => l.agent === "canary").every((l) => l.ens === "canary.hookwatch.eth")).toBe(true);
+    expect(lines.filter((l) => l.agent === "trader").every((l) => l.ens === "trader.hookwatch.eth")).toBe(true);
     expect(lines.at(-1)).toMatchObject({ agent: "system", action: "demo", traderOutcome: "swapped" });
+  });
+
+  test("--dry and --live are mutually exclusive", () => {
+    const result = spawnSync("bun", ["src/demo.ts", "--dry", "--live"], {
+      cwd: packageRoot,
+      env: { ...process.env, HOOKWATCH_RUN_LOG: tempLogPath("conflict") },
+      encoding: "utf8",
+      timeout: 30_000,
+    });
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("mutually exclusive");
   });
 });

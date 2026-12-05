@@ -104,6 +104,11 @@ export interface ChainClient {
   guardedSwap(args: GuardedSwapArgs): Promise<GuardedSwapResult>;
   balanceOf(token: Address, owner: Address): Promise<bigint>;
   ensureApproval(token: Address, spender: Address, amount: bigint): Promise<void>;
+  /**
+   * Live mode only: mint demo TestTokens to the wallet when it has none. TestToken's
+   * `mint` is deployer-only, so this throws NotDeployer for any other wallet.
+   */
+  mintTestToken?(token: Address, to: Address, amount: bigint): Promise<void>;
 }
 
 export const ZERO_RECORD: HookRecordView = {

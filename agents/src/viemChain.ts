@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import {
   createPublicClient,
   createWalletClient,
@@ -9,7 +10,7 @@ import {
 } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { sepolia } from "viem/chains";
-import { erc20Abi, hookWatchAbi, Mode, v4QuoterAbi } from "./abi";
+import { erc20Abi, hookWatchAbi, Mode, testTokenAbi, v4QuoterAbi } from "./abi";
 import {
   ShortfallError,
   type ChainClient,
@@ -19,10 +20,24 @@ import {
   type PoolKey,
   type ShortfallProofView,
 } from "./types";
+import { sepoliaTxLink } from "./util";
 
 const LOCAL_HOSTNAMES = new Set(["127.0.0.1", "localhost", "::1"]);
 /** Anvil's default key #0. Public, test-only, and only accepted against a local RPC. */
 const ANVIL_KEY_0: Hex = "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80";
+
+/** Live mode is Sepolia only. Ethereum mainnet is refused in every mode. */
+export const SEPOLIA_CHAIN_ID = 11155111;
+export const MAINNET_CHAIN_ID = 1;
+
+export type TxKind = "approve" | "swap" | "mint";
+
+export type TxNotice = {
+  hash: Hex;
+  /** https://sepolia.etherscan.io/tx/<hash> */
+  link: string;
+  kind: TxKind;
+};
 
 type Revert = { name?: string; args?: readonly unknown[] };
 
@@ -38,43 +53,131 @@ function findRevert(error: unknown): Revert | null {
     if (typeof current?.message === "string" && current.message.includes("Shortfall")) {
       return { name: "Shortfall" };
     }
-    current = current.cause;
+    current = current?.cause;
   }
   return null;
 }
 
+/**
+ * Chain policy, separated from the network so it can be tested without an RPC:
+ *  - chainId 1 (Ethereum mainnet) is refused always;
+ *  - live mode accepts Sepolia (11155111) only, local or public RPC;
+ *  - the local anvil mode accepts a local fork of the deployment's chain.
+ */
+export function assertChainAllowed(
+  actualChainId: number,
+  opts: { live: boolean; expectedChainId: number },
+): void {
+  if (actualChainId === MAINNET_CHAIN_ID) {
+    throw new Error("Refusing chainId 1 (Ethereum mainnet): these agents never touch mainnet.");
+  }
+  if (opts.live) {
+    if (opts.expectedChainId !== SEPOLIA_CHAIN_ID) {
+      throw new Error(
+        `Live mode requires a Sepolia deployment (chainId ${SEPOLIA_CHAIN_ID}); deployment says ${opts.expectedChainId}.`,
+      );
+    }
+    if (actualChainId !== SEPOLIA_CHAIN_ID) {
+      throw new Error(
+        `Live mode only runs on Sepolia (chainId ${SEPOLIA_CHAIN_ID}); RPC reports ${actualChainId}.`,
+      );
+    }
+    return;
+  }
+  if (actualChainId !== opts.expectedChainId) {
+    throw new Error(`RPC chainId ${actualChainId}, deployment expects ${opts.expectedChainId}`);
+  }
+}
+
+/**
+ * Reads the live-mode key from the file named by HOOKWATCH_KEY_FILE. The value is only
+ * ever handed to viem; it is never logged, echoed or written anywhere.
+ */
+export function readPrivateKeyFile(path: string | undefined): Hex {
+  if (!path) {
+    throw new Error(
+      "Live mode needs HOOKWATCH_KEY_FILE set to a file holding a 32-byte hex private key.",
+    );
+  }
+  let contents: string;
+  try {
+    contents = readFileSync(path, "utf8").trim();
+  } catch {
+    throw new Error(`Cannot read HOOKWATCH_KEY_FILE at ${path}`);
+  }
+  if (!/^(0x)?[0-9a-fA-F]{64}$/.test(contents)) {
+    throw new Error(`HOOKWATCH_KEY_FILE at ${path} is not a 32-byte hex private key`);
+  }
+  return (contents.startsWith("0x") ? contents : `0x${contents}`) as Hex;
+}
+
 export type CreateViemChainOptions = {
-  /** Must be a local URL: no public RPC, no real funds. */
+  /** Local by default (no public RPC, no real funds); any Sepolia RPC with live: true. */
   rpcUrl: string;
   hookWatch: Address;
   quoter: Address;
   chainId: number;
-  /** Defaults to anvil key #0. */
+  /** Defaults to anvil key #0. Ignored in live mode. */
   privateKey?: string;
+  /** Live mode: Sepolia only, wallet from this key file (HOOKWATCH_KEY_FILE). */
+  live?: boolean;
+  privateKeyFile?: string;
+  /** Called as soon as each transaction hash exists, before waiting for its receipt. */
+  onTx?: (tx: TxNotice) => void;
 };
 
 /**
- * Real client for the deploy lane's local anvil fork. Refuses any non-local RPC and
- * uses anvil's public test key unless one is supplied, so this lane never touches a
- * funded key or a public network.
+ * Real client for the deploy lane's deployment. Without `live` it refuses any non-local
+ * RPC and uses anvil's public test key, so an ordinary run never touches a funded key or
+ * a public network. With `live` it accepts Sepolia (chainId 11155111) only, takes the
+ * wallet from HOOKWATCH_KEY_FILE, and refuses Ethereum mainnet outright.
  */
 export async function createViemChain(options: CreateViemChainOptions): Promise<ChainClient> {
-  const url = new URL(options.rpcUrl);
-  if (!LOCAL_HOSTNAMES.has(url.hostname)) {
+  const live = options.live === true;
+  let url: URL;
+  try {
+    url = new URL(options.rpcUrl);
+  } catch {
+    throw new Error(`Invalid RPC URL ${options.rpcUrl}`);
+  }
+  if (url.protocol !== "http:" && url.protocol !== "https:") {
+    throw new Error(`Unsupported RPC protocol ${url.protocol}; use http(s)`);
+  }
+  if (!live && !LOCAL_HOSTNAMES.has(url.hostname)) {
     throw new Error(
-      `Refusing non-local RPC ${options.rpcUrl}. Agents only run against anvil (127.0.0.1).`,
+      `Refusing non-local RPC ${options.rpcUrl}. Agents only run against anvil (127.0.0.1) unless --live is set.`,
     );
   }
+  // Fail before any network call when the live prerequisites are missing.
+  if (live) {
+    if (options.chainId !== SEPOLIA_CHAIN_ID) {
+      throw new Error(
+        `Live mode requires a Sepolia deployment (chainId ${SEPOLIA_CHAIN_ID}); deployment says ${options.chainId}.`,
+      );
+    }
+    if (!options.privateKeyFile) {
+      throw new Error(
+        "Live mode needs HOOKWATCH_KEY_FILE set to a file holding a 32-byte hex private key.",
+      );
+    }
+  }
 
-  const account = privateKeyToAccount((options.privateKey ?? ANVIL_KEY_0) as Hex);
   const transport = http(options.rpcUrl);
   const publicClient = createPublicClient({ chain: sepolia, transport });
+  const actualChainId = await publicClient.getChainId();
+  assertChainAllowed(actualChainId, { live, expectedChainId: options.chainId });
+
+  // Read the key only after the chain check: a wrong chain never even opens the file.
+  const privateKey = live
+    ? readPrivateKeyFile(options.privateKeyFile)
+    : ((options.privateKey ?? ANVIL_KEY_0) as Hex);
+  const account = privateKeyToAccount(privateKey);
   const walletClient = createWalletClient({ account, chain: sepolia, transport });
 
-  const actualChainId = await publicClient.getChainId();
-  if (actualChainId !== options.chainId) {
-    throw new Error(`RPC chainId ${actualChainId}, deployment expects ${options.chainId}`);
-  }
+  const notifyTx = (kind: TxKind, hash: Hex) => {
+    options.onTx?.({ hash, link: sepoliaTxLink(hash), kind });
+  };
+
   const code = await publicClient.getCode({ address: options.hookWatch });
   if (!code || code === "0x") {
     throw new Error(`No HookWatch code at ${options.hookWatch}; run the deploy lane first`);
@@ -169,6 +272,8 @@ export async function createViemChain(options: CreateViemChainOptions): Promise<
           account,
         });
         const txHash = await walletClient.writeContract(simulation.request);
+        // Print the hash immediately: the receipt can still revert or time out.
+        notifyTx("swap", txHash);
         const receipt = await publicClient.waitForTransactionReceipt({ hash: txHash });
         // The verdict must come from the receipt: the contract's own quoted/settled
         // and clean flag. A separate off-chain quote could disagree on a live chain,
@@ -229,6 +334,18 @@ export async function createViemChain(options: CreateViemChainOptions): Promise<
         functionName: "approve",
         args: [spender, maxUint256],
       });
+      notifyTx("approve", hash);
+      await publicClient.waitForTransactionReceipt({ hash });
+    },
+
+    async mintTestToken(token: Address, to: Address, amount: bigint): Promise<void> {
+      const hash = await walletClient.writeContract({
+        address: token,
+        abi: testTokenAbi,
+        functionName: "mint",
+        args: [to, amount],
+      });
+      notifyTx("mint", hash);
       await publicClient.waitForTransactionReceipt({ hash });
     },
   };

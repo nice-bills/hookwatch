@@ -1,7 +1,7 @@
 import type { Hex } from "viem";
 import type { RunLogger } from "./log";
 import type { ChainClient, Pool, ShortfallProofView } from "./types";
-import { toPoolKey } from "./util";
+import { sepoliaTxLink, toPoolKey } from "./util";
 
 export type CanarySwap = {
   pool: Pool;
@@ -12,6 +12,8 @@ export type CanarySwap = {
   gapBps: bigint;
   proofId?: bigint;
   proof?: ShortfallProofView;
+  /** Set by the real client; dry mode has no transaction. */
+  txHash?: Hex;
 };
 
 export type CanaryResult = {
@@ -68,7 +70,17 @@ export async function runCanary(opts: {
       }
     }
 
-    const swap: CanarySwap = { pool, zeroForOne, quoted, settled, clean, gapBps: gap, proofId, proof };
+    const swap: CanarySwap = {
+      pool,
+      zeroForOne,
+      quoted,
+      settled,
+      clean,
+      gapBps: gap,
+      proofId,
+      proof,
+      txHash: result.txHash,
+    };
     swaps.push(swap);
 
     opts.logger.log("canary", "swap", {
@@ -85,6 +97,7 @@ export async function runCanary(opts: {
       // The two fields the brief asks the canary to print on a shortfall.
       ...(clean ? {} : { proofId: proofId ?? null }),
       txHash: result.txHash ?? null,
+      txLink: result.txHash ? sepoliaTxLink(result.txHash) : null,
     });
   }
 

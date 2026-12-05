@@ -8,7 +8,7 @@ import {
   type Pool,
   type TokenInfo,
 } from "./types";
-import { isContractRevert, minBigInt, sameAddress, toPoolKey } from "./util";
+import { isContractRevert, minBigInt, sameAddress, toPoolKey, sepoliaTxLink } from "./util";
 
 export type Candidate = {
   pool: Pool;
@@ -70,6 +70,8 @@ export type TraderResult = {
   settled?: bigint;
   quoted?: bigint;
   minOut?: bigint;
+  /** Set by the real client; dry mode has no transaction. */
+  txHash?: `0x${string}`;
   explanation?: string;
   refused: Candidate[];
   unavailable: Candidate[];
@@ -374,6 +376,7 @@ export async function runTrader(opts: {
 
   let settled: bigint;
   let eventQuoted: bigint | undefined;
+  let swapTxHash: `0x${string}` | undefined;
   try {
     const result = await opts.chain.guardedSwap({
       key: toPoolKey(chosen.pool),
@@ -384,6 +387,7 @@ export async function runTrader(opts: {
     });
     settled = result.settled;
     eventQuoted = result.quoted;
+    swapTxHash = result.txHash;
     // The verdict is the receipt's GuardedSwap event, not a comparison we redo here.
     opts.logger.log("trader", "swap", {
       pool: chosen.pool.label,
@@ -396,6 +400,7 @@ export async function runTrader(opts: {
       clean: result.clean,
       minOut,
       txHash: result.txHash ?? null,
+      txLink: result.txHash ? sepoliaTxLink(result.txHash) : null,
       mode: "Protect",
     });
   } catch (error) {
@@ -450,6 +455,7 @@ export async function runTrader(opts: {
     settled,
     quoted: eventQuoted,
     minOut,
+    txHash: swapTxHash,
     explanation: explanation ?? undefined,
     refused,
     unavailable,

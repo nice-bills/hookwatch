@@ -15,6 +15,13 @@ export function shortAddress(address: string): string {
   return `${address.slice(0, 6)}…${address.slice(-4)}`;
 }
 
+/** Every transaction the agents send on Sepolia is printed as a clickable link. */
+export const SEPOLIA_TX_BASE = "https://sepolia.etherscan.io/tx";
+
+export function sepoliaTxLink(hash: string): string {
+  return `${SEPOLIA_TX_BASE}/${hash}`;
+}
+
 export function formatAmount(value: bigint, decimals: number): string {
   return formatUnits(value, decimals);
 }

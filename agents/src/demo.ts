@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 import { join } from "node:path";
-import { getAddress, parseUnits } from "viem";
+import { getAddress, parseUnits, type Address } from "viem";
 import { runCanary } from "./agentA";
 import { runTrader } from "./agentB";
 import {
@@ -13,11 +13,11 @@ import {
 import { DryChain } from "./dry";
 import { createEnsTextGetter, hookEnsName, hooksNamespace } from "./ens";
 import { deterministicExplanation, explainDecision } from "./llm";
-import { RunLogger } from "./log";
+import { agentEnsNames, RunLogger } from "./log";
 import { createHookStatusLookup, type EnsTextGetter } from "./lookup";
 import { createQuoteFn } from "./quote";
 import { isZeroAddress, type ChainClient, type TokenInfo } from "./types";
-import { bpsAsPercent, formatAmount } from "./util";
+import { bpsAsPercent, formatAmount, sepoliaTxLink } from "./util";
 
 const argv = process.argv.slice(2);
 const has = (name: string) => argv.includes(name);
@@ -31,8 +31,51 @@ function outputTokenFor(swap: { pool: { currency0: string; currency1: string }; 
   return tokens.find((t) => t.address.toLowerCase() === address.toLowerCase()) ?? tokens[1];
 }
 
+/**
+ * Live mode preflight: if the wallet cannot cover the input it is about to spend, try
+ * TestToken.mint. That function is deployer-only (contracts/script/TestToken.sol), so a
+ * wallet that is not the deployer gets a clear "send tokens here" error instead of a
+ * failed swap. Never runs in dry mode or against anvil unless --live is set.
+ */
+async function ensureLiveTokenBalance(opts: {
+  chain: ChainClient;
+  token: TokenInfo;
+  owner: Address;
+  needed: bigint;
+}): Promise<void> {
+  const { chain, token, owner, needed } = opts;
+  const before = await chain.balanceOf(token.address, owner);
+  if (before >= needed) return;
+  const deficit = needed - before;
+  if (!chain.mintTestToken) {
+    throw new Error(
+      `Live wallet ${owner} has ${formatAmount(before, token.decimals)} ${token.symbol}, needs ${formatAmount(needed, token.decimals)}`,
+    );
+  }
+  console.log(
+    `[live] ${token.symbol} balance ${formatAmount(before, token.decimals)} < needed ${formatAmount(needed, token.decimals)}; trying TestToken.mint for the difference`,
+  );
+  try {
+    await chain.mintTestToken(token.address, owner, deficit);
+  } catch (error) {
+    const detail = ((error as Error)?.message ?? String(error)).split("\n")[0].slice(0, 200);
+    throw new Error(
+      `Live wallet ${owner} has no ${token.symbol} to trade and cannot mint it: TestToken.mint is deployer-only (contracts/script/TestToken.sol). Send at least ${formatAmount(deficit, token.decimals)} ${token.symbol} to ${owner}. Underlying error: ${detail}`,
+    );
+  }
+  const after = await chain.balanceOf(token.address, owner);
+  if (after < needed) {
+    throw new Error(
+      `Live wallet ${owner} still has only ${formatAmount(after, token.decimals)} ${token.symbol} after minting`,
+    );
+  }
+  console.log(`[live] minted ${token.symbol}; balance is now ${formatAmount(after, token.decimals)}`);
+}
+
 async function main(): Promise<void> {
   const dry = has("--dry");
+  const live = has("--live") || process.env.HOOKWATCH_LIVE === "1";
+  if (dry && live) throw new Error("--dry and --live are mutually exclusive");
   const config = loadChainConfig();
   const deployment = loadDeployment({
     preferFixture: dry,
@@ -52,22 +95,43 @@ async function main(): Promise<void> {
     : defaultOut;
   const amountIn = parseUnits(valueOf("--amount") ?? "1", tokenIn.decimals);
 
+  // Live defaults to Sepolia's public RPC; every other run stays on the local anvil fork.
+  const defaultRpc = live
+    ? (config.publicRpc ?? "https://ethereum-sepolia-rpc.publicnode.com")
+    : "http://127.0.0.1:8547";
+  const rpcUrl = valueOf("--rpc") ?? process.env.RPC_URL ?? defaultRpc;
+
+  const agentNames = agentEnsNames();
+  const logPath =
+    valueOf("--log") ?? process.env.HOOKWATCH_RUN_LOG ?? join(packageRoot, "out/run.jsonl");
+  // Logger first: the chain client reports every transaction hash through it.
+  const logger = new RunLogger({
+    filePath: logPath,
+    echo: true,
+    truncate: !has("--append"),
+    agentNames,
+  });
+
   const chain: ChainClient = dry
     ? new DryChain({ deployment })
     : await (async () => {
         const { createViemChain } = await import("./viemChain");
         return createViemChain({
-          rpcUrl: valueOf("--rpc") ?? process.env.RPC_URL ?? "http://127.0.0.1:8547",
+          rpcUrl,
           hookWatch: deployment.hookWatch,
           quoter: config.uniswap.v4Quoter,
           chainId: deployment.chainId,
           privateKey: process.env.ANVIL_PRIVATE_KEY,
+          live,
+          privateKeyFile: process.env.HOOKWATCH_KEY_FILE,
+          onTx: (tx) =>
+            logger.log("system", "tx", {
+              txKind: tx.kind,
+              txHash: tx.hash,
+              txLink: tx.link,
+            }),
         });
       })();
-
-  const logPath =
-    valueOf("--log") ?? process.env.HOOKWATCH_RUN_LOG ?? join(packageRoot, "out/run.jsonl");
-  const logger = new RunLogger({ filePath: logPath, echo: true, truncate: !has("--append") });
 
   // Every hook has a subname by construction: <hook hex, no 0x>.hooks.hookwatch.eth.
   // It is derived locally with the same scheme as ens/src/names.ts, so the lookup no
@@ -98,13 +162,9 @@ async function main(): Promise<void> {
           return hook?.ensStatus ?? null;
         }
       : createEnsTextGetter({
-          // Sepolia (or the anvil fork of it), never mainnet. Same precedence as the
-          // chain RPC below: an explicit ENS_RPC_URL wins, then --rpc, then RPC_URL.
-          rpcUrl:
-            process.env.ENS_RPC_URL ??
-            valueOf("--rpc") ??
-            process.env.RPC_URL ??
-            "http://127.0.0.1:8547",
+          // Sepolia (or the anvil fork of it), never mainnet. An explicit ENS_RPC_URL
+          // wins; otherwise reads share the chain RPC resolved above.
+          rpcUrl: process.env.ENS_RPC_URL ?? rpcUrl,
           universalResolver: config.ens.universalResolver,
         });
 
@@ -121,9 +181,12 @@ async function main(): Promise<void> {
   const tokens = Object.values(deployment.tokens);
   const allPools = deployment.pools;
 
-  console.log(`\n=== Hook Watch agents — ${dry ? "dry run on fixture" : "local anvil fork"} ===`);
+  const modeLabel = dry ? "dry run on fixture" : live ? "LIVE on Sepolia" : "local anvil fork";
+  console.log(`\n=== Hook Watch agents — ${modeLabel} ===`);
   console.log(`deployment: ${deployment.source}`);
-  console.log(`HookWatch: ${deployment.hookWatch}    trader: ${chain.account()}`);
+  console.log(`HookWatch: ${deployment.hookWatch}    wallet: ${chain.account()}`);
+  console.log(`agents: ${agentNames.canary} (canary) | ${agentNames.trader} (trader)`);
+  if (live) console.log(`explorer: ${sepoliaTxLink("<hash>")} (every tx hash is printed and logged)`);
   console.log(`pools: ${allPools.map((p) => p.label).join(" | ")}`);
   console.log(`trade: ${formatAmount(amountIn, tokenIn.decimals)} ${tokenIn.symbol} -> ${tokenOut.symbol}`);
   console.log(
@@ -138,6 +201,31 @@ async function main(): Promise<void> {
   // hook has nothing to accuse, so it stays out of the canary run.
   const canaryPools = allPools.filter((p) => !isZeroAddress(p.hooks));
   const canaryAmount = amountIn / 1000n > 0n ? amountIn / 1000n : 1n;
+
+  // Live mode only: make sure the wallet can cover every input it will spend. The
+  // canary spends canaryAmount per hooked pool, and the trader spends amountIn once.
+  if (live) {
+    const needed = new Map<string, { token: TokenInfo; amount: bigint }>();
+    const addNeed = (address: Address, amount: bigint) => {
+      const token =
+        tokens.find((t) => t.address.toLowerCase() === address.toLowerCase()) ?? {
+          address,
+          symbol: address.slice(0, 10),
+          decimals: 18,
+        };
+      const key = token.address.toLowerCase();
+      const previous = needed.get(key);
+      needed.set(key, { token, amount: (previous?.amount ?? 0n) + amount });
+    };
+    for (const pool of canaryPools) {
+      addNeed((pool.zeroForOne ?? true) ? pool.currency0 : pool.currency1, canaryAmount);
+    }
+    addNeed(tokenIn.address, amountIn);
+    for (const { token, amount } of needed.values()) {
+      await ensureLiveTokenBalance({ chain, token, owner: chain.account(), needed: amount });
+    }
+  }
+
   const canary = await runCanary({ chain, pools: canaryPools, amountIn: canaryAmount, logger });
 
   for (const swap of canary.swaps) {
@@ -146,7 +234,7 @@ async function main(): Promise<void> {
       ? "clean"
       : `${bpsAsPercent(swap.gapBps)} short, proof #${swap.proofId ?? "?"}`;
     console.log(
-      `[canary] ${swap.pool.label}: quoted ${formatAmount(swap.quoted, outToken.decimals)} ${outToken.symbol}, got ${formatAmount(swap.settled, outToken.decimals)} — ${verdict}`,
+      `[canary] ${swap.pool.label}: quoted ${formatAmount(swap.quoted, outToken.decimals)} ${outToken.symbol}, got ${formatAmount(swap.settled, outToken.decimals)} — ${verdict}${swap.txHash ? `  tx: ${sepoliaTxLink(swap.txHash)}` : ""}`,
     );
   }
 
@@ -199,7 +287,7 @@ async function main(): Promise<void> {
   if (trader.outcome === "swapped" && trader.chosen) {
     const outToken = outputTokenFor(trader.chosen, tokens);
     console.log(
-      `[trader] routed through ${trader.chosen.pool.label}: expected ${formatAmount(trader.quoted ?? 0n, outToken.decimals)} ${outToken.symbol}, settled ${formatAmount(trader.settled ?? 0n, outToken.decimals)}`,
+      `[trader] routed through ${trader.chosen.pool.label}: expected ${formatAmount(trader.quoted ?? 0n, outToken.decimals)} ${outToken.symbol}, settled ${formatAmount(trader.settled ?? 0n, outToken.decimals)}${trader.txHash ? `  tx: ${sepoliaTxLink(trader.txHash)}` : ""}`,
     );
     for (const loss of trader.lossAvoided) {
       console.log(
@@ -218,8 +306,10 @@ async function main(): Promise<void> {
   console.log(`\n[explanation] ${narration}`);
 
   logger.log("system", "demo", {
-    mode: dry ? "dry" : "anvil",
+    mode: dry ? "dry" : live ? "live" : "anvil",
     deployment: deployment.source,
+    wallet: chain.account(),
+    agents: agentNames,
     canaryShortfalls: canary.shortfalls.length,
     traderOutcome: trader.outcome,
     chosen: trader.chosen?.pool.label ?? null,
