@@ -1,0 +1,99 @@
+import type { Hex } from "viem";
+import type { RunLogger } from "./log";
+import type { ChainClient, Pool, ShortfallProofView } from "./types";
+import { toPoolKey } from "./util";
+
+export type CanarySwap = {
+  pool: Pool;
+  zeroForOne: boolean;
+  quoted: bigint;
+  settled: bigint;
+  clean: boolean;
+  gapBps: bigint;
+  proofId?: bigint;
+  proof?: ShortfallProofView;
+};
+
+export type CanaryResult = {
+  swaps: CanarySwap[];
+  shortfalls: CanarySwap[];
+};
+
+export function gapBps(quoted: bigint, settled: bigint): bigint {
+  if (quoted <= 0n || settled >= quoted) return 0n;
+  return ((quoted - settled) * 10_000n) / quoted;
+}
+
+/**
+ * Agent A, the canary: pays through every pool with Mode.Report. It accepts the loss
+ * on purpose; the point is the on-chain proof. One JSON line per swap, including the
+ * proof id and gap when a shortfall lands.
+ */
+export async function runCanary(opts: {
+  chain: ChainClient;
+  pools: Pool[];
+  amountIn: bigint;
+  logger: RunLogger;
+  hookData?: Hex;
+}): Promise<CanaryResult> {
+  const swaps: CanarySwap[] = [];
+
+  for (const pool of opts.pools) {
+    const zeroForOne = pool.zeroForOne ?? true;
+    const tokenIn = zeroForOne ? pool.currency0 : pool.currency1;
+    await opts.chain.ensureApproval(tokenIn, opts.chain.hookWatch, opts.amountIn);
+
+    const quoted = await opts.chain.quote(pool, zeroForOne, opts.amountIn, opts.hookData);
+    const result = await opts.chain.guardedSwap({
+      key: toPoolKey(pool),
+      zeroForOne,
+      amountIn: opts.amountIn,
+      minOut: 0n,
+      mode: "Report",
+      hookData: opts.hookData,
+    });
+
+    const gap = gapBps(quoted, result.settled);
+    const clean = result.settled >= quoted;
+    let proof: ShortfallProofView | undefined;
+    let proofId = result.proofId;
+    if (!clean) {
+      if (proofId === undefined) proofId = (await opts.chain.proofCount()) - 1n;
+      if (proofId >= 0n) {
+        try {
+          proof = await opts.chain.proof(proofId);
+        } catch {
+          // The line below still carries the proof id; a failed read is not fatal.
+        }
+      }
+    }
+
+    const swap: CanarySwap = { pool, zeroForOne, quoted, settled: result.settled, clean, gapBps: gap, proofId, proof };
+    swaps.push(swap);
+
+    opts.logger.log("canary", "swap", {
+      pool: pool.label,
+      poolId: pool.poolId,
+      hook: pool.hooks,
+      zeroForOne,
+      amountIn: opts.amountIn,
+      quoted,
+      settled: result.settled,
+      clean,
+      gapBps: gap,
+      shortfallBps: gap,
+      // The two fields the brief asks the canary to print on a shortfall.
+      ...(clean ? {} : { proofId: proofId ?? null }),
+      txHash: result.txHash ?? null,
+    });
+  }
+
+  const shortfalls = swaps.filter((s) => !s.clean);
+  opts.logger.log("canary", "done", {
+    pools: swaps.length,
+    clean: swaps.length - shortfalls.length,
+    shortfalls: shortfalls.length,
+    proofs: shortfalls.map((s) => (s.proofId === undefined ? null : s.proofId)),
+  });
+  return { swaps, shortfalls };
+}

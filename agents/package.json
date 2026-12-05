@@ -1,0 +1,18 @@
+{
+  "name": "hookwatch-agents",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "bun test",
+    "typecheck": "tsc --noEmit",
+    "demo": "bun src/demo.ts",
+    "demo:dry": "bun src/demo.ts --dry"
+  },
+  "dependencies": {
+    "viem": "^2.21.0"
+  },
+  "devDependencies": {
+    "@types/bun": "latest",
+    "typescript": "^5.6.0"
+  }
+}
