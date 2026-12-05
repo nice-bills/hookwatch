@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Run an OpenCode build helper on DeepSeek V4.1 Flash, paid from dphn.ai credits.
+# Usage: scripts/ds "task text"   (runs in the repo root; key is read from ~/.config/dphn/key)
+cd "$(dirname "$0")/.." && exec opencode run -m "dphn/deepseek-ai/DeepSeek-V4.1-Flash" "$@"
