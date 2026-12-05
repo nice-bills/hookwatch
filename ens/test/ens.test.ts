@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
+import { readFileSync } from 'node:fs'
 import type { Address } from 'viem'
 import { ensureAnvil, type AnvilHandle } from '../src/anvil'
 import {
@@ -9,13 +10,21 @@ import {
   RESOLVER_ROLE,
   ROOT_NAME,
 } from '../src/config'
-import { hookWatchAbi, permissionedRegistryAbi } from '../src/abis'
+import { hookWatchAbi, mockHookWatchAbi, permissionedRegistryAbi } from '../src/abis'
 import { createEnsPublicClient, createEnsWalletClient } from '../src/client'
-import { keeperRoles, loadKeeperConfig, syncHook } from '../src/keeper'
+import { keeperRoles, loadKeeperConfig, syncAll, syncHook } from '../src/keeper'
 import { lookupHookStatus } from '../src/lookup'
 import { readText, setTextRecords } from '../src/ensv2'
 import { hookLabel, hookName } from '../src/names'
-import { SEED_HOOKS, setupLocal, type LocalSetup } from '../src/setup'
+import {
+  REPO_DEPLOYMENT_FILE,
+  SEED_HOOKS,
+  deployMockHookWatch,
+  hookWatchFromDeployment,
+  resolveHookWatch,
+  setupLocal,
+  type LocalSetup,
+} from '../src/setup'
 
 let anvil: AnvilHandle
 let setup: LocalSetup
@@ -25,7 +34,9 @@ const WILDCARD_HOOK = '0x00000000000000000000000000000000000000dd' as Address
 
 beforeAll(async () => {
   anvil = await ensureAnvil()
-  setup = await setupLocal({ rpcUrl: anvil.rpcUrl })
+  // Tests mirror a seeded MockHookWatch on purpose; the CLI defaults to the
+  // real HookWatch recorded in ../deployments/11155111.json.
+  setup = await setupLocal({ rpcUrl: anvil.rpcUrl, hookwatch: 'mock' })
   client = createEnsPublicClient(anvil.rpcUrl)
 }, 240_000)
 
@@ -108,9 +119,9 @@ describe('subnames + keeper', () => {
       lookupHookStatus(SEED_HOOKS.fresh, { rpcUrl: anvil.rpcUrl }),
     ])
 
-    expect(honest).toMatchObject({ status: 'clean', clean: 12, shortfalls: 0, worstGapBps: 0, lastProof: 0 })
+    expect(honest).toMatchObject({ status: 'clean', clean: 12, shortfalls: 0, worstGapBps: 0, lastProof: null })
     expect(malicious).toMatchObject({ status: 'flagged', clean: 3, shortfalls: 2, worstGapBps: 712, lastProof: 1 })
-    expect(fresh).toMatchObject({ status: 'clean', clean: 0, shortfalls: 0 })
+    expect(fresh).toMatchObject({ status: 'clean', clean: 0, shortfalls: 0, lastProof: null })
     expect(malicious?.name).toBe(hookName(SEED_HOOKS.malicious))
   }, 60_000)
 
@@ -136,6 +147,16 @@ describe('subnames + keeper', () => {
     expect(holder).toBe('1')
   }, 60_000)
 
+  test('a hook with no proof gets an empty last-proof record (never proof 0)', async () => {
+    const raw = await readText(client, hookName(SEED_HOOKS.honest), RECORD_KEYS.lastProof)
+    // setText('') is read back as '' or absent by the Universal Resolver; both mean "no proof".
+    expect([null, '']).toContain(raw)
+    expect((await lookupHookStatus(SEED_HOOKS.honest, { rpcUrl: anvil.rpcUrl }))?.lastProof).toBeNull()
+    // Proof 0 exists and belongs to the malicious hook, not the honest one.
+    const maliciousRaw = await readText(client, hookName(SEED_HOOKS.malicious), RECORD_KEYS.lastProof)
+    expect(maliciousRaw).toBe('1')
+  }, 60_000)
+
   test('ENSIP-26 agent-context is on every hook name', async () => {
     const context = await readText(client, hookName(SEED_HOOKS.malicious), RECORD_KEYS.agentContext)
     expect(context).toContain(SEED_HOOKS.malicious)
@@ -155,7 +176,7 @@ describe('subnames + keeper', () => {
       [RECORD_KEYS.clean]: '1',
       [RECORD_KEYS.shortfalls]: '0',
       [RECORD_KEYS.worstGapBps]: '0',
-      [RECORD_KEYS.lastProof]: '0',
+      [RECORD_KEYS.lastProof]: '',
     })
     expect(await lookupHookStatus(WILDCARD_HOOK, { rpcUrl: anvil.rpcUrl })).toMatchObject({
       status: 'clean',
@@ -226,4 +247,54 @@ describe('subnames + keeper', () => {
     })
 
   }, 90_000)
+
+  test('keeper skips hooks whose records already match (no transactions)', async () => {
+    const config = loadKeeperConfig(setup)
+    await syncAll(config) // converge after the previous test's reseed
+
+    const before = await client.getTransactionCount({ address: setup.keeper })
+    const results = await syncAll(config)
+    const after = await client.getTransactionCount({ address: setup.keeper })
+
+    expect(results.length).toBeGreaterThan(0)
+    expect(results.every((r) => r.changed === false)).toBe(true)
+    expect(after).toBe(before)
+  }, 90_000)
+})
+
+describe('router selection (H3)', () => {
+  test('the repo deployment record names the real HookWatch', () => {
+    const repo = JSON.parse(readFileSync(REPO_DEPLOYMENT_FILE, 'utf8')) as { hookWatch?: string }
+    expect(repo.hookWatch).toMatch(/^0x[0-9a-fA-F]{40}$/)
+    expect(hookWatchFromDeployment()).toBe(repo.hookWatch)
+  })
+
+  test('mock is explicit opt-in, and an explicit router address is never seeded', async () => {
+    expect(resolveHookWatch({ hookwatch: 'mock', deploymentFile: REPO_DEPLOYMENT_FILE })).toEqual({
+      mock: true,
+      source: 'mock',
+    })
+    expect(resolveHookWatch({ hookwatch: SEED_HOOKS.honest, deploymentFile: REPO_DEPLOYMENT_FILE })).toEqual({
+      address: SEED_HOOKS.honest,
+      mock: false,
+      source: 'option',
+    })
+
+    // Whole setup against a fresh router address: no mock seed data may appear.
+    const wallet = createEnsWalletClient(setup.ownerPrivateKey, anvil.rpcUrl)
+    const freshMock = await deployMockHookWatch({ client, wallet })
+    const second = await setupLocal({
+      rpcUrl: anvil.rpcUrl,
+      hookwatch: freshMock,
+      seed: true,
+      writeDeployment: false,
+    })
+    expect(second.hookwatch).toBe(freshMock)
+    const seen = await client.readContract({
+      address: freshMock,
+      abi: mockHookWatchAbi,
+      functionName: 'hooksSeen',
+    })
+    expect(seen).toEqual([])
+  }, 120_000)
 })

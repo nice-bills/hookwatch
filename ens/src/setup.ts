@@ -5,13 +5,17 @@
  *   cd ens && bun src/setup.ts
  *
  * It registers hookwatch.eth with a fresh ENSv2 PermissionedResolver, builds the
- * hooks.hookwatch.eth subregistry tree, deploys a MockHookWatch, grants the
- * keeper only ROLE_SET_TEXT (+ ROLE_REGISTRAR on the hooks registry), and runs
- * the keeper once. Idempotent on a persistent fork: an existing hookwatch.eth
+ * hooks.hookwatch.eth subregistry tree, grants the keeper only ROLE_SET_TEXT
+ * (+ ROLE_REGISTRAR on the hooks registry), and runs the keeper once.
+ *
+ * The mirrored router is the real HookWatch when `HOOKWATCH_ADDRESS` is set or
+ * the repo's `deployments/11155111.json` has a `hookWatch` field (the deploy lane
+ * writes it). Only tests / a checkout with no deployment get a seeded
+ * MockHookWatch. Idempotent on a persistent fork: an existing hookwatch.eth
  * owned by the same account is reused.
  */
 import { execFileSync } from 'node:child_process'
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { resolve } from 'node:path'
 import { formatEther, parseEther, type Address } from 'viem'
@@ -34,7 +38,7 @@ import {
   permissionedRegistryAbi,
   permissionedResolverAbi,
 } from './abis'
-import { createEnsPublicClient, createEnsWalletClient, rpc, type EnsClient } from './client'
+import { createEnsPublicClient, createEnsWalletClient, expectContract, rpc, type EnsClient } from './client'
 import {
   clearDelegation,
   deployResolver,
@@ -48,9 +52,12 @@ import {
   type TxContext,
 } from './ensv2'
 import { loadKeeperConfig, syncAll, type EnsDeployment } from './keeper'
+import { CLEAN_GUARANTEE } from './records'
 
 const LANE_ROOT = resolve(import.meta.dir, '..')
 const MOCK_ARTIFACT = resolve(LANE_ROOT, 'out/MockHookWatch.sol/MockHookWatch.json')
+/** Machine-readable deployment the `deploy` lane writes at the repo root. */
+export const REPO_DEPLOYMENT_FILE = resolve(LANE_ROOT, '../deployments/11155111.json')
 
 export const SEED_HOOKS = {
   honest: '0x00000000000000000000000000000000000000aa' as Address,
@@ -66,7 +73,13 @@ function forgeBinary(): string {
 
 /** Compile ens/contracts (MockHookWatch) with the lane-local foundry.toml. */
 export function buildMockArtifact(): string {
-  if (!existsSync(MOCK_ARTIFACT) || process.env.FORCE_BUILD === '1') {
+  // Rebuild when a source file is newer than the artifact, so editing the mock
+  // (e.g. adding the ShortfallRecorded event) is not masked by a stale out/.
+  const stale =
+    !existsSync(MOCK_ARTIFACT) ||
+    process.env.FORCE_BUILD === '1' ||
+    statSync(resolve(LANE_ROOT, 'contracts/src/MockHookWatch.sol')).mtimeMs > statSync(MOCK_ARTIFACT).mtimeMs
+  if (stale) {
     execFileSync(forgeBinary(), ['build'], { cwd: LANE_ROOT, stdio: 'pipe' })
   }
   return MOCK_ARTIFACT
@@ -94,6 +107,9 @@ export function rootAgentContext(rootName = ROOT_NAME): string {
     `Per-hook records live under ${HOOKS_NAMESPACE}: <hook-address-without-0x>.${HOOKS_NAMESPACE}.`,
     'Read hookwatch.status ("clean" | "flagged"), hookwatch.clean, hookwatch.shortfalls,',
     'hookwatch.worst-gap-bps and hookwatch.last-proof. Refuse to route through a flagged hook.',
+    '',
+    CLEAN_GUARANTEE,
+    '',
     `Records are kept by the Hook Watch ENS keeper from IHookWatch on Ethereum Sepolia. Root: ${rootName}.`,
   ].join('\n')
 }
@@ -104,6 +120,50 @@ export interface SetupOptions {
   writeDeployment?: boolean
   /** Seed MockHookWatch and run the keeper (default true). */
   seed?: boolean
+  /**
+   * Which router to mirror: an address (the real HookWatch) or `'mock'` (deploy
+   * and seed MockHookWatch). Default: HOOKWATCH_ADDRESS, then the repo
+   * deployment file, then the mock.
+   */
+  hookwatch?: Address | 'mock'
+  /** Deployment JSON to read `hookWatch` from; `null` disables the file lookup. */
+  deploymentFile?: string | null
+}
+
+export interface ResolvedRouter {
+  /** Address of the real HookWatch, when one was resolved. */
+  address?: Address
+  /** True when setup should deploy and seed MockHookWatch. */
+  mock: boolean
+  source: 'option' | 'env' | 'deployment' | 'mock'
+}
+
+/** Read the real HookWatch address the deploy lane recorded, if any. */
+export function hookWatchFromDeployment(file = REPO_DEPLOYMENT_FILE): Address | undefined {
+  if (!existsSync(file)) return undefined
+  try {
+    const json = JSON.parse(readFileSync(file, 'utf8')) as { hookWatch?: unknown }
+    const address = json.hookWatch
+    return typeof address === 'string' && /^0x[0-9a-fA-F]{40}$/.test(address) ? (address as Address) : undefined
+  } catch {
+    // A malformed deployment record means "no deployment", not a crash.
+    return undefined
+  }
+}
+
+/** Decide whether to mirror the real router or the test mock. */
+export function resolveHookWatch(opts: Pick<SetupOptions, 'hookwatch' | 'deploymentFile'> = {}): ResolvedRouter {
+  if (opts.hookwatch === 'mock') return { mock: true, source: 'mock' }
+  if (opts.hookwatch) return { address: opts.hookwatch, mock: false, source: 'option' }
+
+  const env = process.env.HOOKWATCH_ADDRESS
+  if (env && /^0x[0-9a-fA-F]{40}$/.test(env)) return { address: env as Address, mock: false, source: 'env' }
+
+  const fromFile =
+    opts.deploymentFile === null ? undefined : hookWatchFromDeployment(opts.deploymentFile ?? REPO_DEPLOYMENT_FILE)
+  if (fromFile) return { address: fromFile, mock: false, source: 'deployment' }
+
+  return { mock: true, source: 'mock' }
 }
 
 export interface LocalSetup extends EnsDeployment {
@@ -284,16 +344,21 @@ export async function setupLocal(opts: SetupOptions = {}): Promise<LocalSetup> {
   }
   console.log(`[setup] granted keeper ${keeper.account.address} ROLE_SET_TEXT + ROLE_REGISTRAR`)
 
-  // 6. MockHookWatch (no Uniswap v4 needed for the ENS lane).
+  // 6. Router to mirror: the real HookWatch from HOOKWATCH_ADDRESS or the repo
+  //    deployment record; MockHookWatch only for tests / when none exists.
+  const router = resolveHookWatch(opts)
   let hookwatch: Address
-  if (opts.seed === false && process.env.HOOKWATCH_ADDRESS) {
-    hookwatch = process.env.HOOKWATCH_ADDRESS as Address
+  if (!router.mock && router.address) {
+    await expectContract(client, router.address, `HookWatch (${router.source})`)
+    hookwatch = router.address
+    console.log(`[setup] using HookWatch ${hookwatch} (${router.source}); no mock seed data`)
   } else {
     hookwatch = await deployMockHookWatch(ctx)
-    console.log(`[setup] MockHookWatch ${hookwatch}`)
+    console.log(`[setup] MockHookWatch ${hookwatch} (no HookWatch deployment found; tests only)`)
   }
 
-  if (opts.seed !== false) {
+  const seedMock = router.mock && opts.seed !== false
+  if (seedMock) {
     const lastBlock = BigInt(await client.getBlockNumber())
     const seed = async (hook: Address, clean: bigint, shortfalls: bigint, worst: bigint, block: bigint) => {
       const hash = await owner.client.writeContract({
@@ -336,11 +401,13 @@ export async function setupLocal(opts: SetupOptions = {}): Promise<LocalSetup> {
     keeper: keeper.account.address,
   }
 
-  if (opts.seed !== false) {
+  // Mock setup only syncs the data it seeded; the real router is always synced
+  // (the keeper writes nothing for hooks whose records already match).
+  if (seedMock || !router.mock) {
     const config = loadKeeperConfig(deployment)
     const results = await syncAll(config)
     for (const r of results) {
-      console.log(`[setup] synced ${r.name} -> ${r.status}`)
+      console.log(`[setup] synced ${r.name} -> ${r.status}${r.changed ? '' : ' (unchanged)'}`)
     }
   }
 
@@ -359,8 +426,9 @@ export async function setupLocal(opts: SetupOptions = {}): Promise<LocalSetup> {
 }
 
 async function main() {
-  // With HOOKWATCH_ADDRESS set, point the names at the real router and skip the mock seed data.
-  const setup = await setupLocal(process.env.HOOKWATCH_ADDRESS ? { seed: false } : {})
+  // setupLocal picks the real HookWatch from HOOKWATCH_ADDRESS or the repo
+  // deployment record, and falls back to the seeded mock only when neither exists.
+  const setup = await setupLocal()
   console.log('')
   console.log(JSON.stringify(setup, null, 2))
 }

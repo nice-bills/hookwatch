@@ -8,8 +8,11 @@
  *   hookwatch.clean           guarded clean trades
  *   hookwatch.shortfalls      recorded shortfalls
  *   hookwatch.worst-gap-bps   worst (quoted - settled) / quoted, in bps
- *   hookwatch.last-proof      latest shortfall proof id for this hook (0 if none)
+ *   hookwatch.last-proof      latest shortfall proof id for this hook ("" if none)
  *   agent-context             ENSIP-26 description of the record
+ *
+ * A hook is only written when its on-chain record differs from the text records
+ * already published, so an unchanged hook costs no transactions.
  *
  * The keeper key only needs ROLE_SET_TEXT on the resolver (plus ROLE_REGISTRAR
  * on the hooks registry so a new hook can be given a subname token).
@@ -28,10 +31,11 @@ import {
   RPC_URL,
   YEAR,
 } from './config'
-import { hookWatchAbi, permissionedRegistryAbi, permissionedResolverAbi } from './abis'
+import { hookWatchAbi, permissionedRegistryAbi, permissionedResolverAbi, shortfallRecordedEvent } from './abis'
 import { createEnsPublicClient, createEnsWalletClient } from './client'
-import { registerLabel, setTextRecords } from './ensv2'
+import { readText, registerLabel, setTextRecords } from './ensv2'
 import { hookLabel, hookName } from './names'
+import { CLEAN_GUARANTEE } from './records'
 
 export interface EnsDeployment {
   chainId: number
@@ -93,6 +97,8 @@ export interface SyncedHook {
   records: Record<string, string>
   subnameTokenId: bigint
   resolver: Address
+  /** True when this run wrote records; false when they already matched. */
+  changed: boolean
 }
 
 export function statusFor(record: HookRecord): 'clean' | 'flagged' {
@@ -112,32 +118,87 @@ export function agentContext(hook: Address, name: string, status: string, record
     `shortfalls: ${record.shortfalls}`,
     `worst gap: ${record.worstGapBps} bps`,
     '',
+    CLEAN_GUARANTEE,
+    '',
     'Agents: read hookwatch.status (and the other hookwatch.* records on this name) before routing.',
     'Refuse to swap through a hook whose hookwatch.status is "flagged".',
     'Source of truth: IHookWatch.record(hook) on Ethereum Sepolia. See the hookwatch.eth root name.',
   ].join('\n')
 }
 
-/** Latest shortfall proof id for a hook, or 0n if it has no shortfall. */
+/**
+ * Block the keeper starts the ShortfallRecorded log scan from. Set it to the
+ * HookWatch deploy block on a real network; it also caps the worst-case scan.
+ */
+const LOG_FROM_BLOCK = process.env.HOOKWATCH_FROM_BLOCK ? BigInt(process.env.HOOKWATCH_FROM_BLOCK) : 0n
+/**
+ * RPCs cap eth_getLogs ranges (anvil here: 50k blocks), so scan back in chunks.
+ * Lower HOOKWATCH_LOG_CHUNK if the provider has a smaller cap.
+ */
+const LOG_CHUNK = BigInt(process.env.HOOKWATCH_LOG_CHUNK ?? 50_000)
+
+function isHistoryUnavailable(err: unknown): boolean {
+  const e = err as { code?: unknown; details?: unknown; message?: unknown; shortMessage?: unknown }
+  if (e?.code === 4444) return true
+  const text = [e?.details, e?.shortMessage, e?.message].filter((v) => typeof v === 'string').join(' ')
+  return /pruned history|history unavailable/i.test(text)
+}
+
+/**
+ * Latest shortfall proof id for a hook, or null when it has no proof.
+ *
+ * `ShortfallRecorded` indexes both `proofId` and `hook`, so `getLogs` filtered
+ * by the hook topic finds every proof for that hook, however old — no proof-id
+ * scan and no 500-proof window. The scan walks blocks backwards a chunk at a
+ * time and stops at the first chunk with logs, so a recent proof costs one call.
+ * If the RPC refuses a chunk as pruned (an anvil fork only keeps the blocks
+ * around its fork point) the chunk shrinks until it fits, then the scan stops:
+ * history the node does not have cannot contain a proof either. Proof ids
+ * increase, so the highest id found is the latest one.
+ */
 export async function findLastProof(
   client: ReturnType<typeof createEnsPublicClient>,
   hookwatch: Address,
   hook: Address,
-  maxScan = 500,
-): Promise<bigint> {
-  const count = await client.readContract({ address: hookwatch, abi: hookWatchAbi, functionName: 'proofCount' })
-  const start = count > BigInt(maxScan) ? count - BigInt(maxScan) : 0n
-  for (let id = count; id > start; id--) {
-    const proofId = id - 1n
-    const p = await client.readContract({
-      address: hookwatch,
-      abi: hookWatchAbi,
-      functionName: 'proof',
-      args: [proofId],
-    })
-    if (p.hook.toLowerCase() === hook.toLowerCase()) return proofId
+): Promise<bigint | null> {
+  const latest = await client.getBlockNumber()
+  let to = latest
+  let span = LOG_CHUNK
+
+  while (to >= LOG_FROM_BLOCK) {
+    const maxSpan = to - LOG_FROM_BLOCK + 1n
+    const currentSpan = span > maxSpan ? maxSpan : span
+    const from = to - currentSpan + 1n
+
+    let logs
+    try {
+      logs = await client.getLogs({
+        address: hookwatch,
+        event: shortfallRecordedEvent,
+        args: { hook },
+        fromBlock: from,
+        toBlock: to,
+      })
+    } catch (err) {
+      if (!isHistoryUnavailable(err)) throw err
+      if (currentSpan === 1n) break // nothing older this RPC can serve
+      span = currentSpan / 2n || 1n
+      continue
+    }
+
+    let proofId: bigint | null = null
+    for (const log of logs) {
+      const id = log.args.proofId
+      if (id == null) continue
+      if (proofId === null || id > proofId) proofId = id
+    }
+    if (proofId !== null) return proofId
+
+    if (from === LOG_FROM_BLOCK) break
+    to = from - 1n
+    span = LOG_CHUNK
   }
-  return 0n
+  return null
 }
 
 /** Register the hook label in the hooks registry as a reserved entry (no owner). */
@@ -197,24 +258,54 @@ export async function syncHook(config: KeeperConfig, hook: Address, opts: SyncOp
 
   const now = BigInt(Math.floor(Date.now() / 1000))
   const expiry = opts.expiry ?? now + 5n * YEAR
-  const subnameTokenId = await ensureSubname(config, label, expiry)
 
   const status = statusFor(record)
-  const lastProof = status === 'flagged' ? await findLastProof(client, config.hookwatch, hook) : 0n
+  // No proof means the empty text record, never proof id 0 (which is a real
+  // proof belonging to some hook). Only a flagged hook can have a proof.
+  const lastProof = status === 'flagged' ? await findLastProof(client, config.hookwatch, hook) : null
   const records: Record<string, string> = {
     [RECORD_KEYS.status]: status,
     [RECORD_KEYS.clean]: record.cleanTrades.toString(),
     [RECORD_KEYS.shortfalls]: record.shortfalls.toString(),
     [RECORD_KEYS.worstGapBps]: record.worstGapBps.toString(),
-    [RECORD_KEYS.lastProof]: lastProof.toString(),
+    [RECORD_KEYS.lastProof]: lastProof == null ? '' : lastProof.toString(),
     [RECORD_KEYS.agentContext]: agentContext(hook, name, status, record),
   }
 
-  if (opts.records !== false) {
-    await setTextRecords(ctx, config.resolver, name, records)
+  // Ensure-only mode: no record comparison, no record writes.
+  if (opts.records === false) {
+    const subnameTokenId = await ensureSubname(config, label, expiry)
+    return { hook, name, status, records, subnameTokenId, resolver: config.resolver, changed: false }
   }
 
-  return { hook, name, status, records, subnameTokenId, resolver: config.resolver }
+  // Read the current texts first. If they already mirror the on-chain record,
+  // skip the subname registration and the multicall: an unchanged hook costs
+  // zero transactions, so attacker-made hooks cannot make the keeper pay.
+  const current = await readCurrentTexts(client, name, Object.keys(records))
+  const unchanged = Object.entries(records).every(([key, value]) => (current[key] ?? '') === value)
+  if (unchanged) {
+    const subnameTokenId = await client.readContract({
+      address: config.hookRegistry,
+      abi: permissionedRegistryAbi,
+      functionName: 'findTokenId',
+      args: [label],
+    })
+    return { hook, name, status, records, subnameTokenId, resolver: config.resolver, changed: false }
+  }
+
+  const subnameTokenId = await ensureSubname(config, label, expiry)
+  await setTextRecords(ctx, config.resolver, name, records)
+  return { hook, name, status, records, subnameTokenId, resolver: config.resolver, changed: true }
+}
+
+/** Read the text records the keeper would write, through the Universal Resolver. */
+async function readCurrentTexts(
+  client: ReturnType<typeof createEnsPublicClient>,
+  name: string,
+  keys: string[],
+): Promise<Record<string, string | null>> {
+  const values = await Promise.all(keys.map((key) => readText(client, name, key)))
+  return Object.fromEntries(keys.map((key, i) => [key, values[i] ?? null]))
 }
 
 export interface SyncAllResult extends SyncedHook {
@@ -296,7 +387,7 @@ async function main() {
 
   const results = await syncAll(config)
   for (const result of results) {
-    console.log(`${result.name}  status=${result.status}  token=${result.subnameTokenId}`)
+    console.log(`${result.name}  status=${result.status}  token=${result.subnameTokenId}  changed=${result.changed}`)
     console.log(`  hookwatch.clean=${result.records[RECORD_KEYS.clean]} shortfalls=${result.records[RECORD_KEYS.shortfalls]} worstGapBps=${result.records[RECORD_KEYS.worstGapBps]} lastProof=${result.records[RECORD_KEYS.lastProof]}`)
   }
   const roles = await keeperRoles(config)

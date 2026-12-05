@@ -25,6 +25,9 @@ contract MockHookWatch {
         uint64 blockNumber;
     }
 
+    /// @dev Same signature as IHookWatch, so the keeper's log index works on the mock too.
+    event ShortfallRecorded(uint256 indexed proofId, address indexed hook, bytes32 indexed poolId, uint256 gapBps);
+
     address[] private _hooksSeen;
     mapping(address => bool) private _seen;
     mapping(address => HookRecord) private _records;
@@ -66,6 +69,9 @@ contract MockHookWatch {
                 blockNumber: blockNumber
             })
         );
+
+        uint256 gapBps = quoted == 0 || settled >= quoted ? 0 : (quoted - settled) * 10_000 / quoted;
+        emit ShortfallRecorded(proofId, hook, poolId, gapBps);
     }
 
     function hooksSeen() external view returns (address[] memory) {

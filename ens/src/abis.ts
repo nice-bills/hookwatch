@@ -1,4 +1,4 @@
-import { parseAbi } from 'viem'
+import { parseAbi, parseAbiItem } from 'viem'
 
 // Minimal ABIs for the ENSv2 Sepolia deployment (docs.ens.domains/ensv2).
 // Function/event signatures below were checked against the official deployment
@@ -87,7 +87,17 @@ export const hookWatchAbi = parseAbi([
   'function proof(uint256 proofId) view returns ((address hook, bytes32 poolId, address trader, bool zeroForOne, uint128 amountIn, uint256 quoted, uint256 settled, uint64 blockNumber))',
   'function proofCount() view returns (uint256)',
   'function hooksSeen() view returns (address[] hooks)',
+  'event ShortfallRecorded(uint256 indexed proofId, address indexed hook, bytes32 indexed poolId, uint256 gapBps)',
 ])
+
+/**
+ * The one event the keeper indexes. `proofId` and `hook` are indexed, so the
+ * latest proof for a hook is a single `getLogs` filtered by the hook topic.
+ * PoolId is user-defined value type bytes32, identical on the wire.
+ */
+export const shortfallRecordedEvent = parseAbiItem(
+  'event ShortfallRecorded(uint256 indexed proofId, address indexed hook, bytes32 indexed poolId, uint256 gapBps)',
+)
 
 // Test-only MockHookWatch (ens/contracts/src/MockHookWatch.sol) adds seed().
 export const mockHookWatchAbi = parseAbi([

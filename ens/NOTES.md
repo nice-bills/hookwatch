@@ -18,7 +18,7 @@ with these text records, mirrored from `IHookWatch.record(hook)`:
 | `hookwatch.clean` | `cleanTrades` |
 | `hookwatch.shortfalls` | `shortfalls` |
 | `hookwatch.worst-gap-bps` | `worstGapBps` |
-| `hookwatch.last-proof` | latest `ShortfallProof` id for that hook (`0` if none) |
+| `hookwatch.last-proof` | latest `ShortfallProof` id for that hook, or `""` when it has no proof |
 | `agent-context` | ENSIP-26 description of the record + "refuse flagged hooks" |
 
 `hookwatch.eth` itself also carries an ENSIP-26 `agent-context` describing Hook
@@ -29,7 +29,8 @@ Watch and the naming scheme.
 ```bash
 ./run-spike.sh                  # starts a throwaway anvil fork on :8548, runs the spike, kills anvil
 bun test                        # 22 tests; starts its own anvil fork if :8548 is free, stops it
-bun src/setup.ts                # full local deployment against an anvil already on :8548
+bun src/setup.ts                # full local setup on an anvil already on :8548; mirrors the real
+                                # HookWatch named in ../deployments/11155111.json (or HOOKWATCH_ADDRESS)
 bun src/keeper.ts               # sync every hook in hooksSeen() into ENS
 bun src/keeper.ts 0x<40 hex>    # sync one hook
 bun src/lookup.ts 0x<40 hex>    # agent-side lookup (exit 2 when the hook has no ENS record)
@@ -61,7 +62,9 @@ Acceptance output of the spike ends with:
 | `HOOKWATCH_NAMESPACE` | `hooks.<root>` | subtree name |
 | `OWNER_PRIVATE_KEY` | anvil key 0 | registrar/root owner |
 | `KEEPER_PRIVATE_KEY` | anvil key 1 | keeper (ROLE_SET_TEXT + ROLE_REGISTRAR) |
-| `HOOKWATCH_ADDRESS` | — | override HookWatch address |
+| `HOOKWATCH_ADDRESS` | — | override HookWatch address (real router, no mock seed) |
+| `HOOKWATCH_FROM_BLOCK` | `0` | first block the keeper scans for `ShortfallRecorded`; set it to the HookWatch deploy block on a real network |
+| `HOOKWATCH_LOG_CHUNK` | `50000` | `eth_getLogs` range size (lower it if the RPC caps ranges lower) |
 | `ENS_RESOLVER`, `ENS_HOOKS_REGISTRY`, `ENS_HOOK_REGISTRY` | from `deployments.local.json` | address overrides |
 | `ENS_DEPLOYMENTS` | `deployments.local.json` | deployment file path |
 
@@ -83,10 +86,12 @@ Acceptance output of the spike ends with:
    ENSIP-10 wildcard resolution also works for labels with no token (proved by
    the `wildcard` test), so a new hook resolves as soon as the keeper writes its
    first record.
-3. **Keeper** (`src/keeper.ts`) — reads `hooksSeen()`, `record(hook)`,
-   `proofCount()`/`proof(i)` (backwards scan for the hook's latest proof), ensures
-   the hook label exists in `H`, then writes all six records in one
-   `PermissionedResolver.multicall`.
+3. **Keeper** (`src/keeper.ts`) — reads `hooksSeen()`, `record(hook)` and the
+   hook's latest proof id from `ShortfallRecorded` logs (indexed by hook), reads
+   the current ENS texts first, and only when they differ ensures the hook label
+   exists in `H` and writes all six records in one
+   `PermissionedResolver.multicall`. An unchanged hook costs no transactions.
+   No proof is written as `""`, never as proof id `0`.
 4. **Agent lookup** (`src/lookup.ts`) — `lookupHookStatus(hook)` and
    `isHookFlagged(hook)`, exported for the agents lane. One ENS lookup, no
    HookWatch RPC needed.
@@ -142,8 +147,11 @@ keeper's key list) are read like any other text record.
   the fork's Sepolia state at block ~12,275,134, and the spike registers it there,
   but registering it for real needs ETH/USDC, a real key, and an explicit
   go-ahead (project rules). The keeper therefore currently points at a fork.
-- `hookwatch.last-proof` scans at most the last 500 proofs (`findLastProof`
-  `maxScan`). Fine for a demo; an indexer/event scan is the production answer.
+- `findLastProof` needs an RPC that can serve `eth_getLogs` back to the HookWatch
+  deploy block (or to `HOOKWATCH_FROM_BLOCK`). A pruned anvil fork only keeps the
+  blocks around its fork point; the keeper shrinks the query until it fits and
+  stops below it, which is fine for the demo (proofs are recent). On a real
+  network set `HOOKWATCH_FROM_BLOCK` to the deploy block.
 - Subname tokens are **reserved** (`owner = 0`): ENS owns nothing, the records are
   the product. To let third parties own their hook's subname, promote the
   reserved entry (`ROLE_REGISTER_RESERVED`) and let them set a resolver.
@@ -175,3 +183,27 @@ keeper's key list) are read like any other text record.
 | `contracts/src/MockHookWatch.sol` | read-compatible stand-in for tests |
 | `test/*.test.ts` | unit + full e2e |
 | `run-spike.sh` | throwaway anvil fork lifecycle for the spike |
+
+## Review round 1 fixes (2026-12-05)
+
+- **H3 — mirrors the real router by default.** `setup.ts` resolves the router in
+  this order: `opts.hookwatch`, `HOOKWATCH_ADDRESS`, `hookWatch` in
+  `../deployments/11155111.json`, then the seeded `MockHookWatch` (tests / no
+  deployment only). With a real address it checks the address has code, skips all
+  mock seeding, and still runs the keeper. Tests pass `hookwatch: 'mock'`
+  explicitly; a new test proves an explicit router address is never seeded.
+- **M3 — `last-proof` never lies.** The latest proof id comes from one
+  `ShortfallRecorded` `getLogs` indexed by the hook topic (chunked, pruned-history
+  aware), not a 500-id scan. A hook with no proof gets `""`; `textsToStatus`
+  parses empty as `null`, while proof id `0` stays `0`.
+- **M4 — unchanged hooks cost nothing.** `syncHook` reads the current text
+  records first and skips both the subname check and the multicall when they
+  already mirror the on-chain record. `SyncedHook.changed` reports whether a run
+  wrote. Test: a second `syncAll` leaves the keeper nonce unchanged.
+- **M6 — the limit is in the agent-context.** Both `agent-context` bodies (keeper
+  and `records.ts`, plus the root record) end with: "clean = paid what the Quoter
+  promised on trades through Hook Watch. A hook can treat other routers
+  differently; route through Hook Watch in Protect mode to get the guarantee."
+
+Acceptance after the fixes: `bun test` 29 pass / 0 fail; `./run-spike.sh` exit 0
+(`[spike] SUCCESS`).

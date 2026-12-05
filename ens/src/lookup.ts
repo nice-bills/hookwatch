@@ -20,8 +20,8 @@ export interface HookLookup {
   clean: number
   shortfalls: number
   worstGapBps: number
-  /** Latest shortfall proof id the keeper mirrored (0 when none). */
-  lastProof: number
+  /** Latest shortfall proof id the keeper mirrored, or null when the hook has no proof. */
+  lastProof: number | null
   /** The ENS name that answered. */
   name: string
 }
