@@ -1,6 +1,7 @@
 {
   "chainId": 11155111,
   "publicRpc": "https://ethereum-sepolia-rpc.publicnode.com",
+  "forkRpc": "https://sepolia.gateway.tenderly.co",
   "uniswap": {
     "poolManager": "0xE03A1074c86CFeDd5C142C4F04F1a1536e203543",
     "v4Quoter": "0x68aFa8b853cAa7a2D40B0F6AEE5C4DbC147C8244",

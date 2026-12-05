@@ -30,8 +30,8 @@ contract DeployTest is Test {
 
     function setUp() public {
         string memory json = vm.readFile("config/sepolia.json");
-        // Pinned: the public node lags at head and returns "block not found".
-        vm.createSelectFork(vm.parseJsonString(json, ".publicRpc"), 12275130);
+        // Pinned block on a node that serves history (publicnode lags at head and refuses old blocks).
+        vm.createSelectFork(vm.parseJsonString(json, ".forkRpc"), 12275130);
         script = new DeployScript();
         d = script.runForTest();
         manager = IPoolManager(d.config.poolManager);

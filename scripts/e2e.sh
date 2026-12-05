@@ -7,8 +7,8 @@ export PATH="$HOME/.foundry/bin:$PATH"
 
 PORT="${E2E_PORT:-8549}"
 RPC="http://127.0.0.1:$PORT"
-FORK_URL="${FORK_URL:-https://ethereum-sepolia-rpc.publicnode.com}"
-FORK_BLOCK="${FORK_BLOCK:-12275130}"   # pinned: the public node lags at head
+FORK_URL="${FORK_URL:-$(jq -r .forkRpc config/sepolia.json)}"
+FORK_BLOCK="${FORK_BLOCK:-12275130}"   # pinned so runs are repeatable
 ANVIL_KEY=0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80
 LOG_DIR="${LOG_DIR:-logs/e2e}"
 mkdir -p "$LOG_DIR"
