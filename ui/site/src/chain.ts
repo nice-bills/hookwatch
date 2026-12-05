@@ -1,4 +1,4 @@
-// Live Sepolia reads for the site, built on the Hook Watch SDK. Nothing here is hard-coded
+// Live Sepolia reads for the site, built on the Hook Radar SDK. Nothing here is hard-coded
 // chain state: every number comes from the router, the ENS resolver or the router's events.
 import {
   createPublicClient,

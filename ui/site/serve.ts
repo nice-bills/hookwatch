@@ -13,4 +13,4 @@ Bun.serve({
     return new Response(Bun.file(join(root, "index.html")), { headers: { "content-type": "text/html" } });
   },
 });
-console.log(`Hook Watch site on http://localhost:${port}`);
+console.log(`Hook Radar site on http://localhost:${port}`);

@@ -1,5 +1,5 @@
 // Builds the static site into dist/.
-// - Bundles src/main.ts (which uses the Hook Watch SDK in ../../sdk/src) for the browser.
+// - Bundles src/main.ts (which uses the Hook Radar SDK in ../../sdk/src) for the browser.
 // - Writes a slim copy of the Base scan result (forensics/out/base-scan-wide.json).
 // The page itself reads Sepolia live; only the Base scan is a bundled file, because it is an
 // off-chain replay with a fixed block window, not chain state.

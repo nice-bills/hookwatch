@@ -27,28 +27,30 @@ const esc = (s: string) =>
 const txUrl = (h: string) => `${ETHERSCAN}/tx/${h}`;
 const ensApp = (name: string) => `https://sepolia.app.ens.domains/${name}`;
 const nf = new Intl.NumberFormat("en-US");
+const ZERO = /^0x0{40}$/i;
 
 function hookLabel(addr: string): string {
   const a = addr.toLowerCase();
   if (a === KNOWN.planted.toLowerCase()) return "planted hook";
-  if (a === KNOWN.honest.toLowerCase()) return "0.30% fee hook";
-  if (/^0x0{40}$/.test(a)) return "no-hook pool";
+  if (a === KNOWN.honest.toLowerCase()) return "honest hook";
+  if (ZERO.test(a)) return "no-hook pool";
   return short(addr);
 }
 
-/* ── Entrance ───────────────────────────────────────────────── */
+/* ── Entrance: headline word by word, then lede, actions, console ── */
 document.documentElement.classList.add("js");
+{
+  let i = 0;
+  for (const part of $$(".mega > span")) {
+    const words = (part.textContent ?? "").trim().split(/\s+/);
+    part.innerHTML = words.map((w) => `<span class="w"><span class="wi" style="--i:${i++}">${esc(w)}</span></span>`).join(" ");
+  }
+}
 $$("[data-enter]").forEach((el, i) => el.style.setProperty("--i", String(i)));
 const fontsReady = Promise.race([document.fonts?.ready ?? Promise.resolve(), new Promise((r) => setTimeout(r, 900))]);
 fontsReady.then(() => requestAnimationFrame(() => document.body.classList.add("ready")));
 
-/* ── Nav ────────────────────────────────────────────────────── */
-const nav = $(".nav")!;
-const onScroll = () => nav.classList.toggle("scrolled", scrollY > 8);
-addEventListener("scroll", onScroll, { passive: true });
-onScroll();
-
-/* Rolling digits (NumberFlow-style): only the digits that changed slide in. */
+/* ── Rolling digits for the block number: only changed digits slide in ── */
 function rollText(el: HTMLElement, next: string) {
   const prev = el.dataset.v ?? "";
   el.dataset.v = next;
@@ -56,17 +58,14 @@ function rollText(el: HTMLElement, next: string) {
     el.textContent = next;
     return;
   }
-  el.innerHTML = [...next]
-    .map((c, i) => (c === prev[i] ? esc(c) : `<span class="roll">${esc(c)}</span>`))
-    .join("");
+  el.innerHTML = [...next].map((c, i) => (c === prev[i] ? esc(c) : `<span class="roll">${esc(c)}</span>`)).join("");
   $$(".roll", el).forEach((s, i) =>
-    s.animate(
-      [
-        { transform: "translateY(-55%)", opacity: 0 },
-        { transform: "none", opacity: 1 },
-      ],
-      { duration: 280, delay: i * 30, easing: "cubic-bezier(0.23, 1, 0.32, 1)", fill: "backwards" },
-    ),
+    s.animate([{ transform: "translateY(-55%)", opacity: 0 }, { transform: "none", opacity: 1 }], {
+      duration: 280,
+      delay: i * 30,
+      easing: "cubic-bezier(0.23, 1, 0.32, 1)",
+      fill: "backwards",
+    }),
   );
 }
 
@@ -86,61 +85,70 @@ async function tickHead() {
 tickHead();
 setInterval(() => document.visibilityState === "visible" && tickHead(), 12_000);
 
-/* ── Hero: the latest shortfall proof, live ─────────────────── */
-function countUp(el: HTMLElement, to: number, digits: number, ms = 900) {
+/* ── Count-up for the stats band, started when it scrolls into view ── */
+function countUp(el: HTMLElement, to: number, fmt: (n: number) => string, ms = 1100) {
   if (reduce.matches) {
-    el.textContent = to.toFixed(digits);
+    el.textContent = fmt(to);
     return;
   }
   const t0 = performance.now();
   const step = (t: number) => {
     const p = Math.min(1, (t - t0) / ms);
-    const e = 1 - Math.pow(1 - p, 4);
-    el.textContent = (to * e).toFixed(digits);
+    el.textContent = fmt(to * (1 - Math.pow(1 - p, 4)));
     if (p < 1) requestAnimationFrame(step);
   };
   requestAnimationFrame(step);
-  setTimeout(() => (el.textContent = to.toFixed(digits)), ms + 100); // rAF pauses in hidden tabs
+  setTimeout(() => (el.textContent = fmt(to)), ms + 120); // rAF pauses in hidden tabs
+}
+function whenSeen(el: Element, fn: () => void, threshold = 0.35) {
+  new IntersectionObserver((entries, obs) => {
+    if (entries.some((e) => e.isIntersecting)) {
+      obs.disconnect();
+      fn();
+    }
+  }, { threshold }).observe(el);
 }
 
 const runsP = readRuns();
 const proofP = readLatestProof();
 
+/* ── Proof card + hero link + stats ── */
 (async () => {
   const gauge = $("[data-gauge]")!;
+  const foot = $<HTMLAnchorElement>("[data-g-foot]")!;
   try {
     const proof = await proofP;
     if (!proof) throw new Error("no proofs yet");
-    const quoted = fmtToken(proof.quoted, 3);
-    const paid = fmtToken(proof.settled, 3);
     const gap = gapPercent(proof.quoted, proof.settled);
-    const digits = quoted.split(".")[1]?.length ?? 0;
-    await fontsReady;
-    countUp($("[data-hero-quoted]")!, Number(quoted), digits);
-    $("[data-hero-gap]")!.textContent = String(Math.round(gap));
-    $("[data-g-quoted]")!.textContent = `${quoted} hwETH`;
-    $("[data-g-paid]")!.textContent = `${paid} hwETH`;
+    $("[data-g-quoted]")!.textContent = `${fmtToken(proof.quoted, 3)} hwETH`;
+    $("[data-g-paid]")!.textContent = `${fmtToken(proof.settled, 3)} hwETH`;
     gauge.style.setProperty("--gap-w", `${gap}%`);
-    $("[data-g-foot]")!.textContent = `proof #${proof.proofId} · block ${nf.format(Number(proof.blockNumber))}`;
-    setTimeout(() => {
-      gauge.classList.add("go");
-      document.body.classList.add("hl-go");
-    }, reduce.matches ? 0 : 500);
+    foot.textContent = `proof #${proof.proofId} · block ${nf.format(proof.blockNumber)} · ${gap.toFixed(1)}% short`;
+    whenSeen(gauge, () => gauge.classList.add("go"));
 
     const runs = await runsP.catch(() => [] as Run[]);
     const run = runs.find((r) => !r.clean && Number(r.block) === proof.blockNumber);
-    const link = $<HTMLAnchorElement>("[data-hero-proof]")!;
     if (run) {
-      link.href = txUrl(run.tx);
-      link.firstChild!.textContent = `Proof #${proof.proofId} on Etherscan `;
-    } else link.setAttribute("aria-disabled", "true");
+      foot.href = txUrl(run.tx);
+      foot.textContent += " ↗";
+      $<HTMLAnchorElement>("[data-hero-proof]")!.href = txUrl(run.tx);
+    }
+
+    const band = $(".stats")!;
+    const worst = runs.reduce((m, r) => Math.max(m, r.clean ? 0 : gapPercent(r.quoted, r.settled)), 0);
+    const proofs = proof.proofId + 1;
+    whenSeen(band, () => {
+      countUp($("[data-stat=swaps]")!, runs.length, (n) => String(Math.round(n)));
+      countUp($("[data-stat=proofs]")!, proofs, (n) => String(Math.round(n)));
+      countUp($("[data-stat=gap]")!, worst, (n) => `${n.toFixed(1)}%`);
+    });
   } catch {
-    $("[data-g-foot]")!.textContent = "could not reach Sepolia · showing nothing rather than a guess";
-    $("[data-hero-proof]")!.setAttribute("aria-disabled", "true");
+    foot.textContent = "could not reach Sepolia · showing nothing rather than a guess";
+    $$("[data-stat]").forEach((el) => (el.textContent = "—"));
   }
 })();
 
-/* ── Lookup ─────────────────────────────────────────────────── */
+/* ── Lookup ── */
 const form = $<HTMLFormElement>("[data-lookup-form]")!;
 const input = $<HTMLInputElement>("#q")!;
 const out = $("[data-result]")!;
@@ -153,25 +161,24 @@ function scramble(el: HTMLElement, text: string) {
     el.textContent = text;
     return;
   }
-  const glyphs = "ABCDEFGHJKLMNPQRSTUVWXYZ#%&*";
+  const glyphs = "ABCDEFGHJKLMNPQRSTUVWXYZ#%&*/";
   const t0 = performance.now();
-  const dur = 520;
+  const dur = 560;
   const frame = (t: number) => {
     const p = Math.min(1, (t - t0) / dur);
     const settled = Math.floor(p * text.length);
-    el.textContent = [...text]
-      .map((c, i) => (i < settled ? c : glyphs[(Math.random() * glyphs.length) | 0]))
-      .join("");
+    el.textContent = [...text].map((c, i) => (i < settled ? c : glyphs[(Math.random() * glyphs.length) | 0])).join("");
     if (p < 1) requestAnimationFrame(frame);
     else el.textContent = text;
   };
   requestAnimationFrame(frame);
+  setTimeout(() => (el.textContent = text), dur + 120);
 }
 
 const NOTES: Record<string, string> = {
   flagged: "Paid less than its own quote at least once. Agents refuse it.",
   clean: "Every guarded swap paid exactly what the Quoter promised.",
-  unknown: "Hook Watch has never seen a guarded swap through it. Not vouched for.",
+  unknown: "Never seen in a guarded swap. Not vouched for.",
 };
 
 async function baseRow(hook: string): Promise<string> {
@@ -189,32 +196,31 @@ async function baseRow(hook: string): Promise<string> {
 function renderResult(r: Lookup, base: string) {
   const label = r.ensName.slice(0, 40);
   const rest = r.ensName.slice(40);
-  const proofRow =
-    r.lastProof != null
-      ? `<li><span>hookwatch.last-proof</span><span>#${r.lastProof}</span></li>`
-      : `<li><span>hookwatch.last-proof</span><span>none</span></li>`;
   out.innerHTML = `
     <div class="land">
-      <div class="verdict" style="--i:0">
-        <span class="verdict-word ${r.status}" data-word></span>
+      <div class="verdict">
+        <span class="verdict-word ${r.status}" data-word>${r.status}</span>
         <p class="verdict-note">${NOTES[r.status]}</p>
       </div>
-      <p class="ensname mono" style="--i:1">${r.resolvedFrom ? `${esc(r.resolvedFrom)} → ` : ""}<b>${label}</b>${rest}</p>
-      <ul class="recs mono" style="--i:2">
+      <p class="ensname mono">${r.resolvedFrom ? `${esc(r.resolvedFrom)} → ` : ""}<b>${label}</b>${rest}</p>
+      <ul class="recs mono">
         <li><span>hookwatch.status</span><span>${esc(r.ensStatus ?? "—")}</span></li>
         <li><span>hookwatch.clean</span><span>${r.cleanTrades}</span></li>
         <li><span>hookwatch.shortfalls</span><span>${r.shortfalls}</span></li>
         <li><span>hookwatch.worst-gap-bps</span><span>${r.worstGapBps}</span></li>
-        ${proofRow}
+        <li><span>hookwatch.last-proof</span><span>${r.lastProof != null ? `#${r.lastProof}` : "none"}</span></li>
         ${base}
       </ul>
-      <div class="result-links" style="--i:3">
-        <a class="link" href="${ensApp(r.ensName)}" target="_blank" rel="noopener">Open in ENS ↗</a>
-        <a class="link" href="${ETHERSCAN}/address/${r.hook}" target="_blank" rel="noopener">Hook on Etherscan ↗</a>
+      <div class="result-links mono">
+        <a href="${ensApp(r.ensName)}" target="_blank" rel="noopener">Open in ENS ↗</a>
+        <a href="${ETHERSCAN}/address/${r.hook}" target="_blank" rel="noopener">Hook on Etherscan ↗</a>
       </div>
     </div>`;
   $$(".land > *", out).forEach((el, i) => el.style.setProperty("--i", String(i)));
   scramble($("[data-word]", out)!, r.status);
+  $$<HTMLButtonElement>(".seen button").forEach((b) =>
+    b.setAttribute("aria-current", String(b.dataset.hook?.toLowerCase() === r.hook.toLowerCase())),
+  );
 }
 
 async function run(q: string) {
@@ -245,6 +251,10 @@ form.addEventListener("submit", (e) => {
   e.preventDefault();
   run(input.value);
 });
+function pick(v: string) {
+  input.value = v;
+  run(v);
+}
 $$<HTMLButtonElement>("[data-example]").forEach((chip) =>
   chip.addEventListener("click", () => {
     let v = chip.dataset.example!;
@@ -252,63 +262,79 @@ $$<HTMLButtonElement>("[data-example]").forEach((chip) =>
       const bytes = crypto.getRandomValues(new Uint8Array(20));
       v = `0x${[...bytes].map((x) => x.toString(16).padStart(2, "0")).join("")}`;
     }
-    input.value = v;
-    run(v);
+    pick(v);
   }),
 );
 const fromUrl = new URL(location.href).searchParams.get("hook");
-if (fromUrl) {
-  input.value = fromUrl;
-  run(fromUrl);
-}
+pick(fromUrl ?? hookEnsName(KNOWN.planted, NAMESPACE)); // the console opens on a real, live result
 
-/* ── Agent story: from the router's events ──────────────────── */
+/* ── Hooks seen (sidebar), activity, agent steps, ENS + CLI cards ── */
 (async () => {
   try {
-    const [runs, proof] = await Promise.all([runsP, proofP]);
+    const runs = await runsP;
+    const hooks = [...new Set(runs.map((r) => r.hook).filter((h) => !ZERO.test(h)))];
+    const seen = $("[data-seen]")!;
+    seen.innerHTML = hooks
+      .map(
+        (h) =>
+          `<li><button type="button" data-hook="${h}" aria-current="false"><i data-dot></i><span>${short(h, 6, 4)}</span><small>${hookLabel(h)}</small></button></li>`,
+      )
+      .join("");
+    $$<HTMLButtonElement>("button", seen).forEach((b) => {
+      b.addEventListener("click", () => pick(b.dataset.hook!));
+      lookup(b.dataset.hook!)
+        .then((r) => $("[data-dot]", b)!.classList.add(r.status))
+        .catch(() => {});
+    });
+
+    $("[data-runs]")!.innerHTML = runs
+      .slice(0, 6)
+      .map((r) => {
+        const tag = r.clean
+          ? `<span class="tag ok">exact</span>`
+          : `<span class="tag bad">−${gapPercent(r.quoted, r.settled).toFixed(1)}%</span>`;
+        return `<li><a href="${txUrl(r.tx)}" target="_blank" rel="noopener"><span>${short(r.tx, 8, 4)} ↗</span>${tag}<span class="what">${hookLabel(r.hook)} · #${nf.format(Number(r.block))}</span></a></li>`;
+      })
+      .join("");
+
     const caught = runs.find((r) => !r.clean);
     if (!caught) return;
-    const gap = gapPercent(caught.quoted, caught.settled).toFixed(1);
-    const proofNote = proof && proof.blockNumber === Number(caught.block) ? `proof #${proof.proofId} · ` : "";
-    $("[data-s1]")!.innerHTML = `The canary swapped through the <b>planted hook</b>. It paid <b class="bad">${gap}% less</b> than quoted.`;
+    $("[data-s1]")!.innerHTML = `canary paid <b class="bad">${gapPercent(caught.quoted, caught.settled).toFixed(1)}% less</b>`;
     const s1 = $<HTMLAnchorElement>("[data-s1-tx]")!;
     s1.href = txUrl(caught.tx);
-    s1.textContent = `${proofNote}${short(caught.tx, 10, 6)} ↗`;
+    s1.textContent = `${short(caught.tx, 10, 6)} ↗`;
 
     const name = hookEnsName(caught.hook, NAMESPACE);
     const s2 = $<HTMLAnchorElement>("[data-s2-link]")!;
     s2.href = ensApp(name);
-    s2.textContent = `${short(name, 10, 24)} ↗`;
-    lookup(caught.hook)
-      .then((r) => {
-        const cls = r.status === "flagged" ? "bad" : r.status === "clean" ? "ok" : "";
-        $("[data-s2]")!.innerHTML = `The trader reads the hook’s ENS name. Right now it says <b class="${cls}">${r.status}</b>.`;
-      })
-      .catch(() => {});
+    s2.textContent = `${short(name, 8, 22)} ↗`;
 
     const avoided = runs.find((r) => r.kind === "no-hook" && r.block >= caught.block);
     if (avoided) {
-      $("[data-s3]")!.innerHTML = `It swapped through the <b>no-hook pool</b> instead and got <b class="ok">exactly the quote</b>: ${fmtToken(avoided.settled, 4)} hwETH.`;
+      $("[data-s3]")!.innerHTML = `trader got <b class="ok">exactly the quote</b>`;
       const s3 = $<HTMLAnchorElement>("[data-s3-tx]")!;
       s3.href = txUrl(avoided.tx);
       s3.textContent = `${short(avoided.tx, 10, 6)} ↗`;
     }
 
-    $("[data-runs-count]")!.textContent = `All ${runs.length} guarded swaps`;
-    $("[data-runs]")!.innerHTML = runs
-      .map((r) => {
-        const tag = r.clean
-          ? `<span class="tag ok">clean</span>`
-          : `<span class="tag bad">−${gapPercent(r.quoted, r.settled).toFixed(1)}%</span>`;
-        return `<li><a href="${txUrl(r.tx)}" target="_blank" rel="noopener">${short(r.tx, 10, 6)} ↗<span class="run-what">${hookLabel(r.hook)} · block ${nf.format(Number(r.block))}</span></a>${tag}</li>`;
-      })
-      .join("");
+    const r = await lookup(caught.hook);
+    $("[data-s2]")!.innerHTML = `trader read <b class="${r.status === "flagged" ? "bad" : "ok"}">${r.status}</b>`;
+    const mini = $$("[data-mini-recs] b");
+    mini[0]!.textContent = r.ensStatus ?? r.status;
+    mini[0]!.className = r.status;
+    mini[1]!.textContent = String(r.shortfalls);
+    mini[2]!.textContent = String(r.worstGapBps);
+    const cli = (k: string, v: string) => ($(`[data-cli=${k}]`)!.textContent = v);
+    cli("status", r.status);
+    cli("shortfalls", String(r.shortfalls));
+    cli("gap", `${r.worstGapBps} bps`);
+    cli("proof", r.lastProof != null ? `#${r.lastProof}` : "none");
   } catch {
-    $("[data-runs-count]")!.textContent = "Could not read the router’s events right now";
+    $("[data-runs]")!.innerHTML = `<li class="err">Could not read the router’s events right now.</li>`;
   }
 })();
 
-/* ── Base: dithered split, drawn once when seen ─────────────── */
+/* ── Base: Bayer-dithered split, drawn left to right when seen ── */
 const BAYER = [
   [0, 8, 2, 10],
   [12, 4, 14, 6],
@@ -317,24 +343,19 @@ const BAYER = [
 ];
 function drawDither(canvas: HTMLCanvasElement, scan: BaseScan) {
   const ctx = canvas.getContext("2d")!;
-  const css = getComputedStyle(document.documentElement);
-  const green = css.getPropertyValue("--green").trim();
-  const ink3 = css.getPropertyValue("--ink-3").trim();
-  const red = css.getPropertyValue("--red").trim();
   const W = canvas.width;
   const H = canvas.height;
-  const { clean, unknown, shortfall, hooks } = scan.pool;
+  const { clean, shortfall, hooks } = scan.pool;
   const cut1 = Math.round((W * shortfall) / hooks);
   const cut2 = cut1 + Math.round((W * clean) / hooks);
   const paint = (upto: number) => {
     ctx.clearRect(0, 0, W, H);
     for (let x = 0; x < upto; x++) {
       const zone = x < cut1 ? 0 : x < cut2 ? 1 : 2;
-      const density = zone === 2 ? 0.28 : 0.82;
-      ctx.fillStyle = zone === 0 ? red : zone === 1 ? green : ink3;
+      const density = zone === 2 ? 0.25 : 0.85;
+      ctx.fillStyle = zone === 0 ? "#ff5a4f" : zone === 1 ? "#a3ff4f" : "rgba(255,255,255,0.55)";
       for (let y = 0; y < H; y++) if (BAYER[y % 4]![x % 4]! / 16 < density) ctx.fillRect(x, y, 1, 1);
     }
-    void unknown;
   };
   if (reduce.matches) return paint(W);
   const t0 = performance.now();
@@ -344,6 +365,7 @@ function drawDither(canvas: HTMLCanvasElement, scan: BaseScan) {
     if (p < 1) requestAnimationFrame(step);
   };
   requestAnimationFrame(step);
+  setTimeout(() => paint(W), 1100);
 }
 
 readBaseScan()
@@ -354,35 +376,58 @@ readBaseScan()
     $("[data-base-unknown]")!.textContent = String(scan.pool.unknown);
     $("[data-base-swaps]")!.textContent = nf.format(scan.pool.swaps);
     const canvas = $<HTMLCanvasElement>("[data-dither]")!;
-    new IntersectionObserver((entries, obs) => {
-      if (entries.some((e) => e.isIntersecting)) {
-        obs.disconnect();
-        drawDither(canvas, scan);
-      }
-    }, { threshold: 0.4 }).observe(canvas);
+    whenSeen(canvas, () => drawDither(canvas, scan), 0.4);
   })
   .catch(() => {});
 
-/* ── Scroll reveal: once per element ────────────────────────── */
+/* ── Scroll reveal: once per element, staggered within its section ── */
 $$("section").forEach((sec) => $$("[data-reveal]", sec).forEach((el, i) => el.style.setProperty("--i", String(i))));
 const io = new IntersectionObserver(
   (entries) =>
     entries.forEach((e) => {
-      if (e.isIntersecting) {
-        e.target.classList.add("in");
-        io.unobserve(e.target);
-      }
+      if (!e.isIntersecting) return;
+      const el = e.target as HTMLElement;
+      el.classList.add("in");
+      io.unobserve(el);
+      setTimeout(() => el.classList.add("done"), 1200);
     }),
-  { rootMargin: "0px 0px -10% 0px", threshold: 0.1 },
+  { rootMargin: "0px 0px -8% 0px", threshold: 0.12 },
 );
 $$("[data-reveal]").forEach((el) => io.observe(el));
 
-/* ── Copy ───────────────────────────────────────────────────── */
+/* ── Code tabs with a sliding indicator ── */
+const tabs = $$<HTMLButtonElement>("[role=tab]");
+const ind = $(".tab-ind")!;
+function moveInd(t: HTMLElement) {
+  ind.style.setProperty("--x", `${t.offsetLeft}px`);
+  ind.style.setProperty("--w", `${t.offsetWidth}px`);
+}
+function select(t: HTMLButtonElement, focus = false) {
+  tabs.forEach((x) => {
+    const on = x === t;
+    x.setAttribute("aria-selected", String(on));
+    x.tabIndex = on ? 0 : -1;
+    $(`#${x.getAttribute("aria-controls")}`)!.hidden = !on;
+  });
+  moveInd(t);
+  if (focus) t.focus();
+}
+tabs.forEach((t, i) => {
+  t.addEventListener("click", () => select(t));
+  t.addEventListener("keydown", (e) => {
+    const d = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+    if (d) select(tabs[(i + d + tabs.length) % tabs.length]!, true);
+  });
+});
+fontsReady.then(() => moveInd(tabs.find((t) => t.getAttribute("aria-selected") === "true")!));
+addEventListener("resize", () => moveInd(tabs.find((t) => t.getAttribute("aria-selected") === "true")!));
+
+/* ── Copy the visible snippet ── */
 const copyBtn = $<HTMLButtonElement>("[data-copy]")!;
 copyBtn.addEventListener("click", async () => {
-  const text = $("[data-code]")!.textContent ?? "";
+  const panel = $$("[role=tabpanel]").find((p) => !p.hidden)!;
   try {
-    await navigator.clipboard.writeText(text);
+    await navigator.clipboard.writeText(panel.textContent ?? "");
     copyBtn.textContent = "Copied";
   } catch {
     copyBtn.textContent = "Select and copy";
