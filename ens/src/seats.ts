@@ -41,8 +41,8 @@ export const SEATS: readonly SeatDefinition[] = [
   {
     label: 'canary',
     title: 'Hook Watch Canary',
-    role: 'trades through Hook Watch in Protect mode, detects a hook that settled below its own quote, and files the ShortfallProof that flags it',
-    mode: 'watch + report (Hook Watch Protect mode)',
+    role: 'trades through Hook Watch in Report mode, detects a hook that settled below its own quote, and files the ShortfallProof that flags it',
+    mode: 'watch + report (Hook Watch Report mode)',
     description:
       'Canary agent for Hook Watch: proves a hook paid less than quoted on a real trade and files the on-chain shortfall report.',
     addressEnv: 'CANARY_ADDRESS',

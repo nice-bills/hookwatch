@@ -105,14 +105,19 @@ export async function waitForCommitmentAge(
   minAge: bigint,
   log: (message: string) => void = () => {},
 ): Promise<void> {
-  const committedAt = await client.readContract({
-    address: ENS_SEPOLIA.ethRegistrar,
-    abi: ethRegistrarAbi,
-    functionName: 'commitmentAt',
-    args: [commitment],
-  })
-  // commitmentAt is 0 for an unknown commitment; nothing to wait for then.
-  if (committedAt === 0n) return
+  // We only get here right after our commit mined, but a load-balanced public RPC can
+  // answer from a node that has not seen it yet (commitmentAt = 0). Poll until it shows.
+  let committedAt = 0n
+  for (let i = 0; i < 30 && committedAt === 0n; i++) {
+    committedAt = await client.readContract({
+      address: ENS_SEPOLIA.ethRegistrar,
+      abi: ethRegistrarAbi,
+      functionName: 'commitmentAt',
+      args: [commitment],
+    })
+    if (committedAt === 0n) await sleep(2000)
+  }
+  if (committedAt === 0n) throw new Error('commitment not visible on the RPC after 60s')
 
   // The registrar requires block.timestamp > commitmentAt + MIN_COMMITMENT_AGE
   // (exactly minAge later still reverts). Wait for a *block* to pass that point:

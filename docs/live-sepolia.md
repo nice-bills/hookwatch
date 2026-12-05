@@ -15,3 +15,14 @@ Addresses: [deployments/11155111.json](../deployments/11155111.json).
 - Canary, Report mode, planted hook: 17.99% short, **ShortfallProof #1 on chain**. [tx](https://sepolia.etherscan.io/tx/0xf1c07d972e642465a0dc7e95175a6ee086be0501cba6067579f95a8219ccde37) (first run: proof #0, [tx](https://sepolia.etherscan.io/tx/0x6ca207489fdb726d4f3a9e04faceea3bac98077144e28be00ffb18e29eab62d1))
 - Trader, Protect mode: refused the flagged hook, swapped 1 hwUSD through the best clean route, settled exactly as quoted. [tx](https://sepolia.etherscan.io/tx/0xadc54b4616dc46b9459699c7e959f9e20c04da873475ca6c7eada90549e08a09)
 - Estimated loss avoided: 0.179 hwETH (quote × worst gap; an estimate, not money saved).
+
+## ENS on Sepolia (ENSv2)
+
+Run: `cd ens && RPC_URL=… HOOKWATCH_KEY_FILE=… bun src/live.ts` (idempotent; a re-run only writes what changed).
+
+- `hookwatch.eth`: registered, own subregistry; text `hookwatch.router` = the router address. [register tx](https://sepolia.etherscan.io/tx/0x22e6dd99dcba8b97319db8dfacd6693aefe52ae36edae8e4a2bb4fa302935033)
+- Every hook has a name: `<hook address>.hooks.hookwatch.eth` with `hookwatch.status`, `hookwatch.clean`, `hookwatch.shortfalls`, `hookwatch.worst-gap-bps`, `hookwatch.last-proof`, `agent-context`.
+  - `191339c561f3cd9e05e71c235859467f3d544044.hooks.hookwatch.eth` → `flagged`
+  - `fe0f9f28128bfcbb1f4e3da46a68faa510490044.hooks.hookwatch.eth` → `clean`
+- Agent seats: `canary.hookwatch.eth` (ERC-8004 agent 11731) and `trader.hookwatch.eth` (ERC-8004 agent 11732), with ENSIP-26 `agent-context`, ENSIP-25 `agent-registration` and an addr record.
+- Second agent run: the trader refused the planted hook **by its ENS name** (`ens+onchain`). [swap tx](https://sepolia.etherscan.io/tx/0x9e40821f5aa94437e2eb62ed976051f7cd8abcff6c83e1fce2a7ede47333f3df)
