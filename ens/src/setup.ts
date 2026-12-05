@@ -359,7 +359,8 @@ export async function setupLocal(opts: SetupOptions = {}): Promise<LocalSetup> {
 }
 
 async function main() {
-  const setup = await setupLocal()
+  // With HOOKWATCH_ADDRESS set, point the names at the real router and skip the mock seed data.
+  const setup = await setupLocal(process.env.HOOKWATCH_ADDRESS ? { seed: false } : {})
   console.log('')
   console.log(JSON.stringify(setup, null, 2))
 }
