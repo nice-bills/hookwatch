@@ -84,7 +84,13 @@ export function buildResolverArtifact(): string {
   return ARTIFACT
 }
 
-export function loadResolverDeployment(file = LIVE_DEPLOYMENTS_FILE): ResolverDeployment {
+export function loadResolverDeployment(
+  file = LIVE_DEPLOYMENTS_FILE,
+  opts: { envOverrides?: boolean } = {},
+): ResolverDeployment {
+  // Live runs take addresses from the file only: a HOOKWATCH_ADDRESS left over from a
+  // fork run must never repoint real Sepolia names at a fork contract.
+  const env = opts.envOverrides === false ? {} : process.env
   const path = resolve(process.cwd(), file)
   if (!existsSync(path)) throw new Error(`deployment file not found: ${path}`)
   const json = JSON.parse(readFileSync(path, 'utf8')) as Partial<ResolverDeployment>
@@ -94,10 +100,10 @@ export function loadResolverDeployment(file = LIVE_DEPLOYMENTS_FILE): ResolverDe
   if (missing.length > 0) throw new Error(`${path} is missing ${missing.join(', ')}`)
   return {
     chainId: json.chainId ?? ENS_SEPOLIA.chainId,
-    rootName: (process.env.HOOKWATCH_ROOT ?? json.rootName!).toLowerCase(),
-    hooksRegistry: (process.env.ENS_HOOKS_REGISTRY as Address) ?? json.hooksRegistry!,
-    hookRegistry: (process.env.ENS_HOOK_REGISTRY as Address) ?? json.hookRegistry!,
-    hookwatch: (process.env.HOOKWATCH_ADDRESS as Address) ?? json.hookwatch!,
+    rootName: (env.HOOKWATCH_ROOT ?? json.rootName!).toLowerCase(),
+    hooksRegistry: (env.ENS_HOOKS_REGISTRY as Address) ?? json.hooksRegistry!,
+    hookRegistry: (env.ENS_HOOK_REGISTRY as Address) ?? json.hookRegistry!,
+    hookwatch: (env.HOOKWATCH_ADDRESS as Address) ?? json.hookwatch!,
     owner: getAddress(json.owner!),
     resolver: json.resolver,
     statusResolver: json.statusResolver,
@@ -109,6 +115,48 @@ export function assertResolverChain(chainId: number): void {
   if (chainId === 1) throw new Error('refusing chainId 1 (Ethereum mainnet): this resolver targets Sepolia only')
   if (chainId !== ENS_SEPOLIA.chainId) {
     throw new Error(`expected Sepolia (11155111), got ${chainId}`)
+  }
+}
+
+/** True when on-chain runtime code equals the built artifact, immutables masked. */
+export function matchesBuiltResolver(onchain: Hex): boolean {
+  const artifact = JSON.parse(readFileSync(buildResolverArtifact(), 'utf8')) as {
+    deployedBytecode: { object: Hex; immutableReferences?: Record<string, { start: number; length: number }[]> }
+  }
+  const built = Buffer.from(artifact.deployedBytecode.object.slice(2), 'hex')
+  const live = Buffer.from(onchain.slice(2), 'hex')
+  if (built.length !== live.length) return false
+  for (const refs of Object.values(artifact.deployedBytecode.immutableReferences ?? {})) {
+    for (const { start, length } of refs) {
+      built.fill(0, start, start + length)
+      live.fill(0, start, start + length)
+    }
+  }
+  return built.equals(live)
+}
+
+/** Throw unless every ENS answer equals what HookWatch says on chain right now. */
+export async function assertNamesMatchChain(
+  client: EnsClient,
+  hookwatch: Address,
+  results: VerifyResult[],
+  hooks: Address[],
+): Promise<void> {
+  for (let i = 0; i < results.length; i++) {
+    const hook = hooks[i]!
+    const r = results[i]!
+    const [rec, flagged] = await Promise.all([
+      client.readContract({ address: hookwatch, abi: hookWatchAbi, functionName: 'record', args: [hook] }),
+      client.readContract({ address: hookwatch, abi: hookWatchAbi, functionName: 'isFlagged', args: [hook] }),
+    ])
+    const expected = flagged ? 'flagged' : rec.cleanTrades > 0n ? 'clean' : 'unknown'
+    const problems: string[] = []
+    if (r.status !== expected) problems.push(`status ${r.status} != ${expected}`)
+    if (r.clean !== rec.cleanTrades.toString()) problems.push(`clean ${r.clean} != ${rec.cleanTrades}`)
+    if (r.shortfalls !== rec.shortfalls.toString()) problems.push(`shortfalls ${r.shortfalls} != ${rec.shortfalls}`)
+    if (r.worstGapBps !== rec.worstGapBps.toString()) problems.push(`worstGapBps ${r.worstGapBps} != ${rec.worstGapBps}`)
+    if (!r.address || getAddress(r.address) !== getAddress(hook)) problems.push(`addr ${r.address} != ${hook}`)
+    if (problems.length > 0) throw new Error(`${r.name} does not match HookWatch: ${problems.join('; ')}`)
   }
 }
 
@@ -149,7 +197,11 @@ export async function ensureStatusResolver(
         abi: hookStatusResolverAbi,
         functionName: 'hookWatch',
       })
-      if (wired.toLowerCase() === hookwatch.toLowerCase()) return { resolver: existing, deployed: false }
+      // Reuse only the same build: a resolver deployed from older source (say, before
+      // multicall support) must be replaced, not silently kept.
+      if (wired.toLowerCase() === hookwatch.toLowerCase() && matchesBuiltResolver(code)) {
+        return { resolver: existing, deployed: false }
+      }
     }
   }
   return { resolver: await deployStatusResolver(ctx, hookwatch), deployed: true }
@@ -412,6 +464,19 @@ export async function runForkResolver(opts: ForkOptions = {}): Promise<{
     }
   }
 
+  // Re-read after any mutation so the check compares against current chain state.
+  const finalHooks: VerifyResult[] = []
+  for (const entry of pointed.hookNames) {
+    finalHooks.push(await verifyHookName(client, entry.hook, namespace, opts.universalResolver))
+  }
+  await assertNamesMatchChain(
+    client,
+    deployment.hookwatch,
+    [unregistered, ...finalHooks],
+    [unregisteredHook, ...pointed.hookNames.map((e) => e.hook)],
+  )
+  log('[fork] every name matches HookWatch on chain')
+
   return { resolver, pointed, unregistered, hooks, mutation }
 }
 
@@ -488,7 +553,10 @@ export async function runLiveResolver(opts: {
   assertResolverChain(await client.getChainId())
 
   const deploymentFile = opts.deploymentFile ?? LIVE_DEPLOYMENTS_FILE
-  const deployment = loadResolverDeployment(deploymentFile)
+  const deployment = loadResolverDeployment(deploymentFile, { envOverrides: false })
+  for (const key of ['HOOKWATCH_ADDRESS', 'ENS_HOOKS_REGISTRY', 'ENS_HOOK_REGISTRY', 'HOOKWATCH_ROOT']) {
+    if (process.env[key]) log(`[live] ignoring ${key} from the environment; live mode uses ${deploymentFile}`)
+  }
   const namespace = `hooks.${deployment.rootName}`
   const wallet = createEnsWalletClient(privateKey, rpcUrl)
   const ctx: TxContext = { client, wallet, onTx: opts.onTx }
@@ -515,6 +583,14 @@ export async function runLiveResolver(opts: {
   for (const entry of pointed.hookNames) {
     hooks.push(await verifyHookName(client, entry.hook, namespace))
   }
+
+  await assertNamesMatchChain(
+    client,
+    deployment.hookwatch,
+    [unregistered, ...hooks],
+    [unregisteredHook, ...pointed.hookNames.map((e) => e.hook)],
+  )
+  log(`[live] every name matches HookWatch on chain`)
 
   if (opts.writeDeployment !== false) {
     const path = resolve(process.cwd(), deploymentFile)

@@ -249,6 +249,48 @@ async function main(): Promise<void> {
   // The trader considers every matching pool, including a pool with no hook: if every
   // hooked pool is refused, a plain pool can still fill the trade. The canary above
   // still probes only hooked pools, since a pool with no hook has nothing to accuse.
+  // Uniswap's own best route, checked by Hook Watch BEFORE the trader signs anything.
+  let uniswapQuote: bigint | undefined;
+  if (uniswapApiKey) {
+    try {
+      const check = await checkUniswapRoute({
+        endpoint: config.uniswap.tradingApi,
+        apiKey: uniswapApiKey,
+        chainId: deployment.chainId,
+        tokenIn: tokenIn.address,
+        tokenOut: tokenOut.address,
+        amountIn,
+        swapper: chain.account(),
+        verdictFor: async (hook) => {
+          const status = await lookupHookStatus(hook);
+          if (status.flagged) return "flagged";
+          return status.record.cleanTrades > 0n ? "clean" : "unknown";
+        },
+      });
+      uniswapQuote = check.route.amountOut;
+      const via = check.verdicts
+        .map((v) => (isZeroAddress(v.hook) ? "no-hook pool" : `${hookEnsName(v.hook)} (${v.verdict})`))
+        .join(", ");
+      const verdict =
+        check.overall === "flagged"
+          ? "WARNING: Uniswap's route uses a flagged hook; the trader will not take it"
+          : check.overall === "unverified"
+            ? "route not verified (a hook Hook Watch has never seen, or no v4 legs parsed)"
+            : "every hook on the route is clean";
+      console.log(
+        `[uniswap] Trading API best route: ${formatAmount(check.route.amountOut, tokenOut.decimals)} ${tokenOut.symbol} via ${via || "unknown pool"} — Hook Watch: ${verdict}`,
+      );
+      logger.log("system", "uniswap-route", {
+        amountOut: check.route.amountOut.toString(),
+        verdicts: check.verdicts,
+        overall: check.overall,
+        routeString: check.route.routeString ?? null,
+      });
+    } catch (error) {
+      console.log(`[uniswap] Trading API cross-check unavailable: ${(error as Error).message}`);
+    }
+  }
+
   const trader = await runTrader({
     chain,
     pools: allPools,
@@ -285,44 +327,13 @@ async function main(): Promise<void> {
     );
   }
 
-  if (uniswapApiKey) {
-    try {
-      const check = await checkUniswapRoute({
-        endpoint: config.uniswap.tradingApi,
-        apiKey: uniswapApiKey,
-        chainId: deployment.chainId,
-        tokenIn: tokenIn.address,
-        tokenOut: tokenOut.address,
-        amountIn,
-        swapper: chain.account(),
-        isFlagged: async (hook) => (await lookupHookStatus(hook)).flagged,
-      });
-      const via = check.route.hooks
-        .map((h) => (isZeroAddress(h) ? "no-hook pool" : hookEnsName(h)))
-        .join(", ");
-      const verdict =
-        check.flaggedHooks.length > 0
-          ? `WARNING: route uses flagged hook ${check.flaggedHooks.map((h) => hookEnsName(h)).join(", ")}`
-          : "every hook on the route is clean";
-      console.log(
-        `[uniswap] Trading API best route: ${formatAmount(check.route.amountOut, tokenOut.decimals)} ${tokenOut.symbol} via ${via || "unknown pool"} — Hook Watch: ${verdict}`,
-      );
-      if (trader.outcome === "swapped" && trader.quoted !== undefined) {
-        const diff = trader.quoted - check.route.amountOut;
-        const word = diff > 0n ? "better than" : diff < 0n ? "worse than" : "equal to";
-        console.log(
-          `[uniswap] Hook Watch's clean route is ${word} Uniswap's by ${formatAmount(diff < 0n ? -diff : diff, tokenOut.decimals)} ${tokenOut.symbol}`,
-        );
-      }
-      logger.log("system", "uniswap-route", {
-        amountOut: check.route.amountOut.toString(),
-        hooks: check.route.hooks,
-        flaggedHooks: check.flaggedHooks,
-        routeString: check.route.routeString ?? null,
-      });
-    } catch (error) {
-      console.log(`[uniswap] Trading API cross-check unavailable: ${(error as Error).message}`);
-    }
+  if (uniswapQuote !== undefined && trader.outcome === "swapped" && trader.quoted !== undefined) {
+    // Both numbers are pre-swap quotes for the same amount, taken seconds apart.
+    const diff = trader.quoted - uniswapQuote;
+    const word = diff > 0n ? "more than" : diff < 0n ? "less than" : "the same as";
+    console.log(
+      `[uniswap] Hook Watch's clean route quoted ${formatAmount(diff < 0n ? -diff : diff, tokenOut.decimals)} ${tokenOut.symbol} ${word} Uniswap's route (both quoted before the swap)`,
+    );
   }
 
   if (trader.outcome === "swapped" && trader.chosen) {

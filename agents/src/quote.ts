@@ -98,25 +98,38 @@ export function createQuoteFn(opts: CreateQuoteFnOptions): QuoteFn {
   };
 }
 
+export type HookVerdict = "flagged" | "clean" | "unknown";
+
 export type UniswapRouteCheck = {
   route: TradingApiRoute;
-  /** Hooks on Uniswap's route that Hook Watch has flagged. Empty = route is clean. */
-  flaggedHooks: Address[];
+  /** Hook Watch's verdict per hook on Uniswap's route (the zero address = no hook). */
+  verdicts: { hook: Address; verdict: HookVerdict }[];
+  /**
+   * "flagged" if any hook on the route is flagged, "unverified" if the route has no
+   * parsed v4 legs or any hook Hook Watch has never seen, otherwise "clean".
+   */
+  overall: "flagged" | "unverified" | "clean";
 };
 
 /**
  * Ask Uniswap's Trading API for its own best route, then run every hook on that route
- * through Hook Watch. This is the guard an agent would put in front of the Trading API:
- * if Uniswap would route through a flagged hook, say so before signing anything.
+ * through Hook Watch. This is the guard an agent puts in front of the Trading API, run
+ * before it signs anything: a flagged hook on Uniswap's route is a reason not to take it.
  */
 export async function checkUniswapRoute(
-  args: TradingApiQuoteArgs & { isFlagged: (hook: Address) => Promise<boolean> },
+  args: TradingApiQuoteArgs & { verdictFor: (hook: Address) => Promise<HookVerdict> },
 ): Promise<UniswapRouteCheck> {
   const route = await tradingApiQuote(args);
-  const flaggedHooks: Address[] = [];
+  const verdicts: UniswapRouteCheck["verdicts"] = [];
   for (const hook of route.hooks) {
-    if (/^0x0{40}$/i.test(hook)) continue;
-    if (await args.isFlagged(hook)) flaggedHooks.push(hook);
+    const verdict: HookVerdict = /^0x0{40}$/i.test(hook) ? "clean" : await args.verdictFor(hook);
+    verdicts.push({ hook, verdict });
   }
-  return { route, flaggedHooks };
+  const overall =
+    verdicts.some((v) => v.verdict === "flagged")
+      ? "flagged"
+      : verdicts.length === 0 || verdicts.some((v) => v.verdict === "unknown")
+        ? "unverified"
+        : "clean";
+  return { route, verdicts, overall };
 }

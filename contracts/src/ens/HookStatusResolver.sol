@@ -29,6 +29,8 @@ contract HookStatusResolver is IExtendedResolver {
 
     bytes4 private constant TEXT_SELECTOR = 0x59d1d43c; // text(bytes32,string)
     bytes4 private constant ADDR_SELECTOR = 0x3b3b57de; // addr(bytes32)
+    /// @dev DNS-encoded `hooks.hookwatch.eth`, the only parent this resolver answers under.
+    bytes private constant PARENT = "\x05hooks\x09hookwatch\x03eth\x00";
     bytes4 private constant MULTICALL_SELECTOR = 0xac9650d8; // multicall(bytes[])
 
     bytes32 private constant STATUS_KEY = keccak256("hookwatch.status");
@@ -165,8 +167,10 @@ contract HookStatusResolver is IExtendedResolver {
     /// @dev Decode the first DNS label as a 40-character hex address. Labels are ASCII and
     ///      must be exactly 40 hex characters; anything else is not a hook name.
     function _hookFromName(bytes calldata name) private pure returns (address hook, bool ok) {
-        if (name.length < 41) return (address(0), false);
+        // Exactly `<40 hex>.hooks.hookwatch.eth`: deeper names must not alias a hook record.
+        if (name.length != 41 + PARENT.length) return (address(0), false);
         if (uint8(name[0]) != 40) return (address(0), false);
+        if (keccak256(name[41:]) != keccak256(PARENT)) return (address(0), false);
 
         uint160 value;
         for (uint256 i = 0; i < 40; i++) {

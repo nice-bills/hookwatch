@@ -17,13 +17,16 @@ LOG_DIR="$(cd "$LOG_DIR" && pwd)"
 # The deploy step writes deployments/11155111.json, which holds the real Sepolia
 # deployment. Keep a copy and put it back on exit so a fork run never clobbers it.
 DEPLOY_FILE=deployments/11155111.json
-DEPLOY_BACKUP=""
-if [ -f "$DEPLOY_FILE" ]; then
-  DEPLOY_BACKUP="$(mktemp "$LOG_DIR/deploy-backup.XXXXXX")"
-  cp "$DEPLOY_FILE" "$DEPLOY_BACKUP"
+# Fixed backup path: if an earlier run was killed before restoring, its backup is the
+# real file, so put it back first instead of backing up fork addresses as "real".
+DEPLOY_BACKUP="$LOG_DIR/deploy-backup.json"
+if [ -f "$DEPLOY_BACKUP" ]; then
+  echo "restoring $DEPLOY_FILE from an interrupted earlier run"
+  mv "$DEPLOY_BACKUP" "$DEPLOY_FILE"
 fi
+if [ -f "$DEPLOY_FILE" ]; then cp "$DEPLOY_FILE" "$DEPLOY_BACKUP"; else DEPLOY_BACKUP=""; fi
 restore() {
-  kill "${ANVIL_PID:-0}" 2>/dev/null || true
+  if [ -n "${ANVIL_PID:-}" ]; then kill "$ANVIL_PID" 2>/dev/null || true; fi
   if [ -n "$DEPLOY_BACKUP" ]; then mv "$DEPLOY_BACKUP" "$DEPLOY_FILE"; fi
 }
 trap restore EXIT

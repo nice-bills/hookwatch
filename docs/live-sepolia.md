@@ -18,7 +18,7 @@ Addresses: [deployments/11155111.json](../deployments/11155111.json).
 
 ## ENS on Sepolia (ENSv2)
 
-Run: `cd ens && RPC_URL=… HOOKWATCH_KEY_FILE=… bun src/live.ts` (idempotent; a re-run only writes what changed).
+Run: `cd ens && RPC_URL=… HOOKWATCH_KEY_FILE=… bun src/live.ts` (a re-run only writes what changed; once the live resolver below is set, it skips the static keeper sync).
 
 - `hookwatch.eth`: registered, own subregistry; text `hookwatch.router` = the router address. [register tx](https://sepolia.etherscan.io/tx/0x22e6dd99dcba8b97319db8dfacd6693aefe52ae36edae8e4a2bb4fa302935033)
 - Every hook has a name: `<hook address>.hooks.hookwatch.eth` with `hookwatch.status`, `hookwatch.clean`, `hookwatch.shortfalls`, `hookwatch.worst-gap-bps`, `hookwatch.last-proof`, `agent-context`.

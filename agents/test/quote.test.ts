@@ -69,11 +69,35 @@ describe("price quotes", () => {
       amountIn: 1n,
       swapper: chain.account(),
       fetchImpl,
-      isFlagged: async (hook) => hook === bad,
+      verdictFor: async (hook) => (hook === bad ? "flagged" : "clean"),
     });
     expect(check.route.amountOut).toBe(900n);
     expect(check.route.hooks).toEqual([zero, bad]);
-    expect(check.flaggedHooks).toEqual([bad]);
+    expect(check.verdicts).toEqual([
+      { hook: zero, verdict: "clean" },
+      { hook: bad, verdict: "flagged" },
+    ]);
+    expect(check.overall).toBe("flagged");
+  });
+
+  test("a never-seen hook or an empty route is unverified, not clean", async () => {
+    const { deployment, chain } = fixture();
+    const pool = poolByLabel(deployment, "disclosed-fee");
+    const base = {
+      endpoint: "https://trade-api.example/v1",
+      apiKey: "k",
+      chainId: 11155111,
+      tokenIn: pool.currency0,
+      tokenOut: pool.currency1,
+      amountIn: 1n,
+      swapper: chain.account(),
+    };
+    const unseen = "0x1111111111111111111111111111111111111111";
+    const withHook = (async () =>
+      jsonResponse({ quote: { output: { amount: "1" }, route: [[{ type: "v4-pool", hooks: unseen }]] } })) as unknown as typeof fetch;
+    const noLegs = (async () => jsonResponse({ quote: { output: { amount: "1" }, route: [] } })) as unknown as typeof fetch;
+    expect((await checkUniswapRoute({ ...base, fetchImpl: withHook, verdictFor: async () => "unknown" })).overall).toBe("unverified");
+    expect((await checkUniswapRoute({ ...base, fetchImpl: noLegs, verdictFor: async () => "clean" })).overall).toBe("unverified");
   });
 
   test("an API error surfaces instead of a made-up route", async () => {
@@ -90,7 +114,7 @@ describe("price quotes", () => {
         amountIn: 1n,
         swapper: chain.account(),
         fetchImpl,
-        isFlagged: async () => false,
+        verdictFor: async () => "clean",
       }),
     ).rejects.toThrow(/429/);
   });

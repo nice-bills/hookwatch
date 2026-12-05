@@ -466,7 +466,21 @@ export async function provision(opts: SetupOptions = {}): Promise<LocalSetup> {
 
   // Mock setup only syncs the data it seeded; the real router is always synced
   // (the keeper writes nothing for hooks whose records already match).
-  if (seedMock || !router.mock) {
+  // Once the live HookStatusResolver answers hook names, static keeper records are
+  // dead weight: writing them costs gas and registering new subnames with the old
+  // resolver would shadow the wildcard. Keep any existing file fields when rewriting.
+  const outPath = resolve(process.cwd(), opts.writeDeploymentPath ?? (live ? LIVE_DEPLOYMENTS_FILE : DEPLOYMENTS_FILE))
+  const existing: Record<string, unknown> = existsSync(outPath)
+    ? (JSON.parse(readFileSync(outPath, 'utf8')) as Record<string, unknown>)
+    : {}
+  const liveResolver =
+    typeof existing.statusResolver === 'string' &&
+    String(existing.hookwatch ?? '').toLowerCase() === String(hookwatch).toLowerCase()
+      ? (existing.statusResolver as string)
+      : undefined
+  if (liveResolver) {
+    log(`[setup] hook names answered live by ${liveResolver}; keeper sync skipped`)
+  } else if (seedMock || !router.mock) {
     const config: KeeperConfig = {
       ...deployment,
       privateKey: keeperKey,
@@ -480,9 +494,10 @@ export async function provision(opts: SetupOptions = {}): Promise<LocalSetup> {
   }
 
   if (opts.writeDeployment !== false) {
-    const path = resolve(process.cwd(), opts.writeDeploymentPath ?? (live ? LIVE_DEPLOYMENTS_FILE : DEPLOYMENTS_FILE))
-    writeFileSync(path, `${JSON.stringify(deployment, null, 2)}\n`)
-    log(`[setup] wrote ${path}`)
+    // A statusResolver only belongs to the router it was deployed for.
+    const kept = liveResolver ? existing : { ...existing, statusResolver: undefined }
+    writeFileSync(outPath, `${JSON.stringify({ ...kept, ...deployment }, null, 2)}\n`)
+    log(`[setup] wrote ${outPath}`)
   }
 
   return {

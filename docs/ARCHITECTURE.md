@@ -47,7 +47,7 @@
 
 | key | source |
 | --- | --- |
-| `hookwatch.status` | `IHookWatch.isFlagged(hook)` → `flagged` / `clean` |
+| `hookwatch.status` | `flagged` if `isFlagged(hook)`, `clean` if `cleanTrades > 0`, otherwise `unknown` (never seen = not vouched for) |
 | `hookwatch.clean` | `record(hook).cleanTrades` |
 | `hookwatch.shortfalls` | `record(hook).shortfalls` |
 | `hookwatch.worst-gap-bps` | `record(hook).worstGapBps` |

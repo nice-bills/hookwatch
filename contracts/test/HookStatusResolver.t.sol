@@ -116,6 +116,18 @@ contract HookStatusResolverTest is Test, Deployers {
         assertEq(_addr(hook), hook);
     }
 
+    function test_deeperOrForeignNames_returnEmpty() public {
+        address hook = _deployDodging(1800, 4);
+        hookWatch.guardedSwap(_pool(hook), true, AMT, 0, IHookWatch.Mode.Report, "");
+        // <hook>.<hook>.hooks.hookwatch.eth must not alias the hook's record.
+        bytes memory deeper = abi.encodePacked(uint8(40), _hex40(hook), _dnsName(hook));
+        assertEq(_rawText(deeper, "hookwatch.status").length, 0);
+        // Same label under another parent.
+        bytes memory foreign = abi.encodePacked(uint8(40), _hex40(hook), uint8(5), "other", uint8(3), "eth", uint8(0));
+        assertEq(_rawText(foreign, "hookwatch.status").length, 0);
+        assertEq(_text(hook, "hookwatch.status"), "flagged");
+    }
+
     function test_multicall_answersEachCall() public {
         address hook = _deployDodging(1800, 3);
         hookWatch.guardedSwap(_pool(hook), true, AMT, 0, IHookWatch.Mode.Report, "");
