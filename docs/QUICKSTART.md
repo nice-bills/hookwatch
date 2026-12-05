@@ -75,7 +75,7 @@ const result = await guardedSwap(wallet, {
   amountIn: 10_000_000_000_000n,
   minOut: 0n,
   mode: "protect", // a shortfall reverts; nothing is recorded
-  hookWatch: "0x4d8Cec2Cb392CcE18bb3322461e7F42102F7b732",
+  hookWatch: "0x7F6af2CFdB054DC2aEa53F080ea21E8af92251aB", // the fork router from scripts/e2e.sh; on live Sepolia use 0x4d8Cec2C…
 });
 // { quoted, settled, clean, proofId?, txHash }
 ```
