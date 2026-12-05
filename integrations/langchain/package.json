@@ -1,0 +1,25 @@
+{
+  "name": "@hookwatch/integration-langchain",
+  "version": "0.1.0",
+  "description": "Hook Radar tool for LangChain JS: check a Uniswap v4 hook before an agent swaps.",
+  "type": "module",
+  "license": "MIT",
+  "private": true,
+  "main": "./src/tools.ts",
+  "exports": {
+    ".": "./src/tools.ts"
+  },
+  "scripts": {
+    "test": "bun test",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@hookwatch/sdk": "file:../../sdk",
+    "@langchain/core": "1.5.2",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/bun": "1.4.5",
+    "typescript": "5.9.3"
+  }
+}

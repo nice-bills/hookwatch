@@ -1,0 +1,25 @@
+{
+  "name": "@hookwatch/integration-agentkit",
+  "version": "0.1.0",
+  "description": "Hook Radar ActionProvider for Coinbase AgentKit: check Uniswap v4 hooks and guard swap routes.",
+  "type": "module",
+  "license": "MIT",
+  "private": true,
+  "main": "./src/provider.ts",
+  "exports": {
+    ".": "./src/provider.ts"
+  },
+  "scripts": {
+    "test": "bun test",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@coinbase/agentkit": "0.10.4",
+    "@hookwatch/sdk": "file:../../sdk",
+    "zod": "3.25.76"
+  },
+  "devDependencies": {
+    "@types/bun": "1.4.5",
+    "typescript": "5.9.3"
+  }
+}
