@@ -37,3 +37,11 @@ Third run (proof #3, [planted-hook tx](https://sepolia.etherscan.io/tx/0xc730c68
 - Hook Watch's own clean route (disclosed-fee hook pool): 0.99303 hwETH, about 0.001 hwETH better than Uniswap's.
 - Per-pool prices still come from the on-chain V4Quoter: the Trading API returns one best route across all pools, so it cannot price a specific pool.
 - ENS mirror re-synced after the run: [disclosed-fee](https://sepolia.etherscan.io/tx/0xc31a95beebdcd140a777edba6033f04d36266e4a143a239008c44153ca9ea13f), [planted](https://sepolia.etherscan.io/tx/0x1a73498009ea50d591b45ecece22b491f857dd9356aa6169f5ff68307c7c29dd).
+
+## Hook names computed live (no keeper)
+
+`HookStatusResolver` ([0x13bd420e…](https://sepolia.etherscan.io/address/0x13bd420ead2b0be90199c1e686db3eaa2999e469), [deploy tx](https://sepolia.etherscan.io/tx/0x926d20da5255853cd259454248be2624cb62b3846363a7e21d416ab009708aa4)) is an ENSIP-10 wildcard resolver on `hooks.hookwatch.eth`. Every `hookwatch.*` record is read from the HookWatch contract at lookup time.
+
+- Any address resolves, registered or not: `<any hook hex>.hooks.hookwatch.eth` → `unknown` until Hook Watch has seen a clean guarded swap, then `clean`, or `flagged` after any shortfall.
+- The two live hooks were repointed to it (3 `setResolver` txs: [1](https://sepolia.etherscan.io/tx/0x846fdc93401b0bd20fbffea98a1ce9b892b34115c969f48ef59f7b2fa5a3ea81), [2](https://sepolia.etherscan.io/tx/0xdca6353f9033a1714dc2b66576c69573741487ed1d93102028ba109665fd77ee), [3](https://sepolia.etherscan.io/tx/0x084c34395526518744f75bcab719583a3ea10ee1f942adc76be042a1e2ffe6c4)).
+- The keeper is now an optional fallback. Run: `cd ens && RPC_URL=… HOOKWATCH_KEY_FILE=… bun src/liveResolver.ts`.

@@ -103,11 +103,8 @@ contract HookStatusResolver is IExtendedResolver {
     function _text(address hook, string memory key) private view returns (string memory) {
         bytes32 hash = keccak256(bytes(key));
 
-        if (hash == STATUS_KEY || hash == CLEAN_KEY) {
-            IHookWatch.HookRecord memory rec = hookWatch.record(hook);
-            if (hash == STATUS_KEY) return hookWatch.isFlagged(hook) ? "flagged" : "clean";
-            return _toString(rec.cleanTrades);
-        }
+        if (hash == STATUS_KEY) return _status(hook);
+        if (hash == CLEAN_KEY) return _toString(hookWatch.record(hook).cleanTrades);
         if (hash == SHORTFALLS_KEY) {
             return _toString(hookWatch.record(hook).shortfalls);
         }
@@ -124,6 +121,13 @@ contract HookStatusResolver is IExtendedResolver {
         return "";
     }
 
+    /// @dev "flagged" after any shortfall, "clean" only after at least one clean guarded swap,
+    ///      otherwise "unknown": a hook Hook Watch has never seen is not vouched for.
+    function _status(address hook) private view returns (string memory) {
+        if (hookWatch.isFlagged(hook)) return "flagged";
+        return hookWatch.record(hook).cleanTrades > 0 ? "clean" : "unknown";
+    }
+
     /// @dev Newest proof id owned by `hook`, scanning at most MAX_PROOF_SCAN ids backwards.
     function _lastProof(address hook) private view returns (uint256 proofId, bool found) {
         uint256 count = hookWatch.proofCount();
@@ -137,13 +141,12 @@ contract HookStatusResolver is IExtendedResolver {
 
     function _agentContext(address hook) private view returns (string memory) {
         IHookWatch.HookRecord memory rec = hookWatch.record(hook);
-        bool flagged = hookWatch.isFlagged(hook);
         return string.concat(
             "Hook Watch record for ",
             _toHex(hook),
             " on Ethereum Sepolia (computed live from IHookWatch; no keeper).\n\n",
             "status: ",
-            flagged ? "flagged" : "clean",
+            _status(hook),
             "\nclean trades: ",
             _toString(rec.cleanTrades),
             "\nshortfalls: ",
@@ -153,7 +156,7 @@ contract HookStatusResolver is IExtendedResolver {
             " bps\n\n",
             CLEAN_GUARANTEE,
             "\n\nAgents: read hookwatch.status (and the other hookwatch.* records on this name) before routing. ",
-            "Refuse to swap through a hook whose hookwatch.status is \"flagged\"."
+            "Refuse to swap through a hook whose hookwatch.status is \"flagged\"; \"unknown\" means no guarded trades yet."
         );
     }
 

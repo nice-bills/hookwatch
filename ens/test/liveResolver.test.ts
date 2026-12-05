@@ -47,7 +47,7 @@ describe('fork: wildcard resolver answers live', () => {
       })
 
       // (a) never registered as a subname: the parent wildcard answers.
-      expect(result.unregistered.status).toBe('clean')
+      expect(result.unregistered.status).toBe('unknown')
       expect(result.unregistered.clean).toBe('0')
       expect(result.unregistered.lastProof).toBeNull()
       expect(result.unregistered.address?.toLowerCase()).toBe(

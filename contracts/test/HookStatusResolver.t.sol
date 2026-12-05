@@ -147,7 +147,7 @@ contract HookStatusResolverTest is Test, Deployers {
 
     function test_unknownAddress_resolvesZeroRecordInsteadOfReverting() public {
         address hook = address(0x00000000000000000000000000000000000000dd);
-        assertEq(_text(hook, "hookwatch.status"), "clean");
+        assertEq(_text(hook, "hookwatch.status"), "unknown", "never seen = not vouched for");
         assertEq(_text(hook, "hookwatch.clean"), "0");
         assertEq(_text(hook, "hookwatch.shortfalls"), "0");
         assertEq(_text(hook, "hookwatch.worst-gap-bps"), "0");
@@ -176,7 +176,7 @@ contract HookStatusResolverTest is Test, Deployers {
             if (upper[i] >= "a" && upper[i] <= "f") upper[i] = bytes1(uint8(upper[i]) - 32);
         }
         bytes memory name = abi.encodePacked(uint8(40), upper, uint8(5), "hooks", uint8(9), "hookwatch", uint8(3), "eth", uint8(0));
-        assertEq(abi.decode(_rawText(name, "hookwatch.status"), (string)), "clean");
+        assertEq(abi.decode(_rawText(name, "hookwatch.status"), (string)), "unknown");
     }
 
     function test_supportsInterface() public view {
