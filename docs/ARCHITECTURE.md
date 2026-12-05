@@ -12,6 +12,7 @@
 - It proves: "this hook paid Hook Watch less than its own quote, at identical state." That is not proof of intent.
 - Clean means clean on trades through Hook Watch. A hook can treat other routers differently; route through Hook Watch in Protect mode to get the guarantee.
 - The reverse also happens: an honest hook with per-router fees or an allowlist can be flagged, because the quote runs with the Quoter as sender.
+- No reporter bond or verifier network: an earlier design needed them to stop false after-the-fact reports. Here the router itself measures quote and payout in the same transaction and records `trader = msg.sender`, so there is no report to dispute and nothing to bond against.
 - Clean is not "fair price". A hook can overcharge in both quote and swap; the price guard is `minOut`.
 - A hook that makes the quote revert makes the swap revert: no loss, but no record either.
 - Hook Watch catches **hidden** fees: the hook charges more than its own quote. **Visible** fees (charged identically in quote and swap, including input-side `beforeSwap` takes, block-based or `tx.origin`-based fees) are priced into the quote, so they are not a shortfall; the trader's best-quote routing and `minOut` handle them. See docs/redteam.md: 6 evasive hooks, 2 caught, 4 priced into the quote.
