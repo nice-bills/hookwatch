@@ -40,3 +40,25 @@
 - Foundry is at `~/.foundry/bin` (add to PATH). Use your own build dirs: `forge build --out out-<lane> --cache-path cache-<lane>`.
 - TypeScript: use `bun` (installed) and viem. Each TS lane has its own `package.json` inside its folder.
 - Finish with: the acceptance command from your brief passing, and a short `<lane>/NOTES.md` (or `docs/lanes/<lane>-notes.md` for Solidity lanes) listing what works, what does not, and how to run it.
+
+## Hook names are computed live
+
+`<hook>.hooks.hookwatch.eth` records no longer need a keeper to copy them from the router. `contracts/src/ens/HookStatusResolver.sol` is an ENSIP-10 wildcard resolver whose only state is the immutable Hook Watch address. On every read it takes the first DNS label as a 40-hex hook address and answers:
+
+| key | source |
+| --- | --- |
+| `hookwatch.status` | `IHookWatch.isFlagged(hook)` → `flagged` / `clean` |
+| `hookwatch.clean` | `record(hook).cleanTrades` |
+| `hookwatch.shortfalls` | `record(hook).shortfalls` |
+| `hookwatch.worst-gap-bps` | `record(hook).worstGapBps` |
+| `hookwatch.last-proof` | newest `proof(i).hook == hook`, scanning at most 128 ids back from `proofCount()`; `""` when none |
+| `agent-context` | the live numbers in words, including the "clean means clean through Hook Watch" limit |
+
+`addr(node)` returns the hook address; every other selector and non-hook label returns empty bytes. The resolver has no owner and writes no storage.
+
+Two ENSv2 entries must point at it, because a per-name resolver shadows its parent:
+- the `hooks` label in the hooks registry — this is the wildcard for hook addresses that were never registered as subnames;
+- every already-registered hook label.
+
+`ens/src/liveResolver.ts` does both idempotently and verifies the result through the Universal Resolver. Live mode reads `HOOKWATCH_KEY_FILE` and refuses any chain except Sepolia (11155111). `--fork` is the anvil path used by the spike and tests: it impersonates the recorded owner and can run one guarded swap to show the ENS answer change with no keeper. The old keeper (`ens/src/keeper.ts`) still works as an optional fallback that writes static records, but it is no longer required.
+

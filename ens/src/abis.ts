@@ -80,6 +80,12 @@ export const universalResolverAbi = parseAbi([
   'function requireResolver(bytes name) view returns (address resolver)',
 ])
 
+/** HookStatusResolver read surface (contracts/src/ens/HookStatusResolver.sol). */
+export const hookStatusResolverAbi = parseAbi([
+  'function hookWatch() view returns (address)',
+  'function MAX_PROOF_SCAN() view returns (uint256)',
+])
+
 /** ENSIP-10 record read through the Universal Resolver (`resolve(name, addr(node))`). */
 export const resolverAddrAbi = parseAbi(['function addr(bytes32 node) view returns (address)'])
 
@@ -102,6 +108,7 @@ export const registeredEvent = parseAbiItem(
 
 // Read surface of contracts/src/interfaces/IHookWatch.sol (frozen interface).
 export const hookWatchAbi = parseAbi([
+  'function guardedSwap((address currency0, address currency1, uint24 fee, int24 tickSpacing, address hooks) key, bool zeroForOne, uint128 amountIn, uint256 minOut, uint8 mode, bytes hookData) returns (uint256 settled)',
   'function record(address hook) view returns ((uint64 cleanTrades, uint64 shortfalls, uint256 worstGapBps, uint64 lastShortfallBlock))',
   'function isFlagged(address hook) view returns (bool)',
   'function proof(uint256 proofId) view returns ((address hook, bytes32 poolId, address trader, bool zeroForOne, uint128 amountIn, uint256 quoted, uint256 settled, uint64 blockNumber))',

@@ -1,6 +1,14 @@
 /**
  * Hook Watch ENS keeper.
  *
+ * OPTIONAL FALLBACK. Hook names are now computed live: HookStatusResolver
+ * (`contracts/src/ens/HookStatusResolver.sol`) answers every hookwatch.* text
+ * record from IHookWatch on each read, so nothing has to copy records into ENS
+ * and records can never go stale. Run `bun src/liveResolver.ts` to deploy and
+ * point the `hooks` subtree at it. This keeper still works for a static-mirror
+ * fallback, but it is no longer required and its records are only as fresh as
+ * the last run.
+ *
  * Reads the on-chain Hook Watch record for every hook in `hooksSeen()` and
  * mirrors it into ENS under `<hook>.hooks.hookwatch.eth`:
  *
