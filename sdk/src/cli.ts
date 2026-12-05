@@ -103,7 +103,7 @@ export function findRepoRoot(startDirs: string[] = [process.cwd(), dirname(fileU
     }
   }
   throw new Error(
-    "Could not find the Hook Watch repo (needs deployments/11155111.json and config/sepolia.json). Run from the repo or set HOOKWATCH_ROOT.",
+    "Could not find the Hook Radar repo (needs deployments/11155111.json and config/sepolia.json). Run from the repo or set HOOKWATCH_ROOT.",
   );
 }
 
@@ -138,7 +138,7 @@ function printCheck(check: HookCheck, io: CliIO): void {
   io.log(`worst gap     ${check.worstGapBps} bps`);
   io.log(`last proof    ${check.lastProof === null ? "none" : `#${check.lastProof}`}`);
   if (check.status === "unknown") {
-    io.log("note          Hook Watch has no record for this hook. Unknown is not clean.");
+    io.log("note          Hook Radar has no record for this hook. Unknown is not clean.");
   }
 }
 
@@ -333,7 +333,7 @@ async function runSwap(
   } catch (error) {
     if (error instanceof ShortfallError) {
       io.error(
-        `refused by Hook Watch: Shortfall(hook=${error.hook}, quoted=${error.quoted}, settled=${error.settled})`,
+        `refused by Hook Radar: Shortfall(hook=${error.hook}, quoted=${error.quoted}, settled=${error.settled})`,
       );
       return 2;
     }
@@ -355,7 +355,7 @@ async function readDecimals(client: ReturnType<typeof createRpcClient>, token: A
 
 function usage(): string {
   return [
-    "hookwatch - check a Uniswap v4 hook and swap through Hook Watch",
+    "hookwatch - check a Uniswap v4 hook and swap through Hook Radar",
     "",
     "  hookwatch check <hook> [--json] [--rpc <url>] [--no-ens]",
     "  hookwatch name <hook>",

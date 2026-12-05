@@ -1,4 +1,4 @@
-# Hook Watch: core review, round 1
+# Hook Radar: core review, round 1
 
 Reviewer: review sub-agent (read only). Date: 2026-12-05. Branch `main` at `ef49001`.
 
@@ -29,7 +29,7 @@ Ranked most severe first.
 - **Judge impact:** "agents check the hook's ENS name before routing" is only true in the dry-run fixture. An ENS judge who runs the live demo will see `trustSource: "onchain"` on every line.
 - **Fix:** derive the name in the agent with the same helper as the ENS lane (`<lowercase hex>.${HOOKS_NAMESPACE}`), use a Sepolia (or the anvil fork) client with an explicit RPC (`ENS_RPC_URL` defaulting to the fork RPC), log when the ENS read fails instead of swallowing it, and align the fixture with the keeper's real values.
 
-## H3. By default the ENS lane mirrors a mock, not the real HookWatch
+## H3. By default the ENS lane mirrors a mock, not the real Hook Radar
 
 - **Files:** `ens/src/setup.ts:7-10, 287` (deploys `MockHookWatch`), `ens/deployments.local.json` (`hookwatch: 0xf375…`), `ens/src/keeper.ts:66`.
 - **What breaks:** `setup.ts` deploys and seeds a `MockHookWatch`, and the keeper reads whatever `hookwatch` is in `deployments.local.json` unless `HOOKWATCH_ADDRESS` is set. So "ENS mirrors each hook's on-chain record" is only true when someone remembers that env var; the 22 passing ENS tests prove the mirror against the mock only.
@@ -65,11 +65,11 @@ Ranked most severe first.
 - **What breaks:** the file is named and keyed `chainId: 11155111` but its addresses only exist on a throwaway fork. If the README or submission links them as "deployed on Sepolia", a judge opening Etherscan finds nothing.
 - **Fix:** either broadcast to real Sepolia (needs the user's go-ahead and a testnet-only key, Rule 0) or rename to `deployments/anvil-fork-11155111.json` and say "local fork" wherever these addresses appear.
 
-## M6. "clean" means "clean when swapped through Hook Watch" — this is not written anywhere a user or agent will see it
+## M6. "clean" means "clean when swapped through Hook Radar" — this is not written anywhere a user or agent will see it
 
 - **Files:** no `README.md` exists yet; `ens/src/keeper.ts:102-118` (`agent-context` text); `ens/src/records.ts:41-50`.
-- **What breaks:** a hook can see `sender == HookWatch` in its callbacks and behave honestly only toward the router. Then Hook Watch records clean trades, the ENS name says `clean`, and the `agent-context` record tells other agents to route based on it, while the same hook can still skim trades from every other router. Also, anyone can inflate `cleanTrades` cheaply with tiny Report-mode swaps, and the trader ranks pools by `cleanTrades` above price (`agentB.ts:76`). The limit is only in `docs/ARCHITECTURE.md`.
-- **Fix:** put the limit in the README (top half, not the footer) and in both `agent-context` strings: "clean = paid what the Quoter promised on trades through Hook Watch. A hook can treat other routers differently; route through Hook Watch in Protect mode to get the guarantee." Treat `cleanTrades` as "seen", not as a trust score, or drop it from ranking ahead of price.
+- **What breaks:** a hook can see `sender == HookWatch` in its callbacks and behave honestly only toward the router. Then Hook Radar records clean trades, the ENS name says `clean`, and the `agent-context` record tells other agents to route based on it, while the same hook can still skim trades from every other router. Also, anyone can inflate `cleanTrades` cheaply with tiny Report-mode swaps, and the trader ranks pools by `cleanTrades` above price (`agentB.ts:76`). The limit is only in `docs/ARCHITECTURE.md`.
+- **Fix:** put the limit in the README (top half, not the footer) and in both `agent-context` strings: "clean = paid what the Quoter promised on trades through Hook Radar. A hook can treat other routers differently; route through Hook Radar in Protect mode to get the guarantee." Treat `cleanTrades` as "seen", not as a trust score, or drop it from ranking ahead of price.
 
 ## M7. Honest hooks that treat routers differently get falsely flagged (the known limit, in reverse)
 

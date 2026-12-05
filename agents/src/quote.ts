@@ -102,18 +102,18 @@ export type HookVerdict = "flagged" | "clean" | "unknown";
 
 export type UniswapRouteCheck = {
   route: TradingApiRoute;
-  /** Hook Watch's verdict per hook on Uniswap's route (the zero address = no hook). */
+  /** Hook Radar's verdict per hook on Uniswap's route (the zero address = no hook). */
   verdicts: { hook: Address; verdict: HookVerdict }[];
   /**
    * "flagged" if any hook on the route is flagged, "unverified" if the route has no
-   * parsed v4 legs or any hook Hook Watch has never seen, otherwise "clean".
+   * parsed v4 legs or any hook Hook Radar has never seen, otherwise "clean".
    */
   overall: "flagged" | "unverified" | "clean";
 };
 
 /**
  * Ask Uniswap's Trading API for its own best route, then run every hook on that route
- * through Hook Watch. This is the guard an agent puts in front of the Trading API, run
+ * through Hook Radar. This is the guard an agent puts in front of the Trading API, run
  * before it signs anything: a flagged hook on Uniswap's route is a reason not to take it.
  */
 export async function checkUniswapRoute(

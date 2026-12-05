@@ -181,9 +181,9 @@ async function main(): Promise<void> {
   const allPools = deployment.pools;
 
   const modeLabel = dry ? "dry run on fixture" : live ? "LIVE on Sepolia" : "local anvil fork";
-  console.log(`\n=== Hook Watch agents — ${modeLabel} ===`);
+  console.log(`\n=== Hook Radar agents — ${modeLabel} ===`);
   console.log(`deployment: ${deployment.source}`);
-  console.log(`HookWatch: ${deployment.hookWatch}    wallet: ${chain.account()}`);
+  console.log(`Hook Radar: ${deployment.hookWatch}    wallet: ${chain.account()}`);
   console.log(`agents: ${agentNames.canary} (canary) | ${agentNames.trader} (trader)`);
   if (live) console.log(`explorer: ${sepoliaTxLink("<hash>")} (every tx hash is printed and logged)`);
   // Explorer links only exist for real Sepolia; a fork tx is shown as a bare hash.
@@ -249,7 +249,7 @@ async function main(): Promise<void> {
   // The trader considers every matching pool, including a pool with no hook: if every
   // hooked pool is refused, a plain pool can still fill the trade. The canary above
   // still probes only hooked pools, since a pool with no hook has nothing to accuse.
-  // Uniswap's own best route, checked by Hook Watch BEFORE the trader signs anything.
+  // Uniswap's own best route, checked by Hook Radar BEFORE the trader signs anything.
   let uniswapQuote: bigint | undefined;
   if (uniswapApiKey) {
     try {
@@ -275,10 +275,10 @@ async function main(): Promise<void> {
         check.overall === "flagged"
           ? "WARNING: Uniswap's route uses a flagged hook; the trader will not take it"
           : check.overall === "unverified"
-            ? "route not verified (a hook Hook Watch has never seen, or no v4 legs parsed)"
+            ? "route not verified (a hook Hook Radar has never seen, or no v4 legs parsed)"
             : "every hook on the route is clean";
       console.log(
-        `[uniswap] Trading API best route: ${formatAmount(check.route.amountOut, tokenOut.decimals)} ${tokenOut.symbol} via ${via || "unknown pool"} — Hook Watch: ${verdict}`,
+        `[uniswap] Trading API best route: ${formatAmount(check.route.amountOut, tokenOut.decimals)} ${tokenOut.symbol} via ${via || "unknown pool"} — Hook Radar: ${verdict}`,
       );
       logger.log("system", "uniswap-route", {
         amountOut: check.route.amountOut.toString(),
@@ -335,7 +335,7 @@ async function main(): Promise<void> {
       diff === 0n
         ? "matches Uniswap's route exactly"
         : `quoted ${abs} ${tokenOut.symbol} ${diff > 0n ? "more" : "less"} than Uniswap's route`;
-    console.log(`[uniswap] Hook Watch's clean route ${text} (both quoted before the swap)`);
+    console.log(`[uniswap] Hook Radar's clean route ${text} (both quoted before the swap)`);
   }
 
   if (trader.outcome === "swapped" && trader.chosen) {

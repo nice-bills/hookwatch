@@ -4,7 +4,7 @@ import { getEnsText, normalize } from "viem/ens";
 import { defaultUniversalResolver, hooksNamespace } from "./defaults.js";
 import type { EnsTextReader, HookStatusRecord } from "./types.js";
 
-/** ENS text keys written by the Hook Watch keeper. */
+/** ENS text keys written by the Hook Radar keeper. */
 export const TEXT_KEYS = {
   status: "hookwatch.status",
   clean: "hookwatch.clean",
@@ -31,7 +31,7 @@ export function hookFromEnsName(name: string, namespace?: string): Address | nul
 }
 
 /**
- * Read the five Hook Watch text records through the ENS Universal Resolver on
+ * Read the five Hook Radar text records through the ENS Universal Resolver on
  * Sepolia. Failures return null (and are reported once through `warn`), so callers
  * fall back to the on-chain record.
  */
@@ -72,7 +72,7 @@ export function textsToStatus(texts: Partial<Record<string, string | null>>): Ho
   };
 }
 
-/** Read all Hook Watch records for `hook`. Null when the name has no status. */
+/** Read all Hook Radar records for `hook`. Null when the name has no status. */
 export async function readEnsStatus(
   hook: string,
   read: EnsTextReader,

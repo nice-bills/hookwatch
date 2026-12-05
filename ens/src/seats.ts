@@ -40,11 +40,11 @@ export interface SeatDefinition {
 export const SEATS: readonly SeatDefinition[] = [
   {
     label: 'canary',
-    title: 'Hook Watch Canary',
-    role: 'trades through Hook Watch in Report mode, detects a hook that settled below its own quote, and files the ShortfallProof that flags it',
-    mode: 'watch + report (Hook Watch Report mode)',
+    title: 'Hook Radar Canary',
+    role: 'trades through Hook Radar in Report mode, detects a hook that settled below its own quote, and files the ShortfallProof that flags it',
+    mode: 'watch + report (Hook Radar Report mode)',
     description:
-      'Canary agent for Hook Watch: proves a hook paid less than quoted on a real trade and files the on-chain shortfall report.',
+      'Canary agent for Hook Radar: proves a hook paid less than quoted on a real trade and files the on-chain shortfall report.',
     addressEnv: 'CANARY_ADDRESS',
     endpointEnv: 'CANARY_AGENT_ENDPOINT',
     urlEnv: 'CANARY_URL',
@@ -52,11 +52,11 @@ export const SEATS: readonly SeatDefinition[] = [
   },
   {
     label: 'trader',
-    title: 'Hook Watch Trader',
+    title: 'Hook Radar Trader',
     role: 'resolves the target hook ENS name before every swap, refuses hooks whose hookwatch.status is "flagged", and routes only through clean hooks',
-    mode: 'route + refuse (Hook Watch Protect mode)',
+    mode: 'route + refuse (Hook Radar Protect mode)',
     description:
-      'Trader agent for Hook Watch: one ENS lookup per hook before routing; flagged hooks are refused, clean hooks may be used.',
+      'Trader agent for Hook Radar: one ENS lookup per hook before routing; flagged hooks are refused, clean hooks may be used.',
     addressEnv: 'TRADER_ADDRESS',
     endpointEnv: 'TRADER_AGENT_ENDPOINT',
     urlEnv: 'TRADER_URL',
@@ -112,7 +112,7 @@ export function seatAgentContext(seat: SeatContextInput): string {
     `agent wallet: ${getAddress(wallet)}`,
     `mode: ${def.mode}`,
     '',
-    `Hook Watch router: ${hookwatch} (chain ${ERC8004.chainId}, Ethereum Sepolia).`,
+    `Hook Radar router: ${hookwatch} (chain ${ERC8004.chainId}, Ethereum Sepolia).`,
     `Look up any hook: <hook address lowercase, no 0x>.${hooksNamespace}, then read hookwatch.status.`,
     'Refuse to route through a hook whose hookwatch.status is "flagged".',
     `Root name: ${rootName}.`,
@@ -164,7 +164,7 @@ export function rootRecords(opts: {
     [RECORD_KEYS.url]: opts.url ?? HOOKWATCH_URL,
     [RECORD_KEYS.description]:
       opts.description ??
-      'Hook Watch: on-chain proof of whether a Uniswap v4 hook paid what the Quoter promised. Every hook gets an ENS name with a clean/flagged record.',
+      'Hook Radar: on-chain proof of whether a Uniswap v4 hook paid what the Quoter promised. Every hook gets an ENS name with a clean/flagged record.',
     [RECORD_KEYS.agentContext]: rootAgentContext(opts.rootName, opts.hooksNamespace),
   }
 }

@@ -1,6 +1,6 @@
-# Hook Watch: architecture (frozen by the project manager)
+# Hook Radar: architecture (frozen by the project manager)
 
-**Pitch:** a Uniswap v4 hook can quote one price and pay another. 0x's Sept 2026 study labelled 54% of 84,163 v4 hooks malicious. Hook Watch is a swap router that proves, in the same transaction, whether a hooked pool paid what the official v4 Quoter promised at identical state, and keeps a public on-chain record per hook. Agents check that record (directly or through the hook's ENS name) before routing.
+**Pitch:** a Uniswap v4 hook can quote one price and pay another. 0x's Sept 2026 study labelled 54% of 84,163 v4 hooks malicious. Hook Radar is a swap router that proves, in the same transaction, whether a hooked pool paid what the official v4 Quoter promised at identical state, and keeps a public on-chain record per hook. Agents check that record (directly or through the hook's ENS name) before routing.
 
 **Proof definition (proven in `contracts/test/ProofDefinition.t.sol`):**
 - quoted = canonical V4Quoter output at the exact pre-swap state.
@@ -9,13 +9,13 @@
 - A malicious hook that behaves differently when the Quoter simulates: settled < quoted. That gap cannot be price movement or MEV: the input is pulled before the quote, so no outside code runs between quote and swap, and a reentrancy lock blocks nested calls.
 
 ### What the proof does and does not say
-- It proves: "this hook paid Hook Watch less than its own quote, at identical state." That is not proof of intent.
-- Clean means clean on trades through Hook Watch. A hook can treat other routers differently; route through Hook Watch in Protect mode to get the guarantee.
+- It proves: "this hook paid Hook Radar less than its own quote, at identical state." That is not proof of intent.
+- Clean means clean on trades through Hook Radar. A hook can treat other routers differently; route through Hook Radar in Protect mode to get the guarantee.
 - The reverse also happens: an honest hook with per-router fees or an allowlist can be flagged, because the quote runs with the Quoter as sender.
 - No reporter bond or verifier network: an earlier design needed them to stop false after-the-fact reports. Here the router itself measures quote and payout in the same transaction and records `trader = msg.sender`, so there is no report to dispute and nothing to bond against.
 - Clean is not "fair price". A hook can overcharge in both quote and swap; the price guard is `minOut`.
 - A hook that makes the quote revert makes the swap revert: no loss, but no record either.
-- Hook Watch catches **hidden** fees: the hook charges more than its own quote. **Visible** fees (charged identically in quote and swap, including input-side `beforeSwap` takes, block-based or `tx.origin`-based fees) are priced into the quote, so they are not a shortfall; the trader's best-quote routing and `minOut` handle them. See docs/redteam.md: 6 evasive hooks, 2 caught, 4 priced into the quote.
+- Hook Radar catches **hidden** fees: the hook charges more than its own quote. **Visible** fees (charged identically in quote and swap, including input-side `beforeSwap` takes, block-based or `tx.origin`-based fees) are priced into the quote, so they are not a shortfall; the trader's best-quote routing and `minOut` handle them. See docs/redteam.md: 6 evasive hooks, 2 caught, 4 priced into the quote.
 - Clean-trade counts are cheap to inflate, so agents never rank by them; flagged pools are refused and the best quote wins.
 - The Swap event amount minus settled is the "hook take". It flags honest fees too, so it is information only, never proof.
 
@@ -32,7 +32,7 @@
 
 **Shared, frozen (do not edit):** `contracts/src/interfaces/IHookWatch.sol`, `contracts/src/TakeHooks.sol`, `config/sepolia.json`, `foundry.toml`, this file.
 
-**Known limit (write it in the README later):** a hook could also behave honestly for the HookWatch router's address, so "clean" means "clean when swapped through Hook Watch". The forensics replay covers trades through other routers.
+**Known limit (write it in the README later):** a hook could also behave honestly for the Hook Radar router's address, so "clean" means "clean when swapped through Hook Radar". The forensics replay covers trades through other routers.
 
 **Rules for every worker:**
 - Never run git. Never push, publish, deploy to a public network, or use a private key from anywhere. Local anvil only (anvil's default test keys are fine on anvil).
@@ -43,7 +43,7 @@
 
 ## Hook names are computed live
 
-`<hook>.hooks.hookwatch.eth` records no longer need a keeper to copy them from the router. `contracts/src/ens/HookStatusResolver.sol` is an ENSIP-10 wildcard resolver whose only state is the immutable Hook Watch address. On every read it takes the first DNS label as a 40-hex hook address and answers:
+`<hook>.hooks.hookwatch.eth` records no longer need a keeper to copy them from the router. `contracts/src/ens/HookStatusResolver.sol` is an ENSIP-10 wildcard resolver whose only state is the immutable Hook Radar address. On every read it takes the first DNS label as a 40-hex hook address and answers:
 
 | key | source |
 | --- | --- |
@@ -52,7 +52,7 @@
 | `hookwatch.shortfalls` | `record(hook).shortfalls` |
 | `hookwatch.worst-gap-bps` | `record(hook).worstGapBps` |
 | `hookwatch.last-proof` | newest `proof(i).hook == hook`, scanning at most 128 ids back from `proofCount()`; `""` when none |
-| `agent-context` | the live numbers in words, including the "clean means clean through Hook Watch" limit |
+| `agent-context` | the live numbers in words, including the "clean means clean through Hook Radar" limit |
 
 `addr(node)` returns the hook address; every other selector and non-hook label returns empty bytes. The resolver has no owner and writes no storage.
 

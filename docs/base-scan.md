@@ -126,7 +126,7 @@ delta from a swap. Of the **118** such hooks in N: at pool level **0 shortfall, 
 ## Caveats
 
 1. **Information, not proof.** A shortfall here is a reproducible quote-vs-settlement gap, not
-   the on-chain `ShortfallProof`. The Hook Watch contract remains the authority for a pool.
+   the on-chain `ShortfallProof`. The Hook Radar contract remains the authority for a pool.
 2. **Block-1 is not a perfect pre-state.** The hook's own storage, `block.timestamp` and
    `block.number` can differ at block-1. The same-block check is per pool; it does not see
    other pools sharing the hook.

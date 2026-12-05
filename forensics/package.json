@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Hook Watch lane: replay Uniswap v4 swaps from the public record and compare them with the official V4Quoter.",
+  "description": "Hook Radar lane: replay Uniswap v4 swaps from the public record and compare them with the official V4Quoter.",
   "scripts": {
     "test": "bun test",
     "replay": "bun src/replay.ts",

@@ -98,7 +98,7 @@ describe("LLM narration", () => {
       chosen: "clean pool",
       refused: [{ pool: "flagged pool", reason: "flagged", source: "onchain" }],
     });
-    expect(text).toContain("on-chain Hook Watch records");
+    expect(text).toContain("on-chain Hook Radar records");
     expect(text).not.toContain("ENS");
   });
 

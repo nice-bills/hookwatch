@@ -1,6 +1,6 @@
 # Agents lane notes
 
-Two trading agents for the Hook Watch demo, in TypeScript with viem and bun.
+Two trading agents for the Hook Radar demo, in TypeScript with viem and bun.
 Everything is under `agents/` (this folder); nothing outside it was edited.
 
 ## Run it
@@ -98,7 +98,7 @@ Fork result: exit 0. The canary found the planted hook 17.99% short and recorded
 printed and logged its explorer link. The temp key file held anvil key #0 and was
 deleted afterwards. The fork was taken at the current head (block 12275398); the older
 pinned block 12275130 predates the deployment (`deployBlock` 12275381), so at that pin
-the client correctly stops at `No HookWatch code at ...`. Key 0 was funded by
+the client correctly stops at `No Hook Radar code at ...`. Key 0 was funded by
 impersonating the deployer on anvil only (a local cheat code, no real key involved).
 
 ## Uniswap Trading API on Sepolia
@@ -146,7 +146,7 @@ decision; the trader's minOut guard always uses the pool's own on-chain quote.
   quoted output × worstGapBps / 10_000 per refused pool; that is an estimate, not money
   actually saved.
 - **Trust lookup** (`src/lookup.ts`): if ENS says flagged, refuse; if ENS says clean but
-  Hook Watch has an on-chain shortfall, still refuse (a clean text record cannot erase
+  Hook Radar has an on-chain shortfall, still refuse (a clean text record cannot erase
   the proof). `hookwatch.status` is matched exactly (`clean` / `flagged`); any other
   text is "no opinion" and the on-chain record decides. No ENS name or no getter falls
   back to on-chain only.
@@ -166,7 +166,7 @@ decision; the trader's minOut guard always uses the pool's own on-chain quote.
   once with a larger token budget if the server returns an empty message. If the key is
   missing or the call fails, a deterministic plain-English explanation is used. The code
   always decides; the model only narrates.
-- **Dry chain** (`src/dry.ts`): fixture-backed stand-in for HookWatch + the pool manager.
+- **Dry chain** (`src/dry.ts`): fixture-backed stand-in for the Hook Radar router + the pool manager.
   Tracks balances, approvals, clean trades, shortfalls, worst gap, proofs, and
   block numbers, so the canary's report really is what the trader sees. `Protect` reverts
   with `ShortfallError` and records nothing, like the contract.
@@ -212,7 +212,7 @@ pools; the no-hook pool is shown but has no trust question to answer.
   Universal Resolver). Pass `--no-ens` to stay fully offline. ENS failures log one
   warning and degrade to the on-chain record; they never block the trade.
 - Known product limit from the architecture: "clean" means clean when swapped through
-  Hook Watch. A hook could still behave honestly for the router's address, and a pool
+  Hook Radar. A hook could still behave honestly for the router's address, and a pool
   that reverts every quote gets no verdict at all. That is the forensics lane's replay
   job.
 

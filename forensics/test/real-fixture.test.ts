@@ -5,7 +5,7 @@
  * afterSwap-return-delta hook. The caller paid 10,000,000 USDC and received
  * 1,235,990 of the hook's token; the PoolManager actually transferred
  * 1,235,743 (the hook take is 247). The V4Quoter at block-1 returns exactly
- * 1,235,743, so this is a clean, real-world example of the Hook Watch proof.
+ * 1,235,743, so this is a clean, real-world example of the Hook Radar proof.
  *
  * The test also pins the v4 Swap-event sign convention: positive amounts are
  * what the caller received, negative amounts are what the caller paid.

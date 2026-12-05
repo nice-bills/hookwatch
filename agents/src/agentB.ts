@@ -134,7 +134,7 @@ function amountInFormatted(token: TokenInfo, amount: bigint): string {
 }
 
 /**
- * Agent B, the trader: trusts the Hook Watch record (directly, or through the hook's
+ * Agent B, the trader: trusts the Hook Radar record (directly, or through the hook's
  * ENS `hookwatch.status` text record), refuses flagged hooks and reverted quotes,
  * picks the best quote among the rest, then swaps in Mode.Protect so a shortfall
  * reverts instead of paying out. The decision is deterministic; the optional LLM

@@ -20,12 +20,12 @@ export const LOCAL_ANVIL_CHAIN_ID = 31337;
 export function assertWritableChain(chainId: number): void {
   if (chainId === 1) {
     throw new Error(
-      "Hook Watch refuses chainId 1 (Ethereum mainnet). The SDK only writes to Sepolia (11155111) or a local anvil chain.",
+      "Hook Radar refuses chainId 1 (Ethereum mainnet). The SDK only writes to Sepolia (11155111) or a local anvil chain.",
     );
   }
   if (chainId !== SEPOLIA_CHAIN_ID && chainId !== LOCAL_ANVIL_CHAIN_ID) {
     throw new Error(
-      `Hook Watch only writes to chainId ${SEPOLIA_CHAIN_ID} (Sepolia) or ${LOCAL_ANVIL_CHAIN_ID} (local anvil); got ${chainId}`,
+      `Hook Radar only writes to chainId ${SEPOLIA_CHAIN_ID} (Sepolia) or ${LOCAL_ANVIL_CHAIN_ID} (local anvil); got ${chainId}`,
     );
   }
 }
@@ -70,7 +70,7 @@ export async function quoteGuardedSwap(opts: {
   return amountOut;
 }
 
-/** Decode the Hook Watch Shortfall revert out of a viem error, if present. */
+/** Decode the Hook Radar Shortfall revert out of a viem error, if present. */
 export function findShortfall(
   error: unknown,
 ): { hook: Address; quoted: bigint; settled: bigint } | null {
@@ -95,7 +95,7 @@ export function findShortfall(
 }
 
 /**
- * Execute a guarded swap through Hook Watch, approving the router first if needed.
+ * Execute a guarded swap through Hook Radar, approving the router first if needed.
  *
  * The verdict comes from the receipt's `GuardedSwap` event (the contract's own
  * quoted/settled/clean), never from a separate off-chain quote. In Protect mode a
@@ -121,7 +121,7 @@ export async function guardedSwap(
   const hookWatch = opts.hookWatch ?? defaultHookWatch();
   const input = inputCurrency(opts.key, opts.zeroForOne);
   if (input.toLowerCase() === "0x0000000000000000000000000000000000000000") {
-    throw new Error("Hook Watch does not support native input; wrap the token first");
+    throw new Error("Hook Radar does not support native input; wrap the token first");
   }
 
   const owner = account.address;

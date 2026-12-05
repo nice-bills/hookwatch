@@ -36,7 +36,7 @@ beforeAll(async () => {
   // Pinned before the live hookwatch.eth registration, so the fork starts from a clean name.
   anvil = await ensureAnvil({ forkUrl: process.env.TEST_FORK_RPC ?? 'https://sepolia.gateway.tenderly.co', forkBlockNumber: 12_275_130n })
   // Tests mirror a seeded MockHookWatch on purpose; the CLI defaults to the
-  // real HookWatch recorded in ../deployments/11155111.json.
+  // real Hook Radar router recorded in ../deployments/11155111.json.
   // writeDeployment: false keeps the CLI's deployments.local.json pointing at the real router.
   setup = await setupLocal({ rpcUrl: anvil.rpcUrl, hookwatch: 'mock', writeDeployment: false })
   client = createEnsPublicClient(anvil.rpcUrl)
@@ -72,7 +72,7 @@ describe('ensv2 spike flow (setup)', () => {
     expect(resolver.toLowerCase()).toBe(setup.resolver.toLowerCase())
 
     const context = await readText(client, ROOT_NAME, RECORD_KEYS.agentContext)
-    expect(context).toContain('Hook Watch')
+    expect(context).toContain('Hook Radar')
     expect(context).toContain(HOOKS_NAMESPACE)
   }, 60_000)
 })
@@ -266,7 +266,7 @@ describe('subnames + keeper', () => {
 
 describe('router selection (H3)', () => {
   // Local fork deployment records are not committed, so skip on a clean checkout.
-  test.skipIf(!existsSync(REPO_DEPLOYMENT_FILE))('the repo deployment record names the real HookWatch', () => {
+  test.skipIf(!existsSync(REPO_DEPLOYMENT_FILE))('the repo deployment record names the real Hook Radar', () => {
     const repo = JSON.parse(readFileSync(REPO_DEPLOYMENT_FILE, 'utf8')) as { hookWatch?: string }
     expect(repo.hookWatch).toMatch(/^0x[0-9a-fA-F]{40}$/)
     expect(hookWatchFromDeployment()).toBe(repo.hookWatch)

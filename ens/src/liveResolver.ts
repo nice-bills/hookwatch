@@ -142,7 +142,7 @@ export function matchesBuiltResolver(onchain: Hex): boolean {
   return built.equals(live)
 }
 
-/** Throw unless every ENS answer equals what HookWatch says on chain right now. */
+/** Throw unless every ENS answer equals what Hook Radar says on chain right now. */
 export async function assertNamesMatchChain(
   client: EnsClient,
   hookwatch: Address,
@@ -163,7 +163,7 @@ export async function assertNamesMatchChain(
     if (r.shortfalls !== rec.shortfalls.toString()) problems.push(`shortfalls ${r.shortfalls} != ${rec.shortfalls}`)
     if (r.worstGapBps !== rec.worstGapBps.toString()) problems.push(`worstGapBps ${r.worstGapBps} != ${rec.worstGapBps}`)
     if (!r.address || getAddress(r.address) !== getAddress(hook)) problems.push(`addr ${r.address} != ${hook}`)
-    if (problems.length > 0) throw new Error(`${r.name} does not match HookWatch: ${problems.join('; ')}`)
+    if (problems.length > 0) throw new Error(`${r.name} does not match Hook Radar: ${problems.join('; ')}`)
   }
 }
 
@@ -187,7 +187,7 @@ export async function deployStatusResolver(ctx: TxContext, hookwatch: Address): 
 }
 
 /**
- * Reuse a recorded HookStatusResolver that still points at this HookWatch, or
+ * Reuse a recorded HookStatusResolver that still points at this Hook Radar, or
  * deploy a fresh one. Live re-runs therefore cost no deploy transaction.
  */
 export async function ensureStatusResolver(
@@ -482,7 +482,7 @@ export async function runForkResolver(opts: ForkOptions = {}): Promise<{
     [unregistered, ...finalHooks],
     [unregisteredHook, ...pointed.hookNames.map((e) => e.hook)],
   )
-  log('[fork] every name matches HookWatch on chain')
+  log('[fork] every name matches Hook Radar on chain')
 
   return { resolver, pointed, unregistered, hooks, mutation }
 }
@@ -597,7 +597,7 @@ export async function runLiveResolver(opts: {
     [unregistered, ...hooks],
     [unregisteredHook, ...pointed.hookNames.map((e) => e.hook)],
   )
-  log(`[live] every name matches HookWatch on chain`)
+  log(`[live] every name matches Hook Radar on chain`)
 
   if (opts.writeDeployment !== false) {
     const path = resolve(process.cwd(), deploymentFile)

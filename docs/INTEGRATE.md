@@ -1,7 +1,7 @@
-# Integrating Hook Watch
+# Integrating Hook Radar
 
-Hook Watch proves one thing: whether a hook paid what the official V4Quoter promised
-on a swap through the Hook Watch router, at identical state. This page shows the
+Hook Radar proves one thing: whether a hook paid what the official V4Quoter promised
+on a swap through the Hook Radar router, at identical state. This page shows the
 three ways to use that, and the limits you must not paper over.
 
 Contract: `contracts/src/interfaces/IHookWatch.sol` (frozen).
@@ -48,7 +48,7 @@ if (watch.isFlagged(address(key.hooks))) revert HookFlagged(address(key.hooks));
 
 `FlagCheckedRouter` in the same file does this and then routes in Protect mode. The
 pre-check is only a cache for a clearer error and some saved gas; Protect mode is
-what guarantees the quote. `isFlagged` is `shortfalls > 0`; a hook Hook Watch has
+what guarantees the quote. `isFlagged` is `shortfalls > 0`; a hook Hook Radar has
 never seen is not flagged, so keep Protect mode on.
 
 ## TypeScript
@@ -83,7 +83,7 @@ const result = await guardedSwap(walletClient, {
 
 ## Plain ENS lookup with any ENS library
 
-No Hook Watch code needed: read five text records through the ENS Universal Resolver
+No Hook Radar code needed: read five text records through the ENS Universal Resolver
 on Sepolia (`0xeEeEEEeE14D718C2B47D9923Deab1335E144EeEe`). ENSIP-10 wildcard
 resolution is what makes a single `hooks.hookwatch.eth` work for every hook.
 
@@ -111,17 +111,17 @@ const status = await getEnsText(client, {
 
 | `hookwatch.status` | Meaning |
 |---|---|
-| `clean` | every guarded swap through Hook Watch paid at least the quote |
+| `clean` | every guarded swap through Hook Radar paid at least the quote |
 | `flagged` | at least one guarded swap paid less than its own quote |
 
 Missing record and empty `last-proof` both mean "no proof", never `0`.
 
 ## Honest limits (do not hide these)
 
-- The proof is "this hook paid Hook Watch less than its own quote at identical
+- The proof is "this hook paid Hook Radar less than its own quote at identical
   state". It is **not proof of intent**.
-- **Clean means clean on trades through Hook Watch.** A hook can treat other
-  routers differently. Route through Hook Watch in Protect mode to get the
+- **Clean means clean on trades through Hook Radar.** A hook can treat other
+  routers differently. Route through Hook Radar in Protect mode to get the
   guarantee.
 - An **honest hook can be flagged**: per-router fees or an allowlist make the quote
   (which runs with the Quoter as sender) differ from the real swap.

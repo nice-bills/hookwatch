@@ -1,6 +1,6 @@
 import { RECORD_KEYS } from './config'
 
-/** The on-chain Hook Watch record mirrored into ENS text records. */
+/** The on-chain Hook Radar record mirrored into ENS text records. */
 export const TEXT_KEYS = RECORD_KEYS
 
 export const AGENT_CONTEXT_KEY = RECORD_KEYS.agentContext
@@ -25,8 +25,12 @@ export interface HookStatus {
 
 /**
  * The limit of the verdict, in the words every agent-context record uses. "clean"
- * is about trades through Hook Watch only; the same hook can treat other routers
+ * is about trades through Hook Radar only; the same hook can treat other routers
  * differently.
+ *
+ * Kept verbatim (old brand) because it must equal the string baked into the
+ * already-deployed `HookStatusResolver` (contracts/src/ens/HookStatusResolver.sol),
+ * which answers live hook names.
  */
 export const CLEAN_GUARANTEE =
   'clean = paid what the Quoter promised on trades through Hook Watch. A hook can treat other routers differently; route through Hook Watch in Protect mode to get the guarantee.'
@@ -55,9 +59,9 @@ export function recordToTexts(
 }
 
 export const AGENT_CONTEXT = [
-  '# Hook Watch',
+  '# Hook Radar',
   '',
-  'Hook Watch is a Uniswap v4 swap router that proves, in the same transaction,',
+  'Hook Radar is a Uniswap v4 swap router that proves, in the same transaction,',
   'whether a hooked pool paid what the official v4 Quoter promised at identical',
   'state. Each hook it has seen gets a subname under hooks.hookwatch.eth whose',
   'hookwatch.* text records mirror its on-chain record (status, clean trades,',
@@ -68,14 +72,14 @@ export const AGENT_CONTEXT = [
 ].join('\n')
 
 /**
- * ENSIP-26 `agent-context` for the root name: what Hook Watch is, how any agent
+ * ENSIP-26 `agent-context` for the root name: what Hook Radar is, how any agent
  * looks up any hook by name, and where the machine-readable root records live.
  */
 export function rootAgentContext(rootName: string, hooksNamespace: string): string {
   return [
-    `# Hook Watch root name: ${rootName}`,
+    `# Hook Radar root name: ${rootName}`,
     '',
-    'Hook Watch is a Uniswap v4 swap router that proves, in the same transaction, whether a hooked',
+    'Hook Radar is a Uniswap v4 swap router that proves, in the same transaction, whether a hooked',
     'pool paid what the official v4 Quoter quoted at identical pre-swap state (quoted vs settled).',
     '',
     'How to look up any hook:',
@@ -83,7 +87,7 @@ export function rootAgentContext(rootName: string, hooksNamespace: string): stri
     '  records: hookwatch.status ("clean" | "flagged"), hookwatch.clean, hookwatch.shortfalls,',
     '           hookwatch.worst-gap-bps, hookwatch.last-proof',
     '  rule:    refuse to route through a hook whose hookwatch.status is "flagged".',
-    '  read:    hookwatch.router (the HookWatch router) and hookwatch.chain (11155111).',
+    '  read:    hookwatch.router (the Hook Radar router) and hookwatch.chain (11155111).',
     '',
     'Agent seats live directly under this name (canary, trader) and publish ENSIP-26 agent-context,',
     'agent-endpoint, url, description and an ENSIP-25 agent-registration record linking each seat',
@@ -91,7 +95,7 @@ export function rootAgentContext(rootName: string, hooksNamespace: string): stri
     '',
     CLEAN_GUARANTEE,
     '',
-    `Records are kept by the Hook Watch ENS keeper from IHookWatch on Ethereum Sepolia. Root: ${rootName}.`,
+    `Records are kept by the Hook Radar ENS keeper from IHookWatch on Ethereum Sepolia. Root: ${rootName}.`,
   ].join('\n')
 }
 
@@ -110,7 +114,7 @@ const intOrNull = (value: string | null | undefined): number | null => {
 
 /**
  * Parse the text records back into a status object. Returns null when the name
- * has no `hookwatch.status` record, i.e. Hook Watch has never seen this hook.
+ * has no `hookwatch.status` record, i.e. Hook Radar has never seen this hook.
  */
 export function textsToStatus(texts: Partial<Record<string, string | null>>): HookStatus | null {
   const rawStatus = texts[TEXT_KEYS.status]

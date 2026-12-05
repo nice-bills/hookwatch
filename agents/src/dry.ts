@@ -26,7 +26,7 @@ function sameKey(a: PoolKey, b: PoolKey): boolean {
 }
 
 /**
- * In-memory stand-in for HookWatch plus the chain, driven by
+ * In-memory stand-in for the Hook Radar router plus the chain, driven by
  * fixtures/deployments.example.json. Used by `bun src/demo.ts --dry` and by tests.
  *
  * A pool's quote comes from `quoteOutPer1e18`; its settlement from `settlementBps`.

@@ -1,5 +1,5 @@
 /**
- * Hook Watch ENS keeper.
+ * Hook Radar ENS keeper.
  *
  * OPTIONAL FALLBACK. Hook names are now computed live: HookStatusResolver
  * (`contracts/src/ens/HookStatusResolver.sol`) answers every hookwatch.* text
@@ -9,7 +9,7 @@
  * fallback, but it is no longer required and its records are only as fresh as
  * the last run.
  *
- * Reads the on-chain Hook Watch record for every hook in `hooksSeen()` and
+ * Reads the on-chain Hook Radar record for every hook in `hooksSeen()` and
  * mirrors it into ENS under `<hook>.hooks.hookwatch.eth`:
  *
  *   hookwatch.status          clean | flagged
@@ -117,9 +117,9 @@ export function statusFor(record: HookRecord): 'clean' | 'flagged' {
 
 export function agentContext(hook: Address, name: string, status: string, record: HookRecord): string {
   return [
-    `Hook Watch record for ${hook} (${name}).`,
+    `Hook Radar record for ${hook} (${name}).`,
     '',
-    'Hook Watch is a Uniswap v4 swap router that proves, inside the same transaction, whether a',
+    'Hook Radar is a Uniswap v4 swap router that proves, inside the same transaction, whether a',
     'hooked pool paid what the official v4 Quoter quoted at identical pre-swap state.',
     'quoted == settled means clean; settled < quoted is a recorded shortfall.',
     '',
@@ -143,7 +143,7 @@ export function agentContext(hook: Address, name: string, status: string, record
 function logFromBlock(hookwatch: Address): bigint {
   if (process.env.HOOKWATCH_FROM_BLOCK) return BigInt(process.env.HOOKWATCH_FROM_BLOCK)
   // Default to the router's deploy block from the repo deployment record (no proof can be
-  // older), but only for that router: a fork or mock HookWatch has its own history.
+  // older), but only for that router: a fork or mock Hook Radar has its own history.
   try {
     const repo = JSON.parse(readFileSync(resolve(import.meta.dir, '../../deployments/11155111.json'), 'utf8')) as {
       deployBlock?: number | string

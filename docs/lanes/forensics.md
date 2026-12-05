@@ -1,5 +1,5 @@
 # Lane: forensics (TypeScript + viem + bun, in `forensics/`)
-Goal: check trades that did NOT go through Hook Watch, on any chain, from the public record.
+Goal: check trades that did NOT go through Hook Radar, on any chain, from the public record.
 1. `bun forensics/src/replay.ts <txHash> --rpc <url> [--chain base|sepolia]`:
    - Fetch the receipt, find v4 PoolManager `Swap` events (signature `Swap(bytes32 indexed id,address indexed sender,int128 amount0,int128 amount1,uint160 sqrtPriceX96,uint128 liquidity,int24 tick,uint24 fee)`), look up the PoolKey (PoolManager `Initialize` event for that id) to get the hook address and its permission flags (low 14 bits of the address; see `lib/v4-core/src/libraries/Hooks.sol`).
    - Work out amountIn / zeroForOne from the event, and "settled" from ERC20 Transfer logs (or native) to the trader in the receipt.

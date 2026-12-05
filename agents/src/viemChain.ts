@@ -180,7 +180,7 @@ export async function createViemChain(options: CreateViemChainOptions): Promise<
 
   const code = await publicClient.getCode({ address: options.hookWatch });
   if (!code || code === "0x") {
-    throw new Error(`No HookWatch code at ${options.hookWatch}; run the deploy lane first`);
+    throw new Error(`No Hook Radar code at ${options.hookWatch}; run the deploy lane first`);
   }
 
   return {

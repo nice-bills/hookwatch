@@ -11,9 +11,9 @@ export type PoolKey = {
 
 /**
  * Verdict for a hook.
- * - `clean`: every guarded swap through Hook Watch paid at least the quote.
+ * - `clean`: every guarded swap through Hook Radar paid at least the quote.
  * - `flagged`: at least one guarded swap paid less than its own quote.
- * - `unknown`: Hook Watch has no record (and ENS has none). Not clean: nobody has
+ * - `unknown`: Hook Radar has no record (and ENS has none). Not clean: nobody has
  *   proved anything about this hook. Refuse it, or make your own guarded swap.
  */
 export type HookStatus = "clean" | "flagged" | "unknown";
@@ -125,14 +125,14 @@ export type CheckHookOptions = {
 
 export type EnsTextReader = (name: string, key: string) => Promise<string | null>;
 
-/** The Hook Watch "shortfall" revert, translated into a JS error. */
+/** The Hook Radar "shortfall" revert, translated into a JS error. */
 export class ShortfallError extends Error {
   constructor(
     readonly hook: Address,
     readonly quoted: bigint,
     readonly settled: bigint,
   ) {
-    super(`HookWatch Shortfall(${hook}, quoted=${quoted}, settled=${settled})`);
+    super(`Hook Radar Shortfall(${hook}, quoted=${quoted}, settled=${settled})`);
     this.name = "ShortfallError";
   }
 }

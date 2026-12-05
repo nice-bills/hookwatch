@@ -124,14 +124,14 @@ export function isZeroAddress(address: Address): boolean {
   return address.toLowerCase() === ZERO_ADDRESS;
 }
 
-/** The Hook Watch "shortfall" revert, translated into a JS error. */
+/** The Hook Radar "shortfall" revert, translated into a JS error. */
 export class ShortfallError extends Error {
   constructor(
     readonly hook: Address,
     readonly quoted: bigint,
     readonly settled: bigint,
   ) {
-    super(`HookWatch Shortfall(${hook}, quoted=${quoted}, settled=${settled})`);
+    super(`Hook Radar Shortfall(${hook}, quoted=${quoted}, settled=${settled})`);
     this.name = "ShortfallError";
   }
 }

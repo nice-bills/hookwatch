@@ -1,7 +1,7 @@
 {
   "name": "@hookwatch/sdk",
   "version": "0.1.0",
-  "description": "Hook Watch SDK: check a Uniswap v4 hook's record, route a guarded swap, and read shortfall proofs.",
+  "description": "Hook Radar SDK: check a Uniswap v4 hook's record, route a guarded swap, and read shortfall proofs.",
   "type": "module",
   "license": "MIT",
   "main": "./src/index.ts",

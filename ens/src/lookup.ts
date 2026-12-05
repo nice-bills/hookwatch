@@ -4,7 +4,7 @@
  *   const verdict = await lookupHookStatus(hook)
  *   if (!verdict || verdict.status === 'flagged') refuseToRoute(hook)
  *
- * Reads the Hook Watch text records through the Universal Resolver, so the same
+ * Reads the Hook Radar text records through the Universal Resolver, so the same
  * code follows ENSIP-10 wildcard resolution on the ENSv2 PermissionedResolver.
  */
 import { getEnsText } from 'viem/ens'
@@ -34,7 +34,7 @@ export interface LookupOptions {
 }
 
 /**
- * Resolve `<hook>.hooks.hookwatch.eth` and return the mirrored Hook Watch record.
+ * Resolve `<hook>.hooks.hookwatch.eth` and return the mirrored Hook Radar record.
  * Returns null when the name has no hookwatch.status record (hook never seen).
  */
 export async function lookupHookStatus(hook: string, opts: LookupOptions = {}): Promise<HookLookup | null> {
@@ -78,7 +78,7 @@ async function main() {
   const verdict = await lookupHookStatus(hook)
   console.log(JSON.stringify(verdict, null, 2))
   if (!verdict) {
-    console.error(`no ENS record for ${hookName(hook)} (hook not seen by Hook Watch)`)
+    console.error(`no ENS record for ${hookName(hook)} (hook not seen by Hook Radar)`)
     process.exit(2)
   }
 }

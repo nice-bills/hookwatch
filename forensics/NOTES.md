@@ -76,7 +76,7 @@ bun src/replay.ts 0xe4bdc83709a8b81449c8cce89964abc89dfa7a685df49315b23f0d1059b1
 # gapVsQuote = 0, gapBps = 0, poolStateUnchanged = true, verdict = clean
 ```
 
-This is the Hook Watch proof in miniature: the Quoter runs the real hook and
+This is the Hook Radar proof in miniature: the Quoter runs the real hook and
 returns exactly what the pool paid, while the `Swap` event alone would show a
 247-unit difference and look like a take.
 
@@ -114,7 +114,7 @@ is **information, not proof**:
    accounting) can quote a different path or revert. The original `hookData` is
    not recoverable from the `Swap` event.
 
-So a non-zero `gapVsQuote` here is a lead, not an accusation. Hook Watch's
+So a non-zero `gapVsQuote` here is a lead, not an accusation. Hook Radar's
 on-chain `ShortfallProof` (quote and swap inside one transaction, same block,
 same storage) remains the authority; every forensics result is labelled
 "information, not proof".
@@ -181,7 +181,7 @@ same storage) remains the authority; every forensics result is labelled
    Recent blocks worked on publicnode; old blocks may report `quoteError` and
    `unknown`.
 9. **No shortfall was found in this sample.** That is a real result, not a
-   filter: the scan only samples 12 of 114 delta-hook pools, and the Hook Watch
+   filter: the scan only samples 12 of 114 delta-hook pools, and the Hook Radar
    contract remains the authority for a specific pool. "Clean" here means
    clean when swapped through this replay, with the hook code the Quoter ran; a
    hook could still behave honestly for the Quoter and badly for a different

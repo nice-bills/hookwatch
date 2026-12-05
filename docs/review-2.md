@@ -1,4 +1,4 @@
-# Hook Watch: confirming review, round 2
+# Hook Radar: confirming review, round 2
 
 Reviewer: review sub-agent (read only, except this file). Date: 2026-12-05. Checks the fixes in `ef49001..HEAD` (a4b34ae, 2e669c3, 27db25c, 2b51601, 3457816) against `docs/review-1.md`.
 
@@ -8,7 +8,7 @@ Reviewer: review sub-agent (read only, except this file). Date: 2026-12-05. Chec
 - `agents/ bun test`: **42 pass, 0 fail**.
 - `forensics/ bun test`: **39 pass, 0 fail** (`node_modules` now present).
 - `ens/ bun test`: **29 pass, 0 fail** on two later runs. The first run showed **15 tests, 1 fail** in 1.9 s (the anvil-backed file did not set up); output was not captured, cause unknown. See N5.
-- `./scripts/e2e.sh`: **E2E OK, exit 0** (deploy, canary makes proof #0, trader refuses the quote-dodging hook, ENS setup uses the real HookWatch from `HOOKWATCH_ADDRESS`, keeper writes `lastProof=` empty for the clean hook and `0` for the flagged one, lookup by name works, trader then reports source `ens+onchain`). The run left `deployments/11155111.json` byte-identical (pinned fork block).
+- `./scripts/e2e.sh`: **E2E OK, exit 0** (deploy, canary makes proof #0, trader refuses the quote-dodging hook, ENS setup uses the real Hook Radar router from `HOOKWATCH_ADDRESS`, keeper writes `lastProof=` empty for the clean hook and `0` for the flagged one, lookup by name works, trader then reports source `ens+onchain`). The run left `deployments/11155111.json` byte-identical (pinned fork block).
 
 ## Per finding
 
@@ -23,7 +23,7 @@ Reviewer: review sub-agent (read only, except this file). Date: 2026-12-05. Chec
 | M4 | partly | Unchanged hooks now cost zero writes (`ens/src/keeper.ts:283-297`, test checks keeper nonce unchanged). Not done: sync is still over all `hooksSeen` every run (reads grow without bound), and an attacker can still make the keeper pay one registration + one multicall per throwaway hook, and one rewrite per tiny swap (each swap changes `cleanTrades`, so the record "changed"). Only a cost issue on a paid network. |
 | M5 | not fixed | `deployments/11155111.json` keeps its name; `e2e.sh:27` prints "local fork, not live Sepolia" but the file, `agents/src/config.ts:12` and `ens/src/setup.ts:60` still present it as the Sepolia deployment. Also see N2: the folder is not committed at all. |
 | M6 | partly: code and docs fixed, README part not done | `ens/src/records.ts:31-32` `CLEAN_GUARANTEE` in both `agent-context` strings (`keeper.ts:121`, `setup.ts:111`); ranking no longer uses `cleanTrades` (`agentB.ts:82-93`); `docs/ARCHITECTURE.md:11-17`. No README yet, so "top half of the README" is still open. |
-| M7 | partly: ARCHITECTURE.md fixed, README part not done | `docs/ARCHITECTURE.md:12-14` ("paid Hook Watch less than its own quote ... not proof of intent", per-router fees). No README. |
+| M7 | partly: ARCHITECTURE.md fixed, README part not done | `docs/ARCHITECTURE.md:12-14` ("paid Hook Radar less than its own quote ... not proof of intent", per-router fees). No README. |
 | L1 | fixed | renamed to `poolStateUnchanged` everywhere in `forensics/src` and tests; caveats in `forensics/NOTES.md:98-120` and a per-result note in `forensics/src/replay.ts:299-301` |
 | L2 | fixed | `forensics/NOTES.md:14`; tests run. No root install script (optional). |
 | L3 | fixed | `contracts/src/HookWatch.sol:111,240` use solmate `SafeTransferLib`. (No test with a no-return token, low risk.) |
@@ -33,11 +33,11 @@ Reviewer: review sub-agent (read only, except this file). Date: 2026-12-05. Chec
 ## Known item: fallback explanation wording — confirmed, and slightly worse than described
 
 `agents/src/llm.ts:105-109` (`deterministicExplanation`, used with `--no-llm` or when the LLM fails):
-- "The choice came from on-chain Hook Watch records" is wrong when the flag came from ENS (`status.source` can be `ens`).
-- New since the M2 fix: "It skipped X because Hook Watch has recorded a shortfall there" is also said for pools refused because **the quote reverted**, which have no recorded shortfall. That is a false accusation in the printed narration.
-- Fix: pass each refused pool's reason (`refusalReason`) and source into `deterministicExplanation`, e.g. "skipped A (flagged, read from ENS), B (quote reverted)", and say "from Hook Watch records (on-chain or their ENS mirror)".
+- "The choice came from on-chain Hook Radar records" is wrong when the flag came from ENS (`status.source` can be `ens`).
+- New since the M2 fix: "It skipped X because Hook Radar has recorded a shortfall there" is also said for pools refused because **the quote reverted**, which have no recorded shortfall. That is a false accusation in the printed narration.
+- Fix: pass each refused pool's reason (`refusalReason`) and source into `deterministicExplanation`, e.g. "skipped A (flagged, read from ENS), B (quote reverted)", and say "from Hook Radar records (on-chain or their ENS mirror)".
 
-Seen live in the e2e log, step 6: source is `ens+onchain`, yet the narration says "The choice came from on-chain Hook Watch records".
+Seen live in the e2e log, step 6: source is `ens+onchain`, yet the narration says "The choice came from on-chain Hook Radar records".
 
 ## New issues from the fixes (most severe first)
 

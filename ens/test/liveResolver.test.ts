@@ -37,7 +37,7 @@ describe('live resolver guards', () => {
 
 describe('fork: wildcard resolver answers live', () => {
   test(
-    'unregistered + registered hook names resolve from HookWatch, and a swap changes the answer',
+    'unregistered + registered hook names resolve from Hook Radar, and a swap changes the answer',
     async () => {
       const result = await runForkResolver({
         rpcUrl: anvil.rpcUrl,

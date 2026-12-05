@@ -1,4 +1,4 @@
-// ENSv2 deployment + Hook Watch namespace configuration.
+// ENSv2 deployment + Hook Radar namespace configuration.
 //
 // Contract addresses are from the official Sepolia (ENSv2) table:
 // https://docs.ens.domains/learn/deployments#sepolia-ensv2
@@ -28,7 +28,7 @@ export const ENS_SEPOLIA = {
 
 const strip = (name: string) => name.toLowerCase().replace(/^0x/, '')
 
-/** Root name Hook Watch registers. On a fresh Sepolia fork `hookwatch.eth` is free. */
+/** Root name Hook Radar registers. On a fresh Sepolia fork `hookwatch.eth` is free. */
 export const ROOT_NAME = (process.env.HOOKWATCH_ROOT ?? 'hookwatch.eth').toLowerCase()
 
 /** The subtree that holds one label per hook (resolver records + reserved tokens). */
@@ -88,7 +88,7 @@ export const REGISTRY_ROLE = {
 /** Every regular role plus every admin role (docs use this for fresh proxies). */
 export const ALL_ROLES = 0x1111111111111111111111111111111111111111111111111111111111111111n
 
-/** Hook Watch text-record keys mirrored into ENS. */
+/** Hook Radar text-record keys mirrored into ENS. */
 export const RECORD_KEYS = {
   status: 'hookwatch.status',
   clean: 'hookwatch.clean',

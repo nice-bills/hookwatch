@@ -49,7 +49,7 @@ const isLocal = (() => {
 const localTest = isLocal && deployment ? test : test.skip;
 
 localTest(
-  "anvil fork: a Report-mode swap through the deployed HookWatch returns a receipt verdict",
+  "anvil fork: a Report-mode swap through the deployed Hook Radar returns a receipt verdict",
   async () => {
     const dep = deployment!;
     const client = createRpcClient(rpcUrl!);

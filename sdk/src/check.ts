@@ -115,7 +115,7 @@ export function mergeVerdict(
  * Check a hook before routing through it.
  *
  * Reads the ENS mirror (`<hook>.hooks.hookwatch.eth`) and the on-chain record, and
- * returns one verdict. `unknown` means Hook Watch has never seen the hook: it is not
+ * returns one verdict. `unknown` means Hook Radar has never seen the hook: it is not
  * a clean bill of health. One failed source is tolerated when the other answers.
  */
 export async function checkHook(hook: string, opts: CheckHookOptions = {}): Promise<HookCheck> {
@@ -147,7 +147,7 @@ export async function checkHook(hook: string, opts: CheckHookOptions = {}): Prom
     const detail = (error as Error)?.message?.split("\n")[0] ?? String(error);
     if (!ens) {
       throw new Error(
-        `cannot read Hook Watch record for ${address} at ${hookWatch} via ${rpcUrl}: ${detail}`,
+        `cannot read Hook Radar record for ${address} at ${hookWatch} via ${rpcUrl}: ${detail}`,
       );
     }
     warn(`[hookwatch] on-chain read failed for ${address}; using ENS only: ${detail}`);

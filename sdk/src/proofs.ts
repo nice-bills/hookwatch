@@ -24,7 +24,7 @@ export async function getProof(
   return readProof(client, opts.hookWatch ?? defaultHookWatch(), BigInt(proofId));
 }
 
-/** Read every shortfall proof Hook Watch has recorded, oldest first. */
+/** Read every shortfall proof Hook Radar has recorded, oldest first. */
 export async function listProofs(opts: ListProofsOptions = {}): Promise<ShortfallProof[]> {
   const client = opts.publicClient ?? createRpcClient(opts.rpcUrl ?? defaultRpcUrl());
   const hookWatch = opts.hookWatch ?? defaultHookWatch();

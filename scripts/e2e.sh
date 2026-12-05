@@ -37,11 +37,11 @@ for _ in $(seq 1 60); do cast block-number --rpc-url "$RPC" >/dev/null 2>&1 && b
 
 step() { printf '\n=== %s ===\n' "$1"; }
 
-step "1. deploy tokens, hooks, pools, HookWatch"
+step "1. deploy tokens, hooks, pools, Hook Radar"
 forge script contracts/script/Deploy.s.sol:DeployScript --rpc-url "$RPC" --broadcast \
   --private-key "$ANVIL_KEY" --out out-e2e --cache-path cache-e2e >"$LOG_DIR/deploy.log" 2>&1
 HW=$(jq -r .hookWatch deployments/11155111.json)
-echo "HookWatch $HW (local fork, not live Sepolia)"
+echo "Hook Radar $HW (local fork, not live Sepolia)"
 
 (cd agents && bun install --silent >/dev/null)
 (cd ens && bun install --silent >/dev/null)

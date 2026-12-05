@@ -8,7 +8,7 @@ export const DEFAULT_LLM_MODEL = "deepseek-ai/DeepSeek-V4.1-Flash";
 export const DEFAULT_KEY_PATH = join(homedir(), ".config/dphn/key");
 
 const SYSTEM_PROMPT = [
-  "You are the narrator for Hook Watch, a Uniswap v4 swap router that proves whether a hook",
+  "You are the narrator for Hook Radar, a Uniswap v4 swap router that proves whether a hook",
   "paid what the official quoter promised. The deterministic code has already made the routing",
   "decision; your only job is to explain it in plain English for a non-expert trader.",
   "Use 3 to 5 short sentences. Do not invent numbers, do not recommend a different action,",
@@ -155,7 +155,7 @@ export function deterministicExplanation(decision: {
     (entry) => entry.reason.startsWith("flagged") && entry.source?.includes("ens"),
   );
   const source = usedEns
-    ? "The choice came from Hook Watch records, read from ENS + on-chain records, not from a price guess."
-    : "The choice came from on-chain Hook Watch records, not from a price guess.";
+    ? "The choice came from Hook Radar records, read from ENS + on-chain records, not from a price guess."
+    : "The choice came from on-chain Hook Radar records, not from a price guess.";
   return `The trade was routed through ${decision.chosen}.${skipped} ${source}`;
 }

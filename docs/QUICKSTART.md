@@ -1,4 +1,4 @@
-# Hook Watch quickstart
+# Hook Radar quickstart
 
 Five minutes from zero to a guarded swap. Everything here is Sepolia (chain id
 `11155111`) or a local fork of it. There is no mainnet deployment; writes to chain
@@ -37,7 +37,7 @@ const verdict = await checkHook(hook, {
 if (verdict.status !== "clean") throw new Error(`refusing ${name}: ${verdict.status}`);
 ```
 
-`status` is `clean`, `flagged`, or **`unknown`**. `unknown` means Hook Watch has no
+`status` is `clean`, `flagged`, or **`unknown`**. `unknown` means Hook Radar has no
 record for that hook; it is not a clean bill of health. `source` says whether the
 verdict came from ENS, the on-chain record, or both.
 
@@ -49,7 +49,7 @@ bun sdk/bin/hookwatch.ts check 0x191339C561F3cd9e05e71C235859467F3d544044 \
 # or: hookwatch check <hook> --json
 ```
 
-## 3. Swap through Hook Watch in Protect mode
+## 3. Swap through Hook Radar in Protect mode
 
 ```ts
 import { guardedSwap } from "@hookwatch/sdk";

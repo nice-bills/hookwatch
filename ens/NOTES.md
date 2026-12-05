@@ -1,10 +1,10 @@
-# Lane `ens` — ENSv2 names for Hook Watch hooks
+# Lane `ens` — ENSv2 names for Hook Radar hooks
 
 Status: **works end-to-end on a local anvil fork of Ethereum Sepolia.** No real
 network deployment was made (no keys/funds/public deploy), and nothing outside
 `ens/` was edited.
 
-Every hook Hook Watch has seen gets an ENSv2 name:
+Every hook Hook Radar has seen gets an ENSv2 name:
 
 ```
 <hook address lowercase, no 0x>.hooks.hookwatch.eth
@@ -30,7 +30,7 @@ Watch and the naming scheme.
 ./run-spike.sh                  # starts a throwaway anvil fork on :8548, runs the spike, kills anvil
 bun test                        # 22 tests; starts its own anvil fork if :8548 is free, stops it
 bun src/setup.ts                # full local setup on an anvil already on :8548; mirrors the real
-                                # HookWatch named in ../deployments/11155111.json (or HOOKWATCH_ADDRESS)
+                                # Hook Radar router named in ../deployments/11155111.json (or HOOKWATCH_ADDRESS)
 bun src/keeper.ts               # sync every hook in hooksSeen() into ENS
 bun src/keeper.ts 0x<40 hex>    # sync one hook
 bun src/lookup.ts 0x<40 hex>    # agent-side lookup (exit 2 when the hook has no ENS record)
@@ -63,8 +63,8 @@ Acceptance output of the spike ends with:
 | `HOOKWATCH_NAMESPACE` | `hooks.<root>` | subtree name |
 | `OWNER_PRIVATE_KEY` | anvil key 0 | registrar/root owner |
 | `KEEPER_PRIVATE_KEY` | anvil key 1 | keeper (ROLE_SET_TEXT + ROLE_REGISTRAR) |
-| `HOOKWATCH_ADDRESS` | — | override HookWatch address (real router, no mock seed) |
-| `HOOKWATCH_FROM_BLOCK` | `0` | first block the keeper scans for `ShortfallRecorded`; set it to the HookWatch deploy block on a real network |
+| `HOOKWATCH_ADDRESS` | — | override Hook Radar address (real router, no mock seed) |
+| `HOOKWATCH_FROM_BLOCK` | `0` | first block the keeper scans for `ShortfallRecorded`; set it to the Hook Radar deploy block on a real network |
 | `HOOKWATCH_LOG_CHUNK` | `50000` | `eth_getLogs` range size (lower it if the RPC caps ranges lower) |
 | `ENS_RESOLVER`, `ENS_HOOKS_REGISTRY`, `ENS_HOOK_REGISTRY` | from `deployments.local.json` | address overrides |
 | `ENS_DEPLOYMENTS` | `deployments.local.json` | deployment file path |
@@ -102,7 +102,7 @@ Acceptance output of the spike ends with:
    No proof is written as `""`, never as proof id `0`.
 4. **Agent lookup** (`src/lookup.ts`) — `lookupHookStatus(hook)` and
    `isHookFlagged(hook)`, exported for the agents lane. One ENS lookup, no
-   HookWatch RPC needed.
+   Hook Radar RPC needed.
 
 ## ENSv2 contracts and functions that worked
 
@@ -155,7 +155,7 @@ keeper's key list) are read like any other text record.
   the fork's Sepolia state at block ~12,275,134, and the spike registers it there,
   but registering it for real needs ETH/USDC, a real key, and an explicit
   go-ahead (project rules). The keeper therefore currently points at a fork.
-- `findLastProof` needs an RPC that can serve `eth_getLogs` back to the HookWatch
+- `findLastProof` needs an RPC that can serve `eth_getLogs` back to the Hook Radar
   deploy block (or to `HOOKWATCH_FROM_BLOCK`). A pruned anvil fork only keeps the
   blocks around its fork point; the keeper shrinks the query until it fits and
   stops below it, which is fine for the demo (proofs are recent). On a real
@@ -172,7 +172,7 @@ keeper's key list) are read like any other text record.
 - `lookup.ts` assumes the Sepolia ENSv2 deployment exists at the RPC (a fork of
   Sepolia or the real chain). Pointing it at an empty anvil will return `null`.
 - Architecture limitation from `docs/ARCHITECTURE.md`: "clean" means clean when
-  swapped through Hook Watch; a hook can still behave honestly for this router.
+  swapped through Hook Radar; a hook can still behave honestly for this router.
 
 ## Files
 
@@ -213,8 +213,8 @@ keeper's key list) are read like any other text record.
   wrote. Test: a second `syncAll` leaves the keeper nonce unchanged.
 - **M6 — the limit is in the agent-context.** Both `agent-context` bodies (keeper
   and `records.ts`, plus the root record) end with: "clean = paid what the Quoter
-  promised on trades through Hook Watch. A hook can treat other routers
-  differently; route through Hook Watch in Protect mode to get the guarantee."
+  promised on trades through Hook Radar. A hook can treat other routers
+  differently; route through Hook Radar in Protect mode to get the guarantee."
 
 Acceptance after the fixes: `bun test` 29 pass / 0 fail; `./run-spike.sh` exit 0
 (`[spike] SUCCESS`).
@@ -287,6 +287,6 @@ first run scans the registry's `Registered` logs (full history, then the last
 200k blocks); if an old identity is not visible on a pruned RPC, pin it with
 `CANARY_AGENT_ID` / `TRADER_AGENT_ID` or let the lane register a new one.
 
-Root records: `hookwatch.router` (HookWatch address), `hookwatch.chain` =
+Root records: `hookwatch.router` (Hook Radar address), `hookwatch.chain` =
 `11155111`, `url`, `description`, and an `agent-context` that explains the
 `<hook>.hooks.hookwatch.eth` lookup and the refuse-if-flagged rule.

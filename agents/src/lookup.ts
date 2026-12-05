@@ -43,9 +43,9 @@ export type HookStatusLookupOptions = {
 /**
  * The traders' pluggable trust lookup:
  *  1. if the hook has an ENS name and a text getter, read `hookwatch.status`;
- *  2. always read the on-chain HookWatch record as the fallback;
+ *  2. always read the on-chain Hook Radar record as the fallback;
  *  3. refuse if either source says flagged (a clean ENS record cannot override a
- *     shortfall that Hook Watch itself recorded).
+ *     shortfall that Hook Radar itself recorded).
  */
 export function createHookStatusLookup(opts: HookStatusLookupOptions): LookupHookStatus {
   return async (hook: Address): Promise<HookStatus> => {

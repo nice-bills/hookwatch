@@ -115,7 +115,7 @@ export interface SetupOptions {
   /** Seed MockHookWatch and run the keeper (default true). */
   seed?: boolean
   /**
-   * Which router to mirror: an address (the real HookWatch) or `'mock'` (deploy
+   * Which router to mirror: an address (the real Hook Radar router) or `'mock'` (deploy
    * and seed MockHookWatch). Default: HOOKWATCH_ADDRESS, then the repo
    * deployment file, then the mock.
    */
@@ -140,14 +140,14 @@ export interface SetupOptions {
 }
 
 export interface ResolvedRouter {
-  /** Address of the real HookWatch, when one was resolved. */
+  /** Address of the real Hook Radar router, when one was resolved. */
   address?: Address
   /** True when setup should deploy and seed MockHookWatch. */
   mock: boolean
   source: 'option' | 'env' | 'deployment' | 'mock'
 }
 
-/** Read the real HookWatch address the deploy lane recorded, if any. */
+/** Read the real Hook Radar address the deploy lane recorded, if any. */
 export function hookWatchFromDeployment(file = REPO_DEPLOYMENT_FILE): Address | undefined {
   if (!existsSync(file)) return undefined
   try {
@@ -242,22 +242,22 @@ export async function provision(opts: SetupOptions = {}): Promise<LocalSetup> {
   const [rootLabel, ...rest] = ROOT_NAME.split('.')
   if (!rootLabel || rest.join('.') !== 'eth') throw new Error(`HOOKWATCH_ROOT must be a 2LD .eth name, got ${ROOT_NAME}`)
 
-  // Router to mirror: the real HookWatch from HOOKWATCH_ADDRESS or the repo
+  // Router to mirror: the real Hook Radar router from HOOKWATCH_ADDRESS or the repo
   // deployment record; MockHookWatch only for the fork path.
   const router = resolveHookWatch(opts)
   let hookwatch: Address
   if (!router.mock && router.address) {
-    await expectContract(client, router.address, `HookWatch (${router.source})`)
+    await expectContract(client, router.address, `Hook Radar (${router.source})`)
     hookwatch = router.address
-    log(`[setup] using HookWatch ${hookwatch} (${router.source}); no mock seed data`)
+    log(`[setup] using Hook Radar ${hookwatch} (${router.source}); no mock seed data`)
   } else {
     if (live) {
       throw new Error(
-        'no HookWatch deployment found: set HOOKWATCH_ADDRESS or add hookWatch to deployments/11155111.json (live mode never deploys the mock)',
+        'no Hook Radar deployment found: set HOOKWATCH_ADDRESS or add hookWatch to deployments/11155111.json (live mode never deploys the mock)',
       )
     }
     hookwatch = await deployMockHookWatch(ctx)
-    log(`[setup] MockHookWatch ${hookwatch} (no HookWatch deployment found; tests only)`)
+    log(`[setup] MockHookWatch ${hookwatch} (no Hook Radar deployment found; tests only)`)
   }
 
   // 1. Per-account PermissionedResolver (deterministic, reused on a re-run).
