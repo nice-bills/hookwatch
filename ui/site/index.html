@@ -24,13 +24,8 @@
       <svg class="mark" viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="6"/><path d="M6 18a12 12 0 0 1 12-12M9.5 18a8.5 8.5 0 0 1 8.5-8.5M13 18a5 5 0 0 1 5-5"/><circle cx="18" cy="18" r="1.8"/></svg>
       <span>Hook&nbsp;Radar</span>
     </a>
-    <div class="nav-links">
-      <a href="#console">Lookup</a>
-      <a href="#features">How it works</a>
-      <a href="#dev">Developers</a>
-    </div>
     <div class="nav-end">
-      <a class="live" href="https://sepolia.etherscan.io/address/0x4d8Cec2Cb392CcE18bb3322461e7F42102F7b732" target="_blank" rel="noopener" aria-label="Sepolia router on Etherscan">
+      <a class="live" href="https://sepolia.etherscan.io/address/0x4d8Cec2Cb392CcE18bb3322461e7F42102F7b732" target="_blank" rel="noopener" aria-label="Live on Sepolia, router on Etherscan">
         <i aria-hidden="true"></i><span class="mono" data-head aria-live="off">Sepolia</span>
       </a>
       <a class="btn lime sm" href="#console">Look up a hook</a>
@@ -39,7 +34,6 @@
 </header>
 
 <main id="top">
-  <!-- Hero -->
   <section class="hero" aria-labelledby="h-hero">
     <div class="wrap">
       <h1 id="h-hero" class="mega" data-words>
@@ -47,172 +41,99 @@
         <span>Just live</span> <span class="l">proof</span>
         <span>for every</span> <span class="l">Uniswap v4 hook</span>
       </h1>
-      <p class="lede" data-enter>Hook Radar checks each swap against the price it was quoted, writes a proof on chain when a hook pays less, and publishes every hook’s record at its ENS name.</p>
+      <p class="lede" data-enter>See if a hook paid what it quoted. Proven on chain.</p>
       <div class="actions" data-enter>
         <a class="btn lime" href="#console">Look up a hook</a>
         <a class="btn white" data-hero-proof href="https://sepolia.etherscan.io/address/0x4d8Cec2Cb392CcE18bb3322461e7F42102F7b732" target="_blank" rel="noopener">See the latest proof</a>
-        <a class="ulink" href="#dev">Developer kit <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 11 11 5M6 5h5v5"/></svg></a>
       </div>
     </div>
 
-    <!-- Product shot: the live console -->
-    <div class="wrap wide">
-      <div class="console" id="console" data-enter aria-labelledby="h-console">
-        <aside class="side">
-          <div class="side-head">
-            <b>hookradar</b>
-            <span class="chips-row"><span class="pill"><i class="eth" aria-hidden="true"></i>Sepolia</span><span class="pill">Testnet</span></span>
-          </div>
-          <p class="side-label mono">Hooks seen</p>
-          <ul class="seen" data-seen>
-            <li class="seen-skel"></li><li class="seen-skel"></li>
-          </ul>
-          <p class="side-label mono">Router</p>
-          <a class="side-link mono" href="https://sepolia.etherscan.io/address/0x4d8Cec2Cb392CcE18bb3322461e7F42102F7b732" target="_blank" rel="noopener">0x4d8C…b732 ↗</a>
-        </aside>
-
-        <div class="main">
-          <div class="main-head">
-            <h2 id="h-console">Look up any hook</h2>
-            <span class="livetag"><i aria-hidden="true"></i>Live</span>
-          </div>
-          <p class="main-sub">By address or ENS name. Read from Sepolia as you type.</p>
-
-          <form class="cli-form" data-lookup-form>
-            <label class="sr" for="q">Hook address or ENS name</label>
-            <span class="prompt mono" aria-hidden="true">$ hookwatch check</span>
-            <input id="q" class="mono" name="q" autocomplete="off" autocapitalize="off" spellcheck="false"
-                   placeholder="0x… or name.eth" enterkeyhint="go">
-            <button class="btn lime sm" type="submit">Check</button>
-          </form>
-          <div class="chips" role="group" aria-label="Examples">
-            <button type="button" class="chip" data-example="191339c561f3cd9e05e71c235859467f3d544044.hooks.hookwatch.eth">planted hook</button>
-            <button type="button" class="chip" data-example="0xFe0f9f28128bFcbb1f4E3da46A68Faa510490044">honest hook</button>
-            <button type="button" class="chip" data-example="random">never seen</button>
-          </div>
-
-          <div class="main-grid">
-            <output class="result" data-result aria-live="polite">
-              <p class="idle mono">Pick an example or paste an address.</p>
-            </output>
-            <div class="activity">
-              <p class="side-label mono">Recent guarded swaps</p>
-              <ul class="act-list mono" data-runs>
-                <li class="act-skel"></li><li class="act-skel"></li><li class="act-skel"></li><li class="act-skel"></li>
-              </ul>
-            </div>
-          </div>
+    <div class="wrap">
+      <div class="console" id="console" data-enter>
+        <form class="cli-form" data-lookup-form>
+          <label class="sr" for="q">Hook address or ENS name</label>
+          <span class="prompt mono" aria-hidden="true">$ check</span>
+          <input id="q" class="mono" name="q" autocomplete="off" autocapitalize="off" spellcheck="false"
+                 placeholder="0x… or name.eth" enterkeyhint="go">
+          <button class="btn lime sm" type="submit">Check</button>
+        </form>
+        <div class="chips" role="group" aria-label="Examples">
+          <button type="button" class="chip" data-example="191339c561f3cd9e05e71c235859467f3d544044.hooks.hookwatch.eth">planted hook</button>
+          <button type="button" class="chip" data-example="0xFe0f9f28128bFcbb1f4E3da46A68Faa510490044">honest hook</button>
+          <button type="button" class="chip" data-example="random">never seen</button>
         </div>
+        <output class="result" data-result aria-live="polite">
+          <p class="idle mono">Pick an example or paste an address.</p>
+        </output>
       </div>
     </div>
   </section>
 
-  <!-- Stats band -->
   <section class="band-sec" aria-label="Live numbers">
     <div class="wrap">
-      <div class="band" data-reveal>
-        <p class="band-copy">Every number on this page is read from the Sepolia router and its ENS resolver when you load it.</p>
-        <div class="stats">
-          <div class="stat"><span class="arrow" aria-hidden="true">↘</span><p class="mono">Guarded swaps</p><b class="mega-num" data-stat="swaps">—</b></div>
-          <div class="stat"><span class="arrow" aria-hidden="true">↘</span><p class="mono">Shortfall proofs</p><b class="mega-num" data-stat="proofs">—</b></div>
-          <div class="stat"><span class="arrow" aria-hidden="true">↘</span><p class="mono">Worst gap</p><b class="mega-num" data-stat="gap">—</b></div>
-        </div>
+      <div class="stats" data-reveal>
+        <div class="stat"><p class="mono">Shortfall proofs</p><b class="mega-num" data-stat="proofs">—</b></div>
+        <div class="stat"><p class="mono">Worst gap</p><b class="mega-num" data-stat="gap">—</b></div>
+        <div class="stat"><p class="mono">Base hooks that shorted</p><b class="mega-num" data-stat="base">—</b></div>
       </div>
     </div>
   </section>
 
-  <!-- Features bento -->
   <section class="feat" id="features" aria-labelledby="h-feat">
     <div class="wrap">
-      <div class="sec-head">
-        <h2 id="h-feat" class="big" data-reveal>How the<br>radar works</h2>
-        <p data-reveal>A router that checks the payout inside the swap, a name for every hook, and agents that read the name before they trade.</p>
-      </div>
-
+      <h2 id="h-feat" class="big" data-reveal>How it works</h2>
       <div class="bento">
-        <article class="card w2" data-reveal>
-          <h3>Proof inside<br>the swap</h3>
-          <p>The router asks the Quoter, runs the swap, and compares. A gap becomes a proof on chain.</p>
+        <article class="card" data-reveal>
+          <h3>Checked in the swap</h3>
+          <p>Paid less than quoted? That’s a proof on chain.</p>
           <div class="ui gauge" data-gauge>
             <div class="g-row"><span>Quoted</span><b class="mono" data-g-quoted>—</b></div>
             <div class="bar"><i class="fill q"></i></div>
             <div class="g-row"><span>Paid</span><b class="mono red" data-g-paid>—</b></div>
             <div class="bar"><i class="fill p"></i><i class="gap"></i></div>
-            <a class="g-foot mono" data-g-foot target="_blank" rel="noopener">reading proof…</a>
           </div>
         </article>
 
         <article class="card" data-reveal>
-          <h3>A name for<br>every hook</h3>
-          <p>Any ENS client can read a hook’s status. No SDK needed.</p>
-          <ul class="ui recs-mini mono" data-mini-recs>
-            <li><span>hookwatch.status</span><b>…</b></li>
-            <li><span>hookwatch.shortfalls</span><b>…</b></li>
-            <li><span>hookwatch.worst-gap-bps</span><b>…</b></li>
-          </ul>
+          <h3>A name for every hook</h3>
+          <p>Its ENS name says clean or flagged.</p>
+          <div class="ui namecard">
+            <p class="mono nm" data-mini-name>…hooks.hookwatch.eth</p>
+            <b class="mono nm-status" data-mini-status>…</b>
+          </div>
         </article>
 
         <article class="card" data-reveal>
-          <h3>Agents that<br>walk away</h3>
-          <p>The trader read “flagged” and swapped through a clean pool instead.</p>
-          <ol class="ui steps mono">
-            <li><i class="dot bad"></i><span data-s1>canary caught a gap</span><a data-s1-tx target="_blank" rel="noopener"></a></li>
-            <li><i class="dot"></i><span data-s2>trader read the name</span><a data-s2-link target="_blank" rel="noopener"></a></li>
-            <li><i class="dot ok"></i><span data-s3>swapped a clean pool</span><a data-s3-tx target="_blank" rel="noopener"></a></li>
-          </ol>
-        </article>
-
-        <article class="card w2" data-reveal>
-          <h3>Base mainnet<br>replay</h3>
-          <p><b data-base-short>0</b> of <b data-base-hooks>159</b> hooks shorted the pool across <b data-base-swaps>476</b> real swaps. Information, not proof.</p>
+          <h3>Agents walk away</h3>
+          <p>Our trader read “flagged” and took a clean pool.</p>
           <div class="ui">
-            <canvas class="dither" data-dither width="640" height="48" aria-hidden="true"></canvas>
-            <p class="legend mono"><span><i class="sw clean"></i><b data-base-clean>72</b> clean</span><span><i class="sw unk"></i><b data-base-unknown>87</b> could not be checked</span></p>
+            <a class="txlink mono" data-agent-tx target="_blank" rel="noopener">reading…</a>
           </div>
         </article>
       </div>
     </div>
   </section>
 
-  <!-- Developers -->
   <section class="dev" id="dev" aria-labelledby="h-dev">
     <div class="wrap">
-      <div class="sec-head">
-        <h2 id="h-dev" class="big" data-reveal>Built for<br>developers</h2>
-        <p data-reveal>One call before every swap. Use the SDK, the command line, or plain ENS from any client.</p>
-      </div>
+      <h2 id="h-dev" class="big" data-reveal>One check before every swap</h2>
       <div class="codebox" data-reveal>
-        <div class="tabs" role="tablist" aria-label="Code examples">
-          <span class="tab-ind" aria-hidden="true"></span>
-          <button role="tab" class="tab" aria-selected="true" aria-controls="code-sdk" id="t-sdk">TypeScript</button>
-          <button role="tab" class="tab" aria-selected="false" aria-controls="code-cli" id="t-cli" tabindex="-1">CLI</button>
-          <button role="tab" class="tab" aria-selected="false" aria-controls="code-ens" id="t-ens" tabindex="-1">Any ENS client</button>
-          <button class="copy mono" type="button" data-copy>Copy</button>
-        </div>
-<pre class="code mono" role="tabpanel" id="code-sdk" aria-labelledby="t-sdk"><span class="k">import</span> { checkHook } <span class="k">from</span> <span class="s">"@hookwatch/sdk"</span>;
+        <button class="copy mono" type="button" data-copy="code">Copy</button>
+<pre class="code mono" data-code><span class="k">import</span> { checkHook } <span class="k">from</span> <span class="s">"@hookwatch/sdk"</span>;
 
 <span class="k">const</span> v = <span class="k">await</span> checkHook(hook);
-<span class="k">if</span> (v.status !== <span class="s">"clean"</span>) refuse(v.ensName);</pre>
-<pre class="code mono" role="tabpanel" id="code-cli" aria-labelledby="t-cli" hidden><span class="c">$</span> hookwatch check 0x191339C561F3cd9e05e71C235859467F3d544044
-
-<span class="c">status        </span><span class="r" data-cli="status">…</span>
-<span class="c">shortfalls    </span><span data-cli="shortfalls">…</span>
-<span class="c">worst gap     </span><span data-cli="gap">…</span>
-<span class="c">last proof    </span><span data-cli="proof">…</span></pre>
-<pre class="code mono" role="tabpanel" id="code-ens" aria-labelledby="t-ens" hidden><span class="k">const</span> name = <span class="s">`${hook.slice(2).toLowerCase()}.hooks.hookwatch.eth`</span>;
-<span class="k">const</span> status = <span class="k">await</span> client.getEnsText({ name, key: <span class="s">"hookwatch.status"</span> });
-<span class="c">// "clean" | "flagged" | "unknown"</span></pre>
+<span class="k">if</span> (v.status !== <span class="s">"clean"</span>) refuse();</pre>
       </div>
     </div>
   </section>
 
-  <!-- Close -->
-  <section class="close" aria-labelledby="h-close">
+  <section class="ai" id="ai" aria-labelledby="h-ai">
     <div class="wrap">
-      <h2 id="h-close" class="close-line mono" data-reveal>Check a hook before you swap through it.</h2>
-      <div class="actions center" data-reveal>
-        <a class="btn lime" href="#console">Look up a hook</a>
-        <a class="btn ghost" href="https://sepolia.app.ens.domains/hookwatch.eth" target="_blank" rel="noopener">hookwatch.eth on ENS ↗</a>
+      <h2 id="h-ai" class="big" data-reveal>Ask from your <span class="l">AI chatbot</span></h2>
+      <p class="ai-line" data-reveal>Add Hook Radar to Claude in one line.</p>
+      <div class="cmd" data-reveal>
+        <code class="mono" data-cmd>claude mcp add --transport http hookradar https://hookradar-mcp.onrender.com/mcp</code>
+        <button class="btn lime sm" type="button" data-copy="cmd">Copy</button>
       </div>
     </div>
   </section>
@@ -223,11 +144,9 @@
     <a class="brand" href="#top"><svg class="mark" viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" rx="6"/><path d="M6 18a12 12 0 0 1 12-12M9.5 18a8.5 8.5 0 0 1 8.5-8.5M13 18a5 5 0 0 1 5-5"/><circle cx="18" cy="18" r="1.8"/></svg><span>Hook&nbsp;Radar</span></a>
     <div class="foot-links mono">
       <a href="https://sepolia.etherscan.io/address/0x4d8Cec2Cb392CcE18bb3322461e7F42102F7b732" target="_blank" rel="noopener">Router ↗</a>
-      <a href="https://sepolia.etherscan.io/address/0xb8fc194b3912744c5fe21f10e61cf23d114aa996" target="_blank" rel="noopener">Resolver ↗</a>
       <a href="https://sepolia.app.ens.domains/hookwatch.eth" target="_blank" rel="noopener">hookwatch.eth ↗</a>
-      <a href="https://sepolia.app.ens.domains/trader.hookwatch.eth" target="_blank" rel="noopener">trader.hookwatch.eth ↗</a>
     </div>
-    <span class="dim mono">Sepolia testnet only</span>
+    <span class="dim mono">Sepolia testnet</span>
   </div>
 </footer>
 </body>

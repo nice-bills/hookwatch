@@ -11,7 +11,6 @@ import {
   readLatestProof,
   readRuns,
   short,
-  type BaseScan,
   type Lookup,
   type Run,
 } from "./chain.ts";
@@ -27,15 +26,6 @@ const esc = (s: string) =>
 const txUrl = (h: string) => `${ETHERSCAN}/tx/${h}`;
 const ensApp = (name: string) => `https://sepolia.app.ens.domains/${name}`;
 const nf = new Intl.NumberFormat("en-US");
-const ZERO = /^0x0{40}$/i;
-
-function hookLabel(addr: string): string {
-  const a = addr.toLowerCase();
-  if (a === KNOWN.planted.toLowerCase()) return "planted hook";
-  if (a === KNOWN.honest.toLowerCase()) return "honest hook";
-  if (ZERO.test(a)) return "no-hook pool";
-  return short(addr);
-}
 
 /* ── Entrance: headline word by word, then lede, actions, console ── */
 document.documentElement.classList.add("js");
@@ -50,7 +40,7 @@ $$("[data-enter]").forEach((el, i) => el.style.setProperty("--i", String(i)));
 const fontsReady = Promise.race([document.fonts?.ready ?? Promise.resolve(), new Promise((r) => setTimeout(r, 900))]);
 fontsReady.then(() => requestAnimationFrame(() => document.body.classList.add("ready")));
 
-/* ── Rolling digits for the block number: only changed digits slide in ── */
+/* ── Live block number: only the digits that changed roll in ── */
 function rollText(el: HTMLElement, next: string) {
   const prev = el.dataset.v ?? "";
   el.dataset.v = next;
@@ -68,13 +58,11 @@ function rollText(el: HTMLElement, next: string) {
     }),
   );
 }
-
 const live = $(".live")!;
 const headEl = $("[data-head]")!;
 async function tickHead() {
   try {
-    const head = await readHead();
-    rollText(headEl, `#${nf.format(Number(head))}`);
+    rollText(headEl, `#${nf.format(Number(await readHead()))}`);
     live.classList.add("on");
     live.classList.remove("off");
   } catch {
@@ -85,7 +73,7 @@ async function tickHead() {
 tickHead();
 setInterval(() => document.visibilityState === "visible" && tickHead(), 12_000);
 
-/* ── Count-up for the stats band, started when it scrolls into view ── */
+/* ── Helpers: count-up and run-once-when-visible ── */
 function countUp(el: HTMLElement, to: number, fmt: (n: number) => string, ms = 1100) {
   if (reduce.matches) {
     el.textContent = fmt(to);
@@ -112,41 +100,37 @@ function whenSeen(el: Element, fn: () => void, threshold = 0.35) {
 const runsP = readRuns();
 const proofP = readLatestProof();
 
-/* ── Proof card + hero link + stats ── */
+/* ── Latest proof: gauge card, hero link, stats ── */
 (async () => {
-  const gauge = $("[data-gauge]")!;
-  const foot = $<HTMLAnchorElement>("[data-g-foot]")!;
   try {
     const proof = await proofP;
     if (!proof) throw new Error("no proofs yet");
-    const gap = gapPercent(proof.quoted, proof.settled);
+    const gauge = $("[data-gauge]")!;
     $("[data-g-quoted]")!.textContent = `${fmtToken(proof.quoted, 3)} hwETH`;
     $("[data-g-paid]")!.textContent = `${fmtToken(proof.settled, 3)} hwETH`;
-    gauge.style.setProperty("--gap-w", `${gap}%`);
-    foot.textContent = `proof #${proof.proofId} · block ${nf.format(proof.blockNumber)} · ${gap.toFixed(1)}% short`;
+    gauge.style.setProperty("--gap-w", `${gapPercent(proof.quoted, proof.settled)}%`);
     whenSeen(gauge, () => gauge.classList.add("go"));
 
     const runs = await runsP.catch(() => [] as Run[]);
     const run = runs.find((r) => !r.clean && Number(r.block) === proof.blockNumber);
-    if (run) {
-      foot.href = txUrl(run.tx);
-      foot.textContent += " ↗";
-      $<HTMLAnchorElement>("[data-hero-proof]")!.href = txUrl(run.tx);
-    }
+    if (run) $<HTMLAnchorElement>("[data-hero-proof]")!.href = txUrl(run.tx);
 
-    const band = $(".stats")!;
     const worst = runs.reduce((m, r) => Math.max(m, r.clean ? 0 : gapPercent(r.quoted, r.settled)), 0);
-    const proofs = proof.proofId + 1;
-    whenSeen(band, () => {
-      countUp($("[data-stat=swaps]")!, runs.length, (n) => String(Math.round(n)));
-      countUp($("[data-stat=proofs]")!, proofs, (n) => String(Math.round(n)));
+    whenSeen($(".stats")!, () => {
+      countUp($("[data-stat=proofs]")!, proof.proofId + 1, (n) => String(Math.round(n)));
       countUp($("[data-stat=gap]")!, worst, (n) => `${n.toFixed(1)}%`);
     });
   } catch {
-    foot.textContent = "could not reach Sepolia · showing nothing rather than a guess";
-    $$("[data-stat]").forEach((el) => (el.textContent = "—"));
+    /* leave the dashes: showing nothing beats showing a guess */
   }
 })();
+
+readBaseScan()
+  .then((scan) => {
+    const el = $("[data-stat=base]")!;
+    whenSeen($(".stats")!, () => (el.textContent = `${scan.pool.shortfall}/${scan.pool.hooks}`));
+  })
+  .catch(() => {});
 
 /* ── Lookup ── */
 const form = $<HTMLFormElement>("[data-lookup-form]")!;
@@ -176,51 +160,29 @@ function scramble(el: HTMLElement, text: string) {
 }
 
 const NOTES: Record<string, string> = {
-  flagged: "Paid less than its own quote at least once. Agents refuse it.",
-  clean: "Every guarded swap paid exactly what the Quoter promised.",
-  unknown: "Never seen in a guarded swap. Not vouched for.",
+  flagged: "It paid less than it quoted. Don’t swap through it.",
+  clean: "It paid exactly what it quoted, every time.",
+  unknown: "Never seen. Not vouched for.",
 };
 
-async function baseRow(hook: string): Promise<string> {
-  try {
-    const scan = await readBaseScan();
-    const hit = scan.hooks.find((h) => h.hook === hook.toLowerCase());
-    if (!hit) return "";
-    const word = hit.pool === "shortfall" ? "shortfall" : hit.pool === "clean" ? "clean" : "could not check";
-    return `<li><span>base replay</span><span>pool ${word} · ${hit.swaps} swaps</span></li>`;
-  } catch {
-    return "";
-  }
-}
-
-function renderResult(r: Lookup, base: string) {
-  const label = r.ensName.slice(0, 40);
-  const rest = r.ensName.slice(40);
+function renderResult(r: Lookup) {
   out.innerHTML = `
     <div class="land">
-      <div class="verdict">
-        <span class="verdict-word ${r.status}" data-word>${r.status}</span>
-        <p class="verdict-note">${NOTES[r.status]}</p>
-      </div>
-      <p class="ensname mono">${r.resolvedFrom ? `${esc(r.resolvedFrom)} → ` : ""}<b>${label}</b>${rest}</p>
+      <span class="verdict-word ${r.status}" data-word>${r.status}</span>
+      <p class="verdict-note">${NOTES[r.status]}</p>
+      <p class="ensname mono">${r.resolvedFrom ? `${esc(r.resolvedFrom)} → ` : ""}${esc(r.ensName)}</p>
       <ul class="recs mono">
-        <li><span>hookwatch.status</span><span>${esc(r.ensStatus ?? "—")}</span></li>
-        <li><span>hookwatch.clean</span><span>${r.cleanTrades}</span></li>
-        <li><span>hookwatch.shortfalls</span><span>${r.shortfalls}</span></li>
-        <li><span>hookwatch.worst-gap-bps</span><span>${r.worstGapBps}</span></li>
-        <li><span>hookwatch.last-proof</span><span>${r.lastProof != null ? `#${r.lastProof}` : "none"}</span></li>
-        ${base}
+        <li><span>Shortfalls</span><b>${r.shortfalls}</b></li>
+        <li><span>Clean swaps</span><b>${r.cleanTrades}</b></li>
+        <li><span>Worst gap</span><b>${(r.worstGapBps / 100).toFixed(1)}%</b></li>
       </ul>
       <div class="result-links mono">
         <a href="${ensApp(r.ensName)}" target="_blank" rel="noopener">Open in ENS ↗</a>
-        <a href="${ETHERSCAN}/address/${r.hook}" target="_blank" rel="noopener">Hook on Etherscan ↗</a>
+        <a href="${ETHERSCAN}/address/${r.hook}" target="_blank" rel="noopener">Etherscan ↗</a>
       </div>
     </div>`;
   $$(".land > *", out).forEach((el, i) => el.style.setProperty("--i", String(i)));
   scramble($("[data-word]", out)!, r.status);
-  $$<HTMLButtonElement>(".seen button").forEach((b) =>
-    b.setAttribute("aria-current", String(b.dataset.hook?.toLowerCase() === r.hook.toLowerCase())),
-  );
 }
 
 async function run(q: string) {
@@ -232,9 +194,8 @@ async function run(q: string) {
   submit.disabled = true;
   try {
     const r = await lookup(q);
-    const base = await baseRow(r.hook);
     if (id !== seq) return;
-    renderResult(r, base);
+    renderResult(r);
     const url = new URL(location.href);
     url.searchParams.set("hook", q.trim());
     history.replaceState(null, "", url);
@@ -265,120 +226,30 @@ $$<HTMLButtonElement>("[data-example]").forEach((chip) =>
     pick(v);
   }),
 );
-const fromUrl = new URL(location.href).searchParams.get("hook");
-pick(fromUrl ?? hookEnsName(KNOWN.planted, NAMESPACE)); // the console opens on a real, live result
+// The console opens on a real, live result.
+pick(new URL(location.href).searchParams.get("hook") ?? hookEnsName(KNOWN.planted, NAMESPACE));
 
-/* ── Hooks seen (sidebar), activity, agent steps, ENS + CLI cards ── */
+/* ── Cards: the hook's ENS name and the agent's clean-pool swap ── */
 (async () => {
   try {
     const runs = await runsP;
-    const hooks = [...new Set(runs.map((r) => r.hook).filter((h) => !ZERO.test(h)))];
-    const seen = $("[data-seen]")!;
-    seen.innerHTML = hooks
-      .map(
-        (h) =>
-          `<li><button type="button" data-hook="${h}" aria-current="false"><i data-dot></i><span>${short(h, 6, 4)}</span><small>${hookLabel(h)}</small></button></li>`,
-      )
-      .join("");
-    $$<HTMLButtonElement>("button", seen).forEach((b) => {
-      b.addEventListener("click", () => pick(b.dataset.hook!));
-      lookup(b.dataset.hook!)
-        .then((r) => $("[data-dot]", b)!.classList.add(r.status))
-        .catch(() => {});
-    });
-
-    $("[data-runs]")!.innerHTML = runs
-      .slice(0, 6)
-      .map((r) => {
-        const tag = r.clean
-          ? `<span class="tag ok">exact</span>`
-          : `<span class="tag bad">−${gapPercent(r.quoted, r.settled).toFixed(1)}%</span>`;
-        return `<li><a href="${txUrl(r.tx)}" target="_blank" rel="noopener"><span>${short(r.tx, 8, 4)} ↗</span>${tag}<span class="what">${hookLabel(r.hook)} · #${nf.format(Number(r.block))}</span></a></li>`;
-      })
-      .join("");
-
     const caught = runs.find((r) => !r.clean);
     if (!caught) return;
-    $("[data-s1]")!.innerHTML = `canary paid <b class="bad">${gapPercent(caught.quoted, caught.settled).toFixed(1)}% less</b>`;
-    const s1 = $<HTMLAnchorElement>("[data-s1-tx]")!;
-    s1.href = txUrl(caught.tx);
-    s1.textContent = `${short(caught.tx, 10, 6)} ↗`;
-
-    const name = hookEnsName(caught.hook, NAMESPACE);
-    const s2 = $<HTMLAnchorElement>("[data-s2-link]")!;
-    s2.href = ensApp(name);
-    s2.textContent = `${short(name, 8, 22)} ↗`;
-
+    $("[data-mini-name]")!.textContent = hookEnsName(caught.hook, NAMESPACE);
     const avoided = runs.find((r) => r.kind === "no-hook" && r.block >= caught.block);
+    const a = $<HTMLAnchorElement>("[data-agent-tx]")!;
     if (avoided) {
-      $("[data-s3]")!.innerHTML = `trader got <b class="ok">exactly the quote</b>`;
-      const s3 = $<HTMLAnchorElement>("[data-s3-tx]")!;
-      s3.href = txUrl(avoided.tx);
-      s3.textContent = `${short(avoided.tx, 10, 6)} ↗`;
-    }
-
+      a.href = txUrl(avoided.tx);
+      a.textContent = `See the swap ${short(avoided.tx, 6, 4)} ↗`;
+    } else a.textContent = "No clean-pool swap yet";
     const r = await lookup(caught.hook);
-    $("[data-s2]")!.innerHTML = `trader read <b class="${r.status === "flagged" ? "bad" : "ok"}">${r.status}</b>`;
-    const mini = $$("[data-mini-recs] b");
-    mini[0]!.textContent = r.ensStatus ?? r.status;
-    mini[0]!.className = r.status;
-    mini[1]!.textContent = String(r.shortfalls);
-    mini[2]!.textContent = String(r.worstGapBps);
-    const cli = (k: string, v: string) => ($(`[data-cli=${k}]`)!.textContent = v);
-    cli("status", r.status);
-    cli("shortfalls", String(r.shortfalls));
-    cli("gap", `${r.worstGapBps} bps`);
-    cli("proof", r.lastProof != null ? `#${r.lastProof}` : "none");
+    const st = $("[data-mini-status]")!;
+    st.textContent = r.status;
+    st.classList.add(r.status);
   } catch {
-    $("[data-runs]")!.innerHTML = `<li class="err">Could not read the router’s events right now.</li>`;
+    $("[data-agent-tx]")!.textContent = "Could not reach Sepolia";
   }
 })();
-
-/* ── Base: Bayer-dithered split, drawn left to right when seen ── */
-const BAYER = [
-  [0, 8, 2, 10],
-  [12, 4, 14, 6],
-  [3, 11, 1, 9],
-  [15, 7, 13, 5],
-];
-function drawDither(canvas: HTMLCanvasElement, scan: BaseScan) {
-  const ctx = canvas.getContext("2d")!;
-  const W = canvas.width;
-  const H = canvas.height;
-  const { clean, shortfall, hooks } = scan.pool;
-  const cut1 = Math.round((W * shortfall) / hooks);
-  const cut2 = cut1 + Math.round((W * clean) / hooks);
-  const paint = (upto: number) => {
-    ctx.clearRect(0, 0, W, H);
-    for (let x = 0; x < upto; x++) {
-      const zone = x < cut1 ? 0 : x < cut2 ? 1 : 2;
-      const density = zone === 2 ? 0.25 : 0.85;
-      ctx.fillStyle = zone === 0 ? "#ff5a4f" : zone === 1 ? "#a3ff4f" : "rgba(255,255,255,0.55)";
-      for (let y = 0; y < H; y++) if (BAYER[y % 4]![x % 4]! / 16 < density) ctx.fillRect(x, y, 1, 1);
-    }
-  };
-  if (reduce.matches) return paint(W);
-  const t0 = performance.now();
-  const step = (t: number) => {
-    const p = Math.min(1, (t - t0) / 900);
-    paint(Math.round(W * (1 - Math.pow(1 - p, 3))));
-    if (p < 1) requestAnimationFrame(step);
-  };
-  requestAnimationFrame(step);
-  setTimeout(() => paint(W), 1100);
-}
-
-readBaseScan()
-  .then((scan) => {
-    $("[data-base-short]")!.textContent = String(scan.pool.shortfall);
-    $("[data-base-hooks]")!.textContent = String(scan.pool.hooks);
-    $("[data-base-clean]")!.textContent = String(scan.pool.clean);
-    $("[data-base-unknown]")!.textContent = String(scan.pool.unknown);
-    $("[data-base-swaps]")!.textContent = nf.format(scan.pool.swaps);
-    const canvas = $<HTMLCanvasElement>("[data-dither]")!;
-    whenSeen(canvas, () => drawDither(canvas, scan), 0.4);
-  })
-  .catch(() => {});
 
 /* ── Scroll reveal: once per element, staggered within its section ── */
 $$("section").forEach((sec) => $$("[data-reveal]", sec).forEach((el, i) => el.style.setProperty("--i", String(i))));
@@ -395,42 +266,16 @@ const io = new IntersectionObserver(
 );
 $$("[data-reveal]").forEach((el) => io.observe(el));
 
-/* ── Code tabs with a sliding indicator ── */
-const tabs = $$<HTMLButtonElement>("[role=tab]");
-const ind = $(".tab-ind")!;
-function moveInd(t: HTMLElement) {
-  ind.style.setProperty("--x", `${t.offsetLeft}px`);
-  ind.style.setProperty("--w", `${t.offsetWidth}px`);
-}
-function select(t: HTMLButtonElement, focus = false) {
-  tabs.forEach((x) => {
-    const on = x === t;
-    x.setAttribute("aria-selected", String(on));
-    x.tabIndex = on ? 0 : -1;
-    $(`#${x.getAttribute("aria-controls")}`)!.hidden = !on;
-  });
-  moveInd(t);
-  if (focus) t.focus();
-}
-tabs.forEach((t, i) => {
-  t.addEventListener("click", () => select(t));
-  t.addEventListener("keydown", (e) => {
-    const d = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
-    if (d) select(tabs[(i + d + tabs.length) % tabs.length]!, true);
-  });
-});
-fontsReady.then(() => moveInd(tabs.find((t) => t.getAttribute("aria-selected") === "true")!));
-addEventListener("resize", () => moveInd(tabs.find((t) => t.getAttribute("aria-selected") === "true")!));
-
-/* ── Copy the visible snippet ── */
-const copyBtn = $<HTMLButtonElement>("[data-copy]")!;
-copyBtn.addEventListener("click", async () => {
-  const panel = $$("[role=tabpanel]").find((p) => !p.hidden)!;
-  try {
-    await navigator.clipboard.writeText(panel.textContent ?? "");
-    copyBtn.textContent = "Copied";
-  } catch {
-    copyBtn.textContent = "Select and copy";
-  }
-  setTimeout(() => (copyBtn.textContent = "Copy"), 1600);
-});
+/* ── Copy buttons ── */
+$$<HTMLButtonElement>("[data-copy]").forEach((btn) =>
+  btn.addEventListener("click", async () => {
+    const src = btn.dataset.copy === "cmd" ? $("[data-cmd]")! : $("[data-code]")!;
+    try {
+      await navigator.clipboard.writeText(src.textContent ?? "");
+      btn.textContent = "Copied";
+    } catch {
+      btn.textContent = "Select it";
+    }
+    setTimeout(() => (btn.textContent = "Copy"), 1600);
+  }),
+);
