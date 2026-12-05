@@ -21,14 +21,14 @@ export type EnsTextGetter = (name: string, key: string) => Promise<string | null
 export const HOOKWATCH_ENS_TEXT_KEY = "hookwatch.status";
 
 /**
- * Reads a free-form status string. Anything mentioning a shortfall/flag is a flag;
- * clean/honest/ok is clean; anything else is "no opinion" and falls back on chain.
+ * The keeper writes exactly `clean` or `flagged`. Anything else is "no opinion"
+ * and falls back to the on-chain record; we never infer a verdict from prose.
  */
 export function parseEnsStatus(value: string | null | undefined): boolean | null {
-  if (!value) return null;
-  const v = value.toLowerCase();
-  if (/(flag|malic|bad|short|scam|guilty|unsafe|suspicious)/.test(v)) return true;
-  if (/(clean|honest|\bok\b|good|safe|verified)/.test(v)) return false;
+  if (value == null) return null;
+  const v = value.trim().toLowerCase();
+  if (v === "flagged") return true;
+  if (v === "clean") return false;
   return null;
 }
 
@@ -62,8 +62,12 @@ export function createHookStatusLookup(opts: HookStatusLookupOptions): LookupHoo
           ensValue = text;
           ensVerdict = parseEnsStatus(text);
         }
-      } catch {
-        // ENS is optional: an RPC hiccup must not block on-chain trust.
+      } catch (error) {
+        // ENS is optional: an RPC hiccup must not block on-chain trust. Say so once
+        // instead of silently pretending the name had no record.
+        console.warn(
+          `[ens] ${HOOKWATCH_ENS_TEXT_KEY} read failed for ${ensName}: ${(error as Error)?.message ?? String(error)}`,
+        );
       }
     }
 

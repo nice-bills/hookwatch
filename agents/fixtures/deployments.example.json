@@ -22,14 +22,14 @@
     {
       "address": "0x3000000000000000000000000000000000000002",
       "label": "disclosed-fee",
-      "ensName": "disclosed-fee.hookwatch.eth",
-      "ensStatus": "clean: 0.30% disclosed fee"
+      "ensName": "3000000000000000000000000000000000000002.hooks.hookwatch.eth",
+      "ensStatus": "clean"
     },
     {
       "address": "0x3000000000000000000000000000000000000003",
       "label": "quote-dodging",
-      "ensName": "quote-dodging.hookwatch.eth",
-      "ensStatus": "flagged: settled below quote"
+      "ensName": "3000000000000000000000000000000000000003.hooks.hookwatch.eth",
+      "ensStatus": "flagged"
     }
   ],
   "pools": [

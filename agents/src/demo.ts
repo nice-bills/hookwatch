@@ -11,6 +11,7 @@ import {
   tokenBySymbolOrAddress,
 } from "./config";
 import { DryChain } from "./dry";
+import { createEnsTextGetter, hookEnsName, hooksNamespace } from "./ens";
 import { deterministicExplanation, explainDecision } from "./llm";
 import { RunLogger } from "./log";
 import { createHookStatusLookup, type EnsTextGetter } from "./lookup";
@@ -68,7 +69,13 @@ async function main(): Promise<void> {
     valueOf("--log") ?? process.env.HOOKWATCH_RUN_LOG ?? join(packageRoot, "out/run.jsonl");
   const logger = new RunLogger({ filePath: logPath, echo: true, truncate: !has("--append") });
 
+  // Every hook has a subname by construction: <hook hex, no 0x>.hooks.hookwatch.eth.
+  // It is derived locally with the same scheme as ens/src/names.ts, so the lookup no
+  // longer depends on the deployment file or config carrying an `ensName`.
   const ensNames: Record<string, string> = {};
+  for (const hook of deployment.hooks) {
+    ensNames[hook.address.toLowerCase()] = hookEnsName(hook.address);
+  }
   for (const hook of deployment.hooks) {
     if (hook.ensName) ensNames[hook.address.toLowerCase()] = hook.ensName;
   }
@@ -85,29 +92,20 @@ async function main(): Promise<void> {
     ? undefined
     : dry
       ? async (name) => {
-          const hook = deployment.hooks.find((h) => h.ensName === name);
+          const hook = deployment.hooks.find(
+            (h) => hookEnsName(h.address) === name || h.ensName === name,
+          );
           return hook?.ensStatus ?? null;
         }
-      : await (async () => {
-          const { createPublicClient, http } = await import("viem");
-          const { getEnsText } = await import("viem/ens");
-          const { mainnet } = await import("viem/chains");
-          const client = createPublicClient({
-            chain: mainnet,
-            transport: http(process.env.ENS_RPC_URL),
-          });
-          return async (name: string, key: string) => {
-            try {
-              return await getEnsText(client, {
-                name,
-                key,
-                universalResolverAddress: config.ens.universalResolver,
-              });
-            } catch {
-              return null;
-            }
-          };
-        })();
+      : createEnsTextGetter({
+          // Sepolia (or the anvil fork of it), never mainnet.
+          rpcUrl:
+            process.env.ENS_RPC_URL ??
+            process.env.RPC_URL ??
+            valueOf("--rpc") ??
+            "http://127.0.0.1:8547",
+          universalResolver: config.ens.universalResolver,
+        });
 
   const lookupHookStatus = createHookStatusLookup({ chain, ensNames, getText });
 
@@ -128,7 +126,11 @@ async function main(): Promise<void> {
   console.log(`pools: ${allPools.map((p) => p.label).join(" | ")}`);
   console.log(`trade: ${formatAmount(amountIn, tokenIn.decimals)} ${tokenIn.symbol} -> ${tokenOut.symbol}`);
   console.log(
-    `ENS lookup: ${getText ? "enabled (hookwatch.status)" : "disabled (on-chain records only)"}\n`,
+    `ENS lookup: ${
+      getText
+        ? `enabled (hookwatch.status under ${hooksNamespace()})`
+        : "disabled (on-chain records only)"
+    }\n`,
   );
 
   // The canary only needs to probe pools that actually have a hook; a pool with no
@@ -154,9 +156,11 @@ async function main(): Promise<void> {
           timeoutMs: Number(process.env.HOOKWATCH_LLM_TIMEOUT_MS ?? 15_000),
         });
 
+  // The trader routes among the hook-backed pools: the trust question only exists
+  // there, and each candidate is ranked by its quote, not by its clean-trade count.
   const trader = await runTrader({
     chain,
-    pools: allPools,
+    pools: canaryPools,
     tokenIn,
     tokenOut,
     amountIn,
@@ -170,7 +174,11 @@ async function main(): Promise<void> {
   if (trader.refused.length > 0) {
     console.log(
       `[trader] refused: ${trader.refused
-        .map((c) => `${c.pool.label} (${c.status.source}${c.status.ensName ? `: ${c.status.ensName}` : ""})`)
+        .map((c) =>
+          c.quoteError
+            ? `${c.pool.label} (refused: quote reverted)`
+            : `${c.pool.label} (${c.status.source}${c.status.ensName ? `: ${c.status.ensName}` : ""})`,
+        )
         .join(", ")}`,
     );
   }
@@ -182,7 +190,7 @@ async function main(): Promise<void> {
     );
     for (const loss of trader.lossAvoided) {
       console.log(
-        `[trader] loss avoided: ${formatAmount(loss.amount, outToken.decimals)} ${outToken.symbol} = ${formatAmount(loss.quoted, outToken.decimals)} × ${bpsAsPercent(loss.worstGapBps)} (${loss.pool})`,
+        `[trader] estimated loss avoided: ${formatAmount(loss.amount, outToken.decimals)} ${outToken.symbol} = ${formatAmount(loss.quoted, outToken.decimals)} × ${bpsAsPercent(loss.worstGapBps)} (${loss.pool}) — estimate, not money saved`,
       );
     }
   } else if (trader.outcome === "protected") {
@@ -190,7 +198,7 @@ async function main(): Promise<void> {
       `[trader] PROTECTED: ${trader.chosen?.pool.label ?? "pool"} reverted instead of paying the shortfall`,
     );
   } else {
-    console.log("[trader] REFUSED: every candidate hook is flagged, so no swap was sent");
+    console.log("[trader] REFUSED: every candidate was flagged or refused to quote, so no swap was sent");
   }
 
   const narration = trader.explanation ?? deterministicExplanation({ chosen: undefined });
@@ -202,7 +210,7 @@ async function main(): Promise<void> {
     canaryShortfalls: canary.shortfalls.length,
     traderOutcome: trader.outcome,
     chosen: trader.chosen?.pool.label ?? null,
-    lossAvoided: trader.lossAvoided,
+    lossAvoidedEstimate: trader.lossAvoided,
     logPath,
   });
 

@@ -43,7 +43,6 @@ export async function runCanary(opts: {
     const tokenIn = zeroForOne ? pool.currency0 : pool.currency1;
     await opts.chain.ensureApproval(tokenIn, opts.chain.hookWatch, opts.amountIn);
 
-    const quoted = await opts.chain.quote(pool, zeroForOne, opts.amountIn, opts.hookData);
     const result = await opts.chain.guardedSwap({
       key: toPoolKey(pool),
       zeroForOne,
@@ -53,22 +52,23 @@ export async function runCanary(opts: {
       hookData: opts.hookData,
     });
 
-    const gap = gapBps(quoted, result.settled);
-    const clean = result.settled >= quoted;
+    // quoted / settled / clean all come from the GuardedSwap event in the receipt.
+    // proofId comes only from ShortfallRecorded; never guess proofCount() - 1.
+    const quoted = result.quoted;
+    const settled = result.settled;
+    const clean = result.clean;
+    const gap = gapBps(quoted, settled);
     let proof: ShortfallProofView | undefined;
-    let proofId = result.proofId;
-    if (!clean) {
-      if (proofId === undefined) proofId = (await opts.chain.proofCount()) - 1n;
-      if (proofId >= 0n) {
-        try {
-          proof = await opts.chain.proof(proofId);
-        } catch {
-          // The line below still carries the proof id; a failed read is not fatal.
-        }
+    const proofId = clean ? undefined : result.proofId;
+    if (proofId !== undefined) {
+      try {
+        proof = await opts.chain.proof(proofId);
+      } catch {
+        // The line below still carries the proof id; a failed read is not fatal.
       }
     }
 
-    const swap: CanarySwap = { pool, zeroForOne, quoted, settled: result.settled, clean, gapBps: gap, proofId, proof };
+    const swap: CanarySwap = { pool, zeroForOne, quoted, settled, clean, gapBps: gap, proofId, proof };
     swaps.push(swap);
 
     opts.logger.log("canary", "swap", {
@@ -78,7 +78,7 @@ export async function runCanary(opts: {
       zeroForOne,
       amountIn: opts.amountIn,
       quoted,
-      settled: result.settled,
+      settled,
       clean,
       gapBps: gap,
       shortfallBps: gap,

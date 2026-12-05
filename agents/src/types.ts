@@ -76,8 +76,12 @@ export type GuardedSwapArgs = {
 };
 
 export type GuardedSwapResult = {
+  /** From the GuardedSwap event (or the same computation in DryChain), never guessed. */
+  quoted: bigint;
   settled: bigint;
+  clean: boolean;
   txHash?: Hex;
+  /** From ShortfallRecorded only; undefined when no proof was recorded. */
   proofId?: bigint;
 };
 

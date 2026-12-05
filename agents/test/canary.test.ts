@@ -42,4 +42,32 @@ describe("agent A (canary)", () => {
     expect(swap.clean).toBe(true);
     expect(swap.proofId).toBeUndefined();
   });
+
+  test("reads quoted/settled/clean from the swap result; never quotes or guesses a proof id", async () => {
+    const { deployment, chain, logger } = fixture();
+    const pool = poolByLabel(deployment, "planted");
+    const guarded = new Proxy(chain, {
+      get(target, prop) {
+        if (prop === "quote") {
+          return async () => {
+            throw new Error("canary must not take a separate off-chain quote");
+          };
+        }
+        if (prop === "proofCount") {
+          return async () => {
+            throw new Error("canary must not guess proofCount() - 1");
+          };
+        }
+        const value = Reflect.get(target, prop, target);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+
+    const result = await runCanary({ chain: guarded, pools: [pool], amountIn: 10n ** 15n, logger });
+    expect(result.shortfalls).toHaveLength(1);
+    expect(result.shortfalls[0].quoted).toBe(999_000_000_000_000n);
+    expect(result.shortfalls[0].settled).toBe(819_180_000_000_000n);
+    expect(result.shortfalls[0].clean).toBe(false);
+    expect(result.shortfalls[0].proofId).toBe(0n);
+  });
 });

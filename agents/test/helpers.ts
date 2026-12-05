@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DryChain } from "../src/dry";
 import { loadDeployment } from "../src/config";
+import { hookEnsName } from "../src/ens";
 import { RunLogger } from "../src/log";
 import { createHookStatusLookup, type EnsTextGetter } from "../src/lookup";
 import { createQuoteFn } from "../src/quote";
@@ -26,11 +27,13 @@ export function fixture(overrides: { logger?: RunLogger; getText?: EnsTextGetter
   const logger = overrides.logger ?? new RunLogger({ echo: false });
   const ensNames: Record<string, string> = {};
   for (const hook of deployment.hooks) {
-    if (hook.ensName) ensNames[hook.address.toLowerCase()] = hook.ensName;
+    ensNames[hook.address.toLowerCase()] = hookEnsName(hook.address);
   }
   const getText: EnsTextGetter =
     overrides.getText ??
-    (async (name) => deployment.hooks.find((h) => h.ensName === name)?.ensStatus ?? null);
+    (async (name) =>
+      deployment.hooks.find((h) => hookEnsName(h.address) === name || h.ensName === name)?.ensStatus ??
+      null);
   const lookupHookStatus = createHookStatusLookup({ chain, ensNames, getText });
   const quote = createQuoteFn({
     chain,

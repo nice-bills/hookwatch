@@ -21,7 +21,7 @@ describe("demo", () => {
     expect(stdout).toContain("dry run on fixture");
     expect(stdout).toContain("18.00% short, proof #0");
     expect(stdout).toContain("routed through hwUSD/hwETH 0.30% + disclosed-fee hook");
-    expect(stdout).toContain("loss avoided");
+    expect(stdout).toContain("estimated loss avoided");
     expect(stdout).toContain("0.17982 hwETH = 0.999 × 18.00%");
     expect(stdout).toContain("refused: hwUSD/hwETH 0.30% + planted quote-dodging hook");
 

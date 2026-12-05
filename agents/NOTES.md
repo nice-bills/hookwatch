@@ -8,12 +8,12 @@ Everything is under `agents/` (this folder); nothing outside it was edited.
 ```bash
 cd agents
 bun install          # already done; viem + bun types
-bun test             # 36 tests, no network
+bun test             # 42 tests, no network
 bunx tsc --noEmit    # typecheck
 bun src/demo.ts --dry
 ```
 
-Acceptance (both verified on 5 Dec 2026): `bun test` -> 36 pass, 0 fail;
+Acceptance (both verified on 5 Dec 2026): `bun test` -> 42 pass, 0 fail;
 `bun src/demo.ts --dry` -> exit 0 with the canary proof and the trader's refusal.
 
 `--dry` runs both agents against `fixtures/deployments.example.json` and appends one
@@ -34,8 +34,9 @@ Options: `--fixture <path>`, `--deployment <path>`, `--amount 1`, `--token-in`,
 `--token-out`, `--rpc`, `--log`, `--append`, `--no-llm`, `--no-ens`.
 
 Environment: `UNISWAP_API_KEY` (Trading API quote), `HOOKWATCH_SLIPPAGE_BPS` (50),
-`HOOKWATCH_LLM_TIMEOUT_MS` (15000), `ENS_RPC_URL`, `HOOKWATCH_RUN_LOG`,
-`ANVIL_PRIVATE_KEY`.
+`HOOKWATCH_LLM_TIMEOUT_MS` (15000), `HOOKWATCH_RUN_LOG`, `ANVIL_PRIVATE_KEY`,
+`HOOKWATCH_ENS_NAMESPACE` (default `hooks.hookwatch.eth`), and `ENS_RPC_URL`
+(ENS text reads; defaults to `RPC_URL`, i.e. the anvil fork, never mainnet).
 
 ## What works
 
@@ -48,17 +49,32 @@ Environment: `UNISWAP_API_KEY` (Trading API quote), `HOOKWATCH_SLIPPAGE_BPS` (50
   `computePoolId`.
 - **Agent A, canary** (`src/agentA.ts`): approves and swaps a small amount through every
   pool it is given using `guardedSwap(..., Mode.Report, ...)`, then logs quoted vs
-  settled. On a shortfall the JSON line carries `proofId` and `gapBps`, and it reads the
-  proof back from the contract. In the fixture the planted pool is 18% short, proof #0.
+  settled. `quoted`, `settled` and `clean` all come from the `GuardedSwap` event in the
+  receipt (no separate off-chain quote), and `proofId` comes only from
+  `ShortfallRecorded` (never `proofCount() - 1`). On a shortfall the JSON line carries
+  `proofId` and `gapBps`, and it reads the proof back from the contract. In the fixture
+  the planted pool is 18% short, proof #0.
 - **Agent B, trader** (`src/agentB.ts`): reads each hook's status through the pluggable
   `lookupHookStatus` (ENS `hookwatch.status` text record when a name is configured,
-  always with the on-chain record as fallback), refuses flagged hooks, prefers hooks
-  with more clean trades, quotes, and swaps in `Mode.Protect` with `minOut` from the
-  smaller of the decision quote and the pool's own on-chain quote. It reports
-  `loss avoided = quoted output × worstGapBps / 10_000` per refused pool.
+  always with the on-chain record as fallback), refuses flagged hooks and pools whose
+  quote reverted (`refused: quote reverted`, decision continues with the others),
+  picks the best quote among the rest (clean-trade count is "seen", not a ranking
+  signal), and swaps in `Mode.Protect` with `minOut` from the smaller of the decision
+  quote and the pool's own on-chain quote. The swap verdict (`quoted`/`clean`) comes
+  from the receipt event. It reports an **estimated** loss avoided =
+  quoted output × worstGapBps / 10_000 per refused pool; that is an estimate, not money
+  actually saved.
 - **Trust lookup** (`src/lookup.ts`): if ENS says flagged, refuse; if ENS says clean but
   Hook Watch has an on-chain shortfall, still refuse (a clean text record cannot erase
-  the proof). No ENS name or no getter falls back to on-chain only.
+  the proof). `hookwatch.status` is matched exactly (`clean` / `flagged`); any other
+  text is "no opinion" and the on-chain record decides. No ENS name or no getter falls
+  back to on-chain only.
+- **ENS names + reads** (`src/ens.ts`): every hook's name is derived locally, exactly
+  like `ens/src/names.ts`: `<lowercase hook hex, no 0x>.${HOOKWATCH_ENS_NAMESPACE}`,
+  default `hooks.hookwatch.eth`. Reads go through the Sepolia Universal Resolver on
+  chain id 11155111 with `ENS_RPC_URL` (default `RPC_URL`, the anvil fork of Sepolia) —
+  never Ethereum mainnet. A failed read logs one warning line and returns null, so the
+  on-chain record is used instead of failing silently.
 - **Quotes** (`src/quote.ts`): Uniswap Trading API `POST /quote` at
   `config/sepolia.json`'s `uniswap.tradingApi` when `UNISWAP_API_KEY` is set, with an
   automatic on-chain V4Quoter fallback; without a key it never touches the network.
@@ -76,16 +92,19 @@ Environment: `UNISWAP_API_KEY` (Trading API quote), `HOOKWATCH_SLIPPAGE_BPS` (50
 - **Logging** (`src/log.ts`): one JSON object per action to stdout and appended to
   `out/run.jsonl`; bigints serialize as decimal strings. Each record has `ts`, `agent`,
   `action` and action fields.
-- **Tests** (`bun test`): 36 passing. Covers ABI encoding and pool ids, deployment shape
-  tolerance, dry-chain clean/shortfall/protect/minOut paths, canary proof logging, trader
-  refusal/ranking/protect-on-late-malice, ENS precedence, Trading API parsing/fallback,
+- **Tests** (`bun test`): 42 passing. Covers ABI encoding and pool ids, deployment shape
+  tolerance, dry-chain clean/shortfall/protect/minOut paths, canary proof logging and
+  receipt-only verdicts (no off-chain quote, no guessed proof id), trader
+  refusal/price-first ranking/quote-revert/protect-on-late-malice, exact ENS status
+  matching, ENS name derivation and namespace override, Trading API parsing/fallback,
   LLM key handling, no-thinking request and empty-content retry, the demo end-to-end via
   `--dry --no-llm`, and the local-RPC guard.
 
 Demo story (`bun src/demo.ts --dry`): the canary pays 0.000999 hwETH in the planted pool
 and gets 0.00081918 (18.00% short, proof #0); the trader refuses that pool via
-`ens+onchain`, routes through the clean disclosed-fee hook, and reports 0.17982 hwETH
-loss avoided (0.999 × 18.00%).
+`ens+onchain`, routes through the clean disclosed-fee hook, and reports an estimated
+0.17982 hwETH loss avoided (0.999 × 18.00%). The demo trader only considers hook-backed
+pools; the no-hook pool is shown but has no trust question to answer.
 
 ## What does not work yet / limits
 
@@ -103,8 +122,49 @@ loss avoided (0.999 × 18.00%).
 - `DryChain` models only each pool's default direction exactly; the reverse direction
   uses an inverse rate. The demo and tests use token0 -> token1, which matches the deploy
   lane's pools.
-- ENS name resolution needs a mainnet RPC; pass `--no-ens` (or unset ENS names) to stay
-  fully offline. ENS failures degrade to the on-chain record, never block the trade.
+- ENS resolution is a Sepolia read (`ENS_RPC_URL`, default `RPC_URL`/the anvil fork),
+  never a mainnet read: the names live on Sepolia ENSv2 (`config/sepolia.json` has the
+  Universal Resolver). Pass `--no-ens` to stay fully offline. ENS failures log one
+  warning and degrade to the on-chain record; they never block the trade.
 - Known product limit from the architecture: "clean" means clean when swapped through
-  Hook Watch. A hook could still behave honestly for the router's address; that is the
-  forensics lane's replay job.
+  Hook Watch. A hook could still behave honestly for the router's address, and a pool
+  that reverts every quote gets no verdict at all. That is the forensics lane's replay
+  job.
+
+## Review 1 fixes (agents lane)
+
+Summary of the changes made for H2, M1, M2, M6 (ranking), L4 and the loss estimate note:
+
+- **H2, ENS read path.** New `src/ens.ts` derives every hook name with the ENS lane's
+  exact scheme (`<lowercase hook hex, no 0x>.${HOOKWATCH_ENS_NAMESPACE}`, default
+  `hooks.hookwatch.eth`) and reads `hookwatch.status` through the Sepolia Universal
+  Resolver on chain id 11155111. RPC is `ENS_RPC_URL`, defaulting to `RPC_URL` (the anvil
+  fork), never mainnet. Failed reads log one warning line instead of disappearing.
+  `demo.ts` derives names for all hooks, so the live demo no longer needs `ensName` in
+  the deployment file. The old "needs a mainnet RPC" note is corrected above.
+- **H2, fixture.** `fixtures/deployments.example.json` uses the real subnames
+  (`3000...0002.hooks.hookwatch.eth`, `3000...0003.hooks.hookwatch.eth`) and the keeper's
+  exact status values (`clean`, `flagged`); tests were updated to match.
+- **M1, receipt-sourced verdicts.** `GuardedSwapResult` now carries `quoted`, `settled`
+  and `clean` from the `GuardedSwap` event (`viemChain.ts` fails loudly if the event is
+  missing). `agentA.ts` no longer takes a separate quote and no longer guesses
+  `proofCount() - 1`; the canary proof id comes only from `ShortfallRecorded`.
+  `agentB.ts` logs the receipt's verdict too.
+- **M2, quote reverts.** Each candidate quote is wrapped in try/catch. A revert marks
+  that pool `refused: quote reverted` (a red flag) and the trader continues with the
+  rest; the on-chain guard quote before the swap is caught the same way, so the
+  next-best candidate is tried instead of aborting. If every candidate fails, the
+  trade is refused with that reason.
+- **M6, ranking.** `compareCandidates` no longer uses `cleanTrades`: flagged (and
+  reverted-quote) pools are last/refused, then the best quote wins; `worstGapBps` only
+  breaks equal quotes. `cleanTrades` remains visible as "seen".
+- **L4, exact ENS status.** `parseEnsStatus` accepts only exact `clean` / `flagged`
+  (case/whitespace tolerant); any other text is no opinion, so the on-chain record
+  decides.
+- **Estimate label.** `lossAvoided` is now labelled estimated in the console
+  (`estimated loss avoided ... estimate, not money saved`), in the JSONL action
+  (`loss_avoided_estimate`, `estimated: true`, explanatory `note`), and in the demo
+  summary (`lossAvoidedEstimate`).
+
+Acceptance re-run after these changes: `bun test` -> 42 pass, 0 fail;
+`bun src/demo.ts --dry` -> exit 0.

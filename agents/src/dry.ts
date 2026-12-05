@@ -152,7 +152,7 @@ export class DryChain implements ChainClient {
       this.balanceOfSync(tokenOut, this.owner) + settled,
     );
 
-    return { settled, proofId };
+    return { quoted, settled, clean, proofId };
   }
 
   async balanceOf(token: Address, owner: Address): Promise<bigint> {

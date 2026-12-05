@@ -8,7 +8,11 @@ describe("deployment loading", () => {
     const { deployment } = fixture();
     expect(Object.keys(deployment.tokens)).toEqual(["hwUSD", "hwETH"]);
     expect(deployment.pools).toHaveLength(3);
-    expect(deployment.hooks.some((h) => h.ensName === "quote-dodging.hookwatch.eth")).toBe(true);
+    expect(
+      deployment.hooks.some(
+        (h) => h.ensName === "3000000000000000000000000000000000000003.hooks.hookwatch.eth",
+      ),
+    ).toBe(true);
   });
 
   test("accepts the deploy lane's likely shape: hooks map, nested pool key, string tokens", () => {

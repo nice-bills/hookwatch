@@ -15,6 +15,8 @@ export type Candidate = {
   zeroForOne: boolean;
   status: HookStatus;
   quote: QuoteResult;
+  /** Set when the quote reverted; such a pool is refused, never routed through. */
+  quoteError?: string;
 };
 
 export type LossAvoided = {
@@ -23,7 +25,7 @@ export type LossAvoided = {
   worstGapBps: bigint;
   /** Quoted output the trade would have expected from that pool. */
   quoted: bigint;
-  /** quoted × worstGapBps / 10_000. */
+  /** Estimate only: quoted × worstGapBps / 10_000, not money actually saved. */
   amount: bigint;
   /** Where the flag came from. */
   source: HookStatus["source"];
@@ -51,9 +53,11 @@ export type TraderDecision = {
     cleanTrades: string;
     shortfalls: string;
     worstGapBps: string;
-    quotedOutIfTried: string;
+    quotedOutIfTried: string | null;
+    reason: string;
   }>;
-  lossAvoided: Array<{ pool: string; amountOut: string; worstGapBps: string }>;
+  /** `estimated` is always true: quote × worst gap, not money actually saved. */
+  lossAvoided: Array<{ pool: string; amountOut: string; worstGapBps: string; estimated: boolean }>;
   rule: string;
 };
 
@@ -70,17 +74,30 @@ export type TraderResult = {
   reason?: string;
 };
 
-/** Non-flagged first, then more clean trades, then smaller worst gap, then better quote. */
+/**
+ * Unflagged first, then the best quote. `cleanTrades` is "seen", not a trust score:
+ * it is cheap to inflate, so it must not outrank price. A quote that reverted is
+ * refused, and a smaller worst gap only breaks ties between equal quotes.
+ */
 export function compareCandidates(a: Candidate, b: Candidate): number {
   if (a.status.flagged !== b.status.flagged) return a.status.flagged ? 1 : -1;
-  if (a.status.record.cleanTrades !== b.status.record.cleanTrades) {
-    return a.status.record.cleanTrades > b.status.record.cleanTrades ? -1 : 1;
-  }
+  const aFailed = a.quoteError !== undefined;
+  const bFailed = b.quoteError !== undefined;
+  if (aFailed !== bFailed) return aFailed ? 1 : -1;
+  if (a.quote.amountOut !== b.quote.amountOut) return a.quote.amountOut > b.quote.amountOut ? -1 : 1;
   if (a.status.record.worstGapBps !== b.status.record.worstGapBps) {
     return a.status.record.worstGapBps < b.status.record.worstGapBps ? -1 : 1;
   }
-  if (a.quote.amountOut !== b.quote.amountOut) return a.quote.amountOut > b.quote.amountOut ? -1 : 1;
   return a.pool.label.localeCompare(b.pool.label);
+}
+
+/** Flagged hooks and pools whose quote reverted are both refused. */
+function isRefused(candidate: Candidate): boolean {
+  return candidate.status.flagged || candidate.quoteError !== undefined;
+}
+
+function refusalReason(candidate: Candidate): string {
+  return candidate.quoteError !== undefined ? "refused: quote reverted" : "flagged";
 }
 
 function directionFor(pool: Pool, tokenIn: TokenInfo, tokenOut: TokenInfo): boolean | null {
@@ -101,9 +118,10 @@ function amountInFormatted(token: TokenInfo, amount: bigint): string {
 
 /**
  * Agent B, the trader: trusts the Hook Watch record (directly, or through the hook's
- * ENS `hookwatch.status` text record), refuses flagged hooks, prefers hooks with more
- * clean trades, quotes, then swaps in Mode.Protect so a shortfall reverts instead of
- * paying out. The decision is deterministic; the optional LLM only narrates it.
+ * ENS `hookwatch.status` text record), refuses flagged hooks and reverted quotes,
+ * picks the best quote among the rest, then swaps in Mode.Protect so a shortfall
+ * reverts instead of paying out. The decision is deterministic; the optional LLM
+ * only narrates it.
  */
 export async function runTrader(opts: {
   chain: ChainClient;
@@ -136,8 +154,17 @@ export async function runTrader(opts: {
     const zeroForOne = directionFor(pool, opts.tokenIn, opts.tokenOut);
     if (zeroForOne === null) continue;
     const status = await opts.lookupHookStatus(pool.hooks);
-    const quote = await opts.quote(pool, zeroForOne, opts.amountIn);
-    const candidate: Candidate = { pool, zeroForOne, status, quote };
+    // A hook can make the quoter revert (for example only for sender == Quoter).
+    // That must mark this pool refused, not abort the decision for every pool.
+    let quote: QuoteResult;
+    let quoteError: string | undefined;
+    try {
+      quote = await opts.quote(pool, zeroForOne, opts.amountIn);
+    } catch (error) {
+      quoteError = (error as Error)?.message ?? String(error);
+      quote = { amountOut: 0n, source: "onchain", note: "quote reverted" };
+    }
+    const candidate: Candidate = { pool, zeroForOne, status, quote, quoteError };
     evaluations.push(candidate);
 
     opts.logger.log("trader", "candidate", {
@@ -155,12 +182,38 @@ export async function runTrader(opts: {
       quotedOut: quote.amountOut,
       quoteSource: quote.source,
       ...(quote.note ? { quoteNote: quote.note } : {}),
+      ...(quoteError ? { quoteError, refusedReason: "refused: quote reverted" } : {}),
     });
   }
 
   const ranked = [...evaluations].sort(compareCandidates);
-  const refused = ranked.filter((c) => c.status.flagged);
-  const safe = ranked.filter((c) => !c.status.flagged);
+  const refused = ranked.filter(isRefused);
+  const safe = ranked.filter((c) => !isRefused(c));
+
+  // The contract quotes again on chain; use the smaller of the decision quote and the
+  // pool's own quote so a Trading API route cannot set an unreachable minOut. If that
+  // guard quote reverts, the pool is refused like any other quote revert and we try
+  // the next-best candidate instead of aborting the whole trade.
+  let chosen: Candidate | undefined;
+  let guardQuote: bigint | undefined;
+  for (const candidate of safe) {
+    try {
+      guardQuote = await opts.chain.quote(candidate.pool, candidate.zeroForOne, opts.amountIn);
+      chosen = candidate;
+      break;
+    } catch (error) {
+      candidate.quoteError = (error as Error)?.message ?? String(error);
+      refused.push(candidate);
+      opts.logger.log("trader", "candidate_refused", {
+        pool: candidate.pool.label,
+        hook: candidate.pool.hooks,
+        reason: "refused: quote reverted",
+        quoteError: candidate.quoteError,
+      });
+    }
+  }
+  refused.sort(compareCandidates);
+
   const lossAvoided: LossAvoided[] = refused.map((c) => ({
     pool: c.pool.label,
     hook: c.pool.hooks,
@@ -186,38 +239,42 @@ export async function runTrader(opts: {
       cleanTrades: c.status.record.cleanTrades.toString(),
       shortfalls: c.status.record.shortfalls.toString(),
       worstGapBps: c.status.record.worstGapBps.toString(),
-      quotedOutIfTried: c.quote.amountOut.toString(),
+      quotedOutIfTried: c.quoteError ? null : c.quote.amountOut.toString(),
+      reason: refusalReason(c),
     })),
     lossAvoided: lossAvoided.map((l) => ({
       pool: l.pool,
       amountOut: l.amount.toString(),
       worstGapBps: l.worstGapBps.toString(),
+      estimated: true,
     })),
-    rule: "refuse flagged hooks; prefer more clean trades; Protect mode reverts on any shortfall",
+    rule: "refuse flagged hooks and reverted quotes; among the rest pick the best quote; Protect mode reverts on any shortfall",
   };
 
-  if (!safe.length) {
+  if (!chosen || guardQuote === undefined) {
+    const reason = "every candidate pool was refused (flagged or quote reverted)";
     const decision = { ...baseDecision, chosen: undefined };
     const explanation =
       (await opts.explain?.(decision).catch(() => null)) ??
       deterministicExplanation({
         chosen: undefined,
         refused: refused.map((c) => c.pool.label),
-        reason: "Every candidate hook has a recorded shortfall.",
+        reason: "Every candidate pool was flagged or refused to quote.",
       });
     opts.logger.log("trader", "refused", {
-      reason: "all candidate hooks are flagged",
+      reason,
       explanation,
-      refused: refused.map((c) => ({ pool: c.pool.label, hook: c.pool.hooks })),
-      lossAvoided,
+      refused: refused.map((c) => ({
+        pool: c.pool.label,
+        hook: c.pool.hooks,
+        reason: refusalReason(c),
+        ...(c.quoteError ? { quoteError: c.quoteError } : {}),
+      })),
+      lossAvoidedEstimate: lossAvoided,
     });
-    return { outcome: "refused", evaluations, refused, lossAvoided, explanation, reason: "all candidate hooks are flagged" };
+    return { outcome: "refused", evaluations, refused, lossAvoided, explanation, reason };
   }
 
-  const chosen = safe[0];
-  // The contract quotes again on chain; use the smaller of the decision quote and the
-  // pool's own quote so a Trading API route cannot set an unreachable minOut.
-  const guardQuote = await opts.chain.quote(chosen.pool, chosen.zeroForOne, opts.amountIn);
   const minOut =
     (minBigInt(chosen.quote.amountOut, guardQuote) * BigInt(10_000 - slippageBps)) / 10_000n;
 
@@ -253,7 +310,7 @@ export async function runTrader(opts: {
     minOut,
     slippageBps,
     refused: refused.map((c) => c.pool.label),
-    lossAvoided,
+    lossAvoidedEstimate: lossAvoided,
     explanation,
     explanationSource,
   });
@@ -261,6 +318,7 @@ export async function runTrader(opts: {
   await opts.chain.ensureApproval(opts.tokenIn.address, opts.chain.hookWatch, opts.amountIn);
 
   let settled: bigint;
+  let eventQuoted: bigint | undefined;
   try {
     const result = await opts.chain.guardedSwap({
       key: toPoolKey(chosen.pool),
@@ -270,15 +328,17 @@ export async function runTrader(opts: {
       mode: "Protect",
     });
     settled = result.settled;
+    eventQuoted = result.quoted;
+    // The verdict is the receipt's GuardedSwap event, not a comparison we redo here.
     opts.logger.log("trader", "swap", {
       pool: chosen.pool.label,
       poolId: chosen.pool.poolId,
       hook: chosen.pool.hooks,
       zeroForOne: chosen.zeroForOne,
       amountIn: opts.amountIn,
-      quoted: guardQuote,
+      quoted: result.quoted,
       settled,
-      clean: settled >= guardQuote,
+      clean: result.clean,
       minOut,
       txHash: result.txHash ?? null,
       mode: "Protect",
@@ -308,7 +368,9 @@ export async function runTrader(opts: {
     throw error;
   }
 
-  opts.logger.log("trader", "loss_avoided", {
+  opts.logger.log("trader", "loss_avoided_estimate", {
+    estimated: true,
+    note: "quote × worstGapBps; an estimate, not money actually saved",
     refused: lossAvoided.map((l) => ({
       pool: l.pool,
       worstGapBps: l.worstGapBps,
@@ -330,7 +392,7 @@ export async function runTrader(opts: {
     evaluations,
     chosen,
     settled,
-    quoted: guardQuote,
+    quoted: eventQuoted,
     minOut,
     explanation: explanation ?? undefined,
     refused,

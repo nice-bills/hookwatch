@@ -170,20 +170,26 @@ export async function createViemChain(options: CreateViemChainOptions): Promise<
         });
         const txHash = await walletClient.writeContract(simulation.request);
         const receipt = await publicClient.waitForTransactionReceipt({ hash: txHash });
-        // The event carries the amount the executed transaction actually settled, which
-        // is what the proof commits to; the simulation result is only a fallback.
+        // The verdict must come from the receipt: the contract's own quoted/settled
+        // and clean flag. A separate off-chain quote could disagree on a live chain,
+        // and proofCount()-1 may belong to somebody else's swap.
         const swaps = parseEventLogs({
           abi: hookWatchAbi,
           logs: receipt.logs,
           eventName: "GuardedSwap",
         });
+        if (swaps.length === 0) {
+          throw new Error(`tx ${txHash} has no GuardedSwap event; cannot read the verdict`);
+        }
         const events = parseEventLogs({
           abi: hookWatchAbi,
           logs: receipt.logs,
           eventName: "ShortfallRecorded",
         });
         return {
-          settled: swaps.length > 0 ? (swaps[0].args.settled as bigint) : (simulation.result as bigint),
+          quoted: swaps[0].args.quoted as bigint,
+          settled: swaps[0].args.settled as bigint,
+          clean: swaps[0].args.clean as boolean,
           txHash,
           proofId: events.length > 0 ? (events[0].args.proofId as bigint) : undefined,
         };
