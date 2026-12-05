@@ -1,0 +1,9 @@
+# Lane: deploy
+Write `contracts/script/Deploy.s.sol` that sets up the whole demo on a chain whose v4 contracts are at the `config/sepolia.json` addresses (read the JSON with `vm.readFile` + `vm.parseJson*`; no hard-coded addresses in Solidity).
+It must deploy and record to `deployments/<chainid>.json`:
+1. Two test ERC20 tokens (e.g. hwUSD, hwETH; 18 decimals; mintable by deployer) — write them under `contracts/script/` or `contracts/src/test-tokens/` (own path: put in `contracts/script/TestToken.sol`).
+2. `HookWatch(manager, quoter)` (the contract is a skeleton now; another lane implements it; just deploy it).
+3. Three pools on the canonical PoolManager, each seeded with liquidity via PoolModifyLiquidityTest (or PositionManager): (a) no hook, fee 3000; (b) `DisclosedFeeHook(manager, 30)` (0.30% disclosed); (c) `QuoteDodgingHook(manager, 1800, v4Quoter)` (planted, takes 18%). Hook addresses need permission-flag bits: mine a CREATE2 salt with `HookMiner` from `lib/v4-periphery/src/utils/HookMiner.sol` against the CREATE2 deployer `0x4e59b44847b379578588920cA78FbF26c0B4956C`; flags = AFTER_SWAP_FLAG | AFTER_SWAP_RETURNS_DELTA_FLAG.
+4. Write deployments JSON: tokens, hookWatch, hooks, and each pool's full PoolKey + poolId.
+Test it: `contracts/test/Deploy.t.sol` runs the script logic on an anvil fork of Sepolia (`vm.createSelectFork(publicRpc)`) and asserts pools are initialized with liquidity and the planted hook skims a direct PoolSwapTest swap. Also document in `docs/lanes/deploy-notes.md` how to run on a local anvil fork: `anvil --fork-url <publicRpc>` then `forge script ... --rpc-url http://127.0.0.1:8545 --broadcast --private-key <anvil key 0>`.
+Acceptance: `forge test --match-path 'contracts/test/Deploy.t.sol' --out out-deploy --cache-path cache-deploy` passes, and the forge script broadcast against a local anvil fork succeeds and writes `deployments/11155111.json`.

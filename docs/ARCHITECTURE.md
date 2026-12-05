@@ -1,0 +1,32 @@
+# Hook Watch: architecture (frozen by the project manager)
+
+**Pitch:** a Uniswap v4 hook can quote one price and pay another. 0x's Sept 2026 study labelled 54% of 84,163 v4 hooks malicious. Hook Watch is a swap router that proves, in the same transaction, whether a hooked pool paid what the official v4 Quoter promised at identical state, and keeps a public on-chain record per hook. Agents check that record (directly or through the hook's ENS name) before routing.
+
+**Proof definition (proven in `contracts/test/ProofDefinition.t.sol`):**
+- quoted = canonical V4Quoter output at the exact pre-swap state.
+- settled = output the trader actually got (from the PoolManager BalanceDelta).
+- An honest hook with a disclosed fee: quoted == settled (the Quoter runs the real hook code).
+- A malicious hook that behaves differently when the Quoter simulates: settled < quoted. That gap cannot be price movement or MEV, because the state is identical.
+- The Swap event amount minus settled is the "hook take". It flags honest fees too, so it is information only, never proof.
+
+**Chain:** everything on Ethereum Sepolia (11155111). Addresses in `config/sepolia.json`.
+
+**Components and owners (lanes):**
+| Lane | Owns (only edit these paths) |
+|---|---|
+| contracts | `contracts/src/HookWatch.sol`, `contracts/test/HookWatch.t.sol`, `contracts/test/mocks/` |
+| deploy | `contracts/script/`, `contracts/test/Deploy.t.sol`, `deployments/` |
+| forensics | `forensics/` (TypeScript, viem) |
+| agents | `agents/` (TypeScript, viem) |
+| ens | `ens/` (TypeScript, viem; Solidity under `ens/contracts/` if needed) |
+
+**Shared, frozen (do not edit):** `contracts/src/interfaces/IHookWatch.sol`, `contracts/src/TakeHooks.sol`, `config/sepolia.json`, `foundry.toml`, this file.
+
+**Known limit (write it in the README later):** a hook could also behave honestly for the HookWatch router's address, so "clean" means "clean when swapped through Hook Watch". The forensics replay covers trades through other routers.
+
+**Rules for every worker:**
+- Never run git. Never push, publish, deploy to a public network, or use a private key from anywhere. Local anvil only (anvil's default test keys are fine on anvil).
+- Do not read or copy other teams' hackathon code. Use official docs and the libraries in `lib/`.
+- Foundry is at `~/.foundry/bin` (add to PATH). Use your own build dirs: `forge build --out out-<lane> --cache-path cache-<lane>`.
+- TypeScript: use `bun` (installed) and viem. Each TS lane has its own `package.json` inside its folder.
+- Finish with: the acceptance command from your brief passing, and a short `<lane>/NOTES.md` (or `docs/lanes/<lane>-notes.md` for Solidity lanes) listing what works, what does not, and how to run it.

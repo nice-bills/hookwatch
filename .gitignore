@@ -1,4 +1,8 @@
-node_modules/
+lib/
 out/
 cache/
+out-*/
+cache-*/
+node_modules/
 .env
+logs/

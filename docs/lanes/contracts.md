@@ -1,0 +1,11 @@
+# Lane: contracts
+Implement `contracts/src/HookWatch.sol` against the frozen `IHookWatch` (read it fully; keep the constructor).
+- Exact-input only (revert ExactInputOnly if amountIn == 0 is not needed; amountSpecified is always -amountIn).
+- Quote BEFORE `manager.unlock`: call `quoter.quoteExactInputSingle(IQuoter.QuoteExactSingleParams(key, zeroForOne, amountIn, hookData))` inside try/catch. On revert -> revert QuoteFailed(). (In v4-periphery `lib/v4-periphery/src/lens/Quoter.sol` it returns normally to external callers; check.)
+- Swap through `manager.unlock` + `unlockCallback` (implement IUnlockCallback; only the manager may call it). Settle input with `sync` + ERC20 transfer + `settle`, take output with `take` to this contract, then send to msg.sender. Use `CurrencySettler` from `lib/v4-core/test/utils/CurrencySettler.sol` as reference or write your own.
+- settled = the output amount from the BalanceDelta returned by `manager.swap` (NOT token balance changes; fee-on-transfer tokens must not cause a false flag).
+- settled == quoted -> cleanTrades++ ; settled < quoted -> Report: record ShortfallProof, shortfalls++, worstGapBps, emit ShortfallRecorded; Protect: revert Shortfall(hook, quoted, settled). settled > quoted -> treat as clean.
+- Track `hooksSeen` (push first time). Support native ETH only if easy; ERC20 required.
+- Tests in `contracts/test/HookWatch.t.sol` using `Deployers` from v4-core and the REAL v4-periphery `Quoter` deployed in the test, with hooks from `contracts/src/TakeHooks.sol` (`DisclosedFeeHook`, `QuoteDodgingHook(manager, bps, quoter)`), placed at flag addresses via `deployCodeTo` (see `contracts/test/ProofDefinition.t.sol`). Note: the dodging hook keys on `sender == quoter`; through HookWatch the swap sender is the HookWatch contract, so it skims.
+  Cover: no-hook pool clean; DisclosedFeeHook clean; QuoteDodgingHook in Report mode records proof with correct numbers and flags hook; Protect mode reverts Shortfall and leaves no record; minOut; unlockCallback access control; record/proof/hooksSeen views; fuzz amountIn.
+Acceptance: `forge test --match-path 'contracts/test/HookWatch.t.sol' --out out-contracts --cache-path cache-contracts` all pass, plus ProofDefinition still passes.
