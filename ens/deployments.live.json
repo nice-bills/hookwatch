@@ -1,0 +1,12 @@
+{
+  "chainId": 11155111,
+  "rpcUrl": "https://ethereum-sepolia-rpc.publicnode.com",
+  "rootName": "hookwatch.eth",
+  "rootRegistry": "0xD4eBcbBdF463C9c45784603Db0dDD499BC44A8B4",
+  "resolver": "0xbcA1Eb35bCa79e98c3dA0bE7FB4B2a6938c742be",
+  "hooksRegistry": "0x6164aB95D66E30cA634a598abf41C9bFB85D6F0D",
+  "hookRegistry": "0x50115C4C2B6F95ACB356f1fDEdAD4313A5C142c5",
+  "hookwatch": "0x4d8Cec2Cb392CcE18bb3322461e7F42102F7b732",
+  "owner": "0xA9B480C2694aa3F16cd109FCD2C91aCbf3BC689F",
+  "keeper": "0xA9B480C2694aa3F16cd109FCD2C91aCbf3BC689F"
+}
