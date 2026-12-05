@@ -28,7 +28,8 @@ beforeAll(async () => {
     savedEnv[key] = process.env[key]
     delete process.env[key]
   }
-  anvil = await ensureAnvil()
+  // Pinned before the live hookwatch.eth registration, so the fork starts from a clean name.
+  anvil = await ensureAnvil({ forkUrl: process.env.TEST_FORK_RPC ?? 'https://sepolia.gateway.tenderly.co', forkBlockNumber: 12_275_130n })
   setup = await setupLocal({ rpcUrl: anvil.rpcUrl, hookwatch: 'mock', writeDeployment: false, seats: true })
   client = createEnsPublicClient(anvil.rpcUrl)
 }, 240_000)

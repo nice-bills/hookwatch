@@ -33,7 +33,8 @@ let client: ReturnType<typeof createEnsPublicClient>
 const WILDCARD_HOOK = '0x00000000000000000000000000000000000000dd' as Address
 
 beforeAll(async () => {
-  anvil = await ensureAnvil()
+  // Pinned before the live hookwatch.eth registration, so the fork starts from a clean name.
+  anvil = await ensureAnvil({ forkUrl: process.env.TEST_FORK_RPC ?? 'https://sepolia.gateway.tenderly.co', forkBlockNumber: 12_275_130n })
   // Tests mirror a seeded MockHookWatch on purpose; the CLI defaults to the
   // real HookWatch recorded in ../deployments/11155111.json.
   // writeDeployment: false keeps the CLI's deployments.local.json pointing at the real router.

@@ -507,7 +507,7 @@ async function main() {
     process.argv.includes('--mock') ? { hookwatch: 'mock', seats: true } : { seats: true },
   )
   console.log('')
-  console.log(JSON.stringify(setup, null, 2))
+  console.log(JSON.stringify(setup, (_k, v) => (typeof v === 'bigint' ? v.toString() : v), 2))
 }
 
 if (import.meta.main) {

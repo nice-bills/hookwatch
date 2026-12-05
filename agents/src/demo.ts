@@ -186,6 +186,8 @@ async function main(): Promise<void> {
   console.log(`HookWatch: ${deployment.hookWatch}    wallet: ${chain.account()}`);
   console.log(`agents: ${agentNames.canary} (canary) | ${agentNames.trader} (trader)`);
   if (live) console.log(`explorer: ${sepoliaTxLink("<hash>")} (every tx hash is printed and logged)`);
+  // Explorer links only exist for real Sepolia; a fork tx is shown as a bare hash.
+  const txRef = (hash: string) => (live ? sepoliaTxLink(hash) : `${hash} (local fork)`);
   console.log(`pools: ${allPools.map((p) => p.label).join(" | ")}`);
   console.log(`trade: ${formatAmount(amountIn, tokenIn.decimals)} ${tokenIn.symbol} -> ${tokenOut.symbol}`);
   console.log(
@@ -233,7 +235,7 @@ async function main(): Promise<void> {
       ? "clean"
       : `${bpsAsPercent(swap.gapBps)} short, proof #${swap.proofId ?? "?"}`;
     console.log(
-      `[canary] ${swap.pool.label}: quoted ${formatAmount(swap.quoted, outToken.decimals)} ${outToken.symbol}, got ${formatAmount(swap.settled, outToken.decimals)} — ${verdict}${swap.txHash ? `  tx: ${sepoliaTxLink(swap.txHash)}` : ""}`,
+      `[canary] ${swap.pool.label}: quoted ${formatAmount(swap.quoted, outToken.decimals)} ${outToken.symbol}, got ${formatAmount(swap.settled, outToken.decimals)} — ${verdict}${swap.txHash ? `  tx: ${txRef(swap.txHash)}` : ""}`,
     );
   }
 
@@ -326,7 +328,7 @@ async function main(): Promise<void> {
   if (trader.outcome === "swapped" && trader.chosen) {
     const outToken = outputTokenFor(trader.chosen, tokens);
     console.log(
-      `[trader] routed through ${trader.chosen.pool.label}: expected ${formatAmount(trader.quoted ?? 0n, outToken.decimals)} ${outToken.symbol}, settled ${formatAmount(trader.settled ?? 0n, outToken.decimals)}${trader.txHash ? `  tx: ${sepoliaTxLink(trader.txHash)}` : ""}`,
+      `[trader] routed through ${trader.chosen.pool.label}: expected ${formatAmount(trader.quoted ?? 0n, outToken.decimals)} ${outToken.symbol}, settled ${formatAmount(trader.settled ?? 0n, outToken.decimals)}${trader.txHash ? `  tx: ${txRef(trader.txHash)}` : ""}`,
     );
     for (const loss of trader.lossAvoided) {
       console.log(

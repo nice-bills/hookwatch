@@ -129,20 +129,26 @@ export function agentContext(hook: Address, name: string, status: string, record
 }
 
 /**
- * Block the keeper starts the ShortfallRecorded log scan from. Set it to the
- * HookWatch deploy block on a real network; it also caps the worst-case scan.
+ * Block the keeper starts the ShortfallRecorded log scan from for this router.
+ * HOOKWATCH_FROM_BLOCK overrides; it also caps the worst-case scan.
  */
-const LOG_FROM_BLOCK = (() => {
+function logFromBlock(hookwatch: Address): bigint {
   if (process.env.HOOKWATCH_FROM_BLOCK) return BigInt(process.env.HOOKWATCH_FROM_BLOCK)
-  // Default to the router's deploy block from the repo deployment record: no proof can be older.
+  // Default to the router's deploy block from the repo deployment record (no proof can be
+  // older), but only for that router: a fork or mock HookWatch has its own history.
   try {
-    const repo = JSON.parse(readFileSync(resolve(import.meta.dir, '../../deployments/11155111.json'), 'utf8')) as { deployBlock?: number | string }
-    if (repo.deployBlock !== undefined) return BigInt(repo.deployBlock)
+    const repo = JSON.parse(readFileSync(resolve(import.meta.dir, '../../deployments/11155111.json'), 'utf8')) as {
+      deployBlock?: number | string
+      hookWatch?: string
+    }
+    if (repo.deployBlock !== undefined && repo.hookWatch?.toLowerCase() === hookwatch.toLowerCase()) {
+      return BigInt(repo.deployBlock)
+    }
   } catch {
     // no deployment record: fall back to a full scan
   }
   return 0n
-})()
+}
 /**
  * RPCs cap eth_getLogs ranges (anvil here: 50k blocks), so scan back in chunks.
  * Lower HOOKWATCH_LOG_CHUNK if the provider has a smaller cap.
@@ -173,6 +179,7 @@ export async function findLastProof(
   hookwatch: Address,
   hook: Address,
 ): Promise<bigint | null> {
+  const LOG_FROM_BLOCK = logFromBlock(hookwatch)
   const latest = await client.getBlockNumber()
   let to = latest
   let span = LOG_CHUNK

@@ -12,10 +12,24 @@ FORK_BLOCK="${FORK_BLOCK:-12275130}"   # pinned so runs are repeatable
 ANVIL_KEY=0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80
 LOG_DIR="${LOG_DIR:-logs/e2e}"
 mkdir -p "$LOG_DIR"
+LOG_DIR="$(cd "$LOG_DIR" && pwd)"
+
+# The deploy step writes deployments/11155111.json, which holds the real Sepolia
+# deployment. Keep a copy and put it back on exit so a fork run never clobbers it.
+DEPLOY_FILE=deployments/11155111.json
+DEPLOY_BACKUP=""
+if [ -f "$DEPLOY_FILE" ]; then
+  DEPLOY_BACKUP="$(mktemp "$LOG_DIR/deploy-backup.XXXXXX")"
+  cp "$DEPLOY_FILE" "$DEPLOY_BACKUP"
+fi
+restore() {
+  kill "${ANVIL_PID:-0}" 2>/dev/null || true
+  if [ -n "$DEPLOY_BACKUP" ]; then mv "$DEPLOY_BACKUP" "$DEPLOY_FILE"; fi
+}
+trap restore EXIT
 
 anvil --fork-url "$FORK_URL" --fork-block-number "$FORK_BLOCK" --port "$PORT" >"$LOG_DIR/anvil.log" 2>&1 &
 ANVIL_PID=$!
-trap 'kill $ANVIL_PID 2>/dev/null || true' EXIT
 for _ in $(seq 1 60); do cast block-number --rpc-url "$RPC" >/dev/null 2>&1 && break; sleep 1; done
 
 step() { printf '\n=== %s ===\n' "$1"; }
@@ -33,10 +47,10 @@ step "2. canary + trader (on-chain records only)"
 (cd agents && RPC_URL="$RPC" bun src/demo.ts --no-ens --no-llm | grep '^\[')
 
 step "3. ENSv2 names for the real router"
-(cd ens && RPC_URL="$RPC" HOOKWATCH_ADDRESS="$HW" bun src/setup.ts | grep '^\[setup\]')
+(cd ens && RPC_URL="$RPC" HOOKWATCH_ADDRESS="$HW" bun src/setup.ts 2>&1 | tee "$LOG_DIR/setup.log" | grep '^\[setup\]')
 
 step "4. keeper mirrors every hook into ENS"
-(cd ens && RPC_URL="$RPC" HOOKWATCH_ADDRESS="$HW" bun src/keeper.ts | grep -v '^ *$')
+(cd ens && RPC_URL="$RPC" HOOKWATCH_ADDRESS="$HW" bun src/keeper.ts 2>&1 | tee "$LOG_DIR/keeper.log" | grep -v '^ *$')
 
 step "5. lookup by ENS name"
 for h in $(jq -r '.hooks[].address' deployments/11155111.json); do
