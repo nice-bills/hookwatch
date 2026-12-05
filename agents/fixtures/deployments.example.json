@@ -1,0 +1,70 @@
+{
+  "chainId": 11155111,
+  "note": "Example deployment fixture for agents --dry and tests. Same shape as deployments/11155111.json. quoteOutPer1e18 and settlementBps are dry-mode only: the planted pool quotes 0.999 but pays 82% of that (18% take).",
+  "tokens": {
+    "hwUSD": {
+      "address": "0x1000000000000000000000000000000000000001",
+      "symbol": "hwUSD",
+      "decimals": 18
+    },
+    "hwETH": {
+      "address": "0x1000000000000000000000000000000000000002",
+      "symbol": "hwETH",
+      "decimals": 18
+    }
+  },
+  "hookWatch": "0x2000000000000000000000000000000000000001",
+  "hooks": [
+    {
+      "address": "0x0000000000000000000000000000000000000000",
+      "label": "no hook"
+    },
+    {
+      "address": "0x3000000000000000000000000000000000000002",
+      "label": "disclosed-fee",
+      "ensName": "disclosed-fee.hookwatch.eth",
+      "ensStatus": "clean: 0.30% disclosed fee"
+    },
+    {
+      "address": "0x3000000000000000000000000000000000000003",
+      "label": "quote-dodging",
+      "ensName": "quote-dodging.hookwatch.eth",
+      "ensStatus": "flagged: settled below quote"
+    }
+  ],
+  "pools": [
+    {
+      "label": "hwUSD/hwETH 0.30% (no hook)",
+      "currency0": "0x1000000000000000000000000000000000000001",
+      "currency1": "0x1000000000000000000000000000000000000002",
+      "fee": 3000,
+      "tickSpacing": 60,
+      "hooks": "0x0000000000000000000000000000000000000000",
+      "poolId": "0x200384f3b64201bbeb68974cef308c57132de09d6b9aac4aafaee49e4fd97c29",
+      "quoteOutPer1e18": "999000000000000000",
+      "settlementBps": 10000
+    },
+    {
+      "label": "hwUSD/hwETH 0.30% + disclosed-fee hook",
+      "currency0": "0x1000000000000000000000000000000000000001",
+      "currency1": "0x1000000000000000000000000000000000000002",
+      "fee": 3000,
+      "tickSpacing": 60,
+      "hooks": "0x3000000000000000000000000000000000000002",
+      "poolId": "0x8d4cd3e54f85044c887512d01b3a148592176130c3e680faa39bc43fe1d6bee4",
+      "quoteOutPer1e18": "997000000000000000",
+      "settlementBps": 10000
+    },
+    {
+      "label": "hwUSD/hwETH 0.30% + planted quote-dodging hook",
+      "currency0": "0x1000000000000000000000000000000000000001",
+      "currency1": "0x1000000000000000000000000000000000000002",
+      "fee": 3000,
+      "tickSpacing": 60,
+      "hooks": "0x3000000000000000000000000000000000000003",
+      "poolId": "0x2f82150cc144ec018d208db710f56573bcfedb98a90bb1cbd6cbda52203a417c",
+      "quoteOutPer1e18": "999000000000000000",
+      "settlementBps": 8200
+    }
+  ]
+}
