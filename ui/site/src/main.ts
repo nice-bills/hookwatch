@@ -15,6 +15,7 @@ import {
   type Run,
 } from "./chain.ts";
 import { hookEnsName } from "../../../sdk/src/ens.ts";
+import Lenis from "lenis";
 
 const $ = <T extends Element = HTMLElement>(sel: string, root: ParentNode = document) =>
   root.querySelector(sel) as T | null;
@@ -302,3 +303,27 @@ clients.forEach((t, i) => {
     if (d) selectClient(clients[(i + d + clients.length) % clients.length]!, true);
   });
 });
+
+/* ── Smooth scroll (Lenis) and the hero → lookup curtain. Reduced motion keeps native scroll. ── */
+if (!reduce.matches) {
+  const lenis = new Lenis({ duration: 1.15, autoRaf: true, anchors: true });
+  const hero = $(".hero")!;
+  const inner = $(".hero > .wrap")!;
+  let heroH = 0;
+  const measure = () => {
+    heroH = hero.offsetHeight;
+    hero.style.setProperty("--stick", `${Math.min(0, innerHeight - heroH)}px`);
+  };
+  measure();
+  addEventListener("resize", measure);
+  fontsReady.then(measure);
+  const paint = (y: number) => {
+    // 0 while the hero is fully in view, 1 once the next screen has covered it.
+    const start = Math.max(0, heroH - innerHeight);
+    const p = Math.min(1, Math.max(0, (y - start) / innerHeight));
+    inner.style.transform = p ? `translateY(${(-p * 48).toFixed(1)}px) scale(${(1 - p * 0.05).toFixed(4)})` : "";
+    inner.style.opacity = p ? String(1 - p * 0.75) : "";
+  };
+  lenis.on("scroll", ({ scroll }: { scroll: number }) => paint(scroll));
+  paint(scrollY);
+}

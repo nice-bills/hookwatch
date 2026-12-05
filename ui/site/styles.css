@@ -270,3 +270,33 @@ html, body { overflow-x: clip; }
 @media (hover: hover) and (pointer: fine) { a.g-foot[href]:hover { color: var(--lime); } }
 @media (max-width: 560px) { .cmd code { font-size: 13px; } .client { flex: 1 1 auto; } }
 @media (max-width: 560px) { .client { flex: none; padding: 0 11px; font-size: 13px; } }
+
+/* ── v5: logo tabs ── */
+.client { display: inline-flex; align-items: center; gap: 8px; }
+.client .logo { width: 16px; height: 16px; flex: none; color: var(--text-2); transition: color 160ms ease; }
+.client[aria-selected="true"] .logo { color: var(--lime); }
+@media (hover: hover) and (pointer: fine) { .client:hover .logo { color: #fff; } .client[aria-selected="true"]:hover .logo { color: var(--lime); } }
+.also { margin: 10px 0 0; font-size: 13px; color: var(--text-3); }
+@media (max-width: 560px) {
+  .clients { flex-wrap: nowrap; gap: 6px; }
+  .client { flex: 1 1 0; justify-content: center; padding: 0; min-height: 44px; }
+  .client span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .client .logo { width: 20px; height: 20px; }
+}
+
+/* ── v5: smooth scroll (Lenis) + curtain transition from hero to the lookup ── */
+html.lenis, html.lenis body { height: auto; }
+.lenis.lenis-smooth { scroll-behavior: auto !important; }
+.lenis.lenis-stopped { overflow: clip; }
+.lenis.lenis-smooth iframe { pointer-events: none; }
+
+/* The hero sticks once its bottom reaches the viewport (JS sets --stick), and the next screen slides over it. */
+.js .hero { position: sticky; top: var(--stick, 0px); z-index: 0; }
+.js .hero > .wrap { transform-origin: 50% 0; will-change: transform, opacity; }
+main > section:not(.hero) { position: relative; z-index: 1; background: var(--bg); }
+.lookup-sec { border-top: 1px solid var(--line); border-radius: 28px 28px 0 0; box-shadow: 0 -40px 80px rgba(0,0,0,.9); }
+@media (prefers-reduced-motion: reduce) {
+  .js .hero { position: static; }
+  .lookup-sec { border-radius: 0; box-shadow: none; }
+}
+#c-chatgpt .logo { transform: scale(1.4); }
