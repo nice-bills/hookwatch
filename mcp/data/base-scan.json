@@ -1,0 +1,968 @@
+{
+  "chain": "base",
+  "chainId": 8453,
+  "label": "information, not proof",
+  "generatedAt": "2026-12-05T18:21:46.684Z",
+  "headline": "of 159 hooks with real trades on Base, 0 made the pool itself pay less than quoted, 72 settled clean at pool level, 87 could not be checked",
+  "blockRange": {
+    "from": 66330001,
+    "to": 66405000,
+    "blocks": 75000
+  },
+  "hooks": [
+    {
+      "hook": "0x00b9072625b8c10d21066e39c6ac5f6d82320fc0",
+      "poolStatus": "unknown",
+      "status": "unknown",
+      "swapsChecked": 5
+    },
+    {
+      "hook": "0x02f4d74e76245d249b364203bf4051144c70e080",
+      "poolStatus": "clean",
+      "status": "unknown",
+      "swapsChecked": 5
+    },
+    {
+      "hook": "0x03d2434d5a9ab7fb46bd3c7956a7c62e0cd46044",
+      "poolStatus": "unknown",
+      "status": "shortfall",
+      "swapsChecked": 5
+    },
+    {
+      "hook": "0x0469a4bd3724dc86c9542f4694c976da13c450c0",
+      "poolStatus": "clean",
+      "status": "clean",
+      "swapsChecked": 5
+    },
+    {
+      "hook": "0x061023911da6feb0e829f7c7a13f288a7173a5c7",
+      "poolStatus": "unknown",
+      "status": "unknown",
+      "swapsChecked": 1
+    },
+    {
+      "hook": "0x099531bdb6aa48148be6c3365e6d20fc42ac40c0",
+      "poolStatus": "clean",
+      "status": "clean",
+      "swapsChecked": 5
+    },
+    {
+      "hook": "0x0d9ddcc907658e3c61318d0f979f978e600aa880",
+      "poolStatus": "clean",
+      "status": "clean",
+      "swapsChecked": 1
+    },
+    {
+      "hook": "0x0e09e1669a5c021a0affff08603f740f2d176488",
+      "poolStatus": "unknown",
+      "status": "unknown",
+      "swapsChecked": 0
+    },
+    {
+      "hook": "0x1072ec0c0a02c3112482edbc3c1a2c371c8328cc",
+      "poolStatus": "unknown",
+      "status": "unknown",
+      "swapsChecked": 1
+    },
+    {
+      "hook": "0x117b211d81951e85a0f6ec0d10ce629030c38fc0",
+      "poolStatus": "unknown",
+      "status": "unknown",
+      "swapsChecked": 5
+    },
+    {
+      "hook": "0x121f94835dab08ebaf084809a97e525b69e400cc",
+      "poolStatus": "clean",
+      "status": "clean",
+      "swapsChecked": 1
+    },
+    {
+      "hook": "0x1258e5f3c71ca9dce95ce734ba5759532e46d040",
+      "poolStatus": "unknown",
+      "status": "unknown",
+      "swapsChecked": 5
+    },
+    {
+      "hook": "0x125ca4450aa566011b40c186d17cf79778492888",
+      "poolStatus": "unknown",
+      "status": "unknown",
+      "swapsChecked": 0
+    },
+    {
+      "hook": "0x1270d979f91947a8ec8ab58094f1e3270ff300cc",
+      "poolStatus": "clean",
+      "status": "clean",
+      "swapsChecked": 5
+    },
+    {
+      "hook": "0x142a7e2ca5d9497695619e77244f6975e7f44040",
+      "poolStatus": "unknown",
+      "status": "unknown",
+      "swapsChecked": 1
+    },
+    {
+      "hook": "0x146745d9bb065a93a5428def98da247e942d2888",
+      "poolStatus": "unknown",
+      "status": "unknown",
+      "swapsChecked": 0
+    },
+    {
+      "hook": "0x15e5e7206c661a1e881f5cd33a94eaf2328fa8cc",
+      "poolStatus": "unknown",
+      "status": "unknown",
+      "swapsChecked": 4
+    },
+    {
+      "hook": "0x17da3aa3d761ff479277d18c5a11a041a2b2e58b",
+      "poolStatus": "unknown",
+      "status": "unknown",
+      "swapsChecked": 0
+    },
+    {
+      "hook": "0x1ab4255ba8ec29cbf9142b78e67b0322b7c1e488",
+      "poolStatus": "unknown",
+      "status": "unknown",
+      "swapsChecked": 0
+    },
+    {
+      "hook": "0x1cc5d310ed0f99076e4dedf0197f1545df5b0080",
+      "poolStatus": "clean",
+      "status": "clean",
+      "swapsChecked": 5
+    },
+    {
+      "hook": "0x1cfead8e66cebc5e51093dfd247ad34f841740c4",
+      "poolStatus": "clean",
+      "status": "clean",
+      "swapsChecked": 2
+    },
+    {
+      "hook": "0x1e2ba99fb80ce3b93b10f8f503b03c3b06ce2800",
+      "poolStatus": "clean",
+      "status": "clean",
+      "swapsChecked": 5
+    },
+    {
+      "hook": "0x1e549354366c480cc298919e014fb95ec0a370c0",
+      "poolStatus": "clean",
+      "status": "unknown",
+      "swapsChecked": 5
+    },
+    {
+      "hook": "0x1e86a6818f1bc1fe47383d94a16848712d7effff",
+      "poolStatus": "unknown",
+      "status": "unknown",
+      "swapsChecked": 0
+    },
+    {
+      "hook": "0x1f91c998e7c2f4b690d75bdbf6502bdcd6e02acc",
+      "poolStatus": "clean",
+      "status": "clean",
+      "swapsChecked": 5
+    },
+    {
+      "hook": "0x20b6f0183bd1cb3956938b0f4f0a5c654bcc40cc",
+      "poolStatus": "clean",
+      "status": "clean",
+      "swapsChecked": 5
+    },
+    {
+      "hook": "0x21b3ecfc9f98d0797d61e25d13530193e7fb6888",
+      "poolStatus": "unknown",
+      "status": "unknown",
+      "swapsChecked": 0
+    },
+    {
+      "hook": "0x23321f11a6d44fd1ab790044fdfde5758c902fdc",
+      "poolStatus": "clean",
+      "status": "clean",
+      "swapsChecked": 5
+    },
+    {
+      "hook": "0x23ab2e6d4ab0c5f872567098671f1ffb46fd2500",
+      "poolStatus": "clean",
+      "status": "clean",
+      "swapsChecked": 5
+    },
+    {
+      "hook": "0x2588587e21d5df55c80abccd555c3d9b9365e8c8",
+      "poolStatus": "unknown",
+      "status": "unknown",
+      "swapsChecked": 4
+    },
+    {
+      "hook": "0x265f6a4b85747c8231b79c6d72481879c9878040",
+      "poolStatus": "unknown",
+      "status": "unknown",
+      "swapsChecked": 1
+    },
+    {
+      "hook": "0x268a3829ae6fb173d9221e0feb1444f123118044",
+      "poolStatus": "clean",
+      "status": "clean",
+      "swapsChecked": 5
+    },
+    {
+      "hook": "0x28883ef0f9af117a01b981f80383a4a2655c20cc",
+      "poolStatus": "unknown",
+      "status": "unknown",
+      "swapsChecked": 5
+    },
+    {
+      "hook": "0x2f7754e19b692c5b7bee4220c90f2c43b17108c4",
+      "poolStatus": "unknown",
+      "status": "unknown",
+      "swapsChecked": 1
+    },
+    {
+      "hook": "0x2fd54aaf84023eda60bd65edb5914c1a306850cc",
+      "poolStatus": "unknown",
+      "status": "unknown",
+      "swapsChecked": 5
+    },
+    {
+      "hook": "0x33c30e44a46e6df9eda474e1e26237d523ca2888",
+      "poolStatus": "unknown",
+      "status": "unknown",
+      "swapsChecked": 0
+    },
+    {
+      "hook": "0x34a45c6b61876d739400bd71228cbcbd4f53e8cc",
+      "poolStatus": "unknown",
+      "status": "unknown",
+      "swapsChecked": 4
+    },
+    {
+      "hook": "0x3b2b979df21036cee51b8debb13100e2cb8deacc",
+      "poolStatus": "clean",
+      "status": "unknown",
+      "swapsChecked": 4
+    },
+    {
+      "hook": "0x3d72a3b57038753a89988dc2c06d508ebea42488",
+      "poolStatus": "unknown",
+      "status": "unknown",
+      "swapsChecked": 0
+    },
+    {
+      "hook": "0x3e83479b2276ecfb7c7181f67b5d092d3511e0c4",
+      "poolStatus": "clean",
+      "status": "clean",
+      "swapsChecked": 5
+    },
+    {
+      "hook": "0x42c64248fcfa85362b98df308b447f6067d22888",
+      "poolStatus": "unknown",
+      "status": "unknown",
+      "swapsChecked": 0
+    },
+    {
+      "hook": "0x4440854b2d02c57a0dc5c58b7a884562d875c0c4",
+      "poolStatus": "unknown",
+      "status": "unknown",
+      "swapsChecked": 5
+    },
+    {
+      "hook": "0x4519e2b040ff1b64fa03abe2aef0bc99d7cceaa8",
+      "poolStatus": "unknown",
+      "status": "unknown",
+      "swapsChecked": 4
+    },
+    {
+      "hook": "0x47ec48c74f3069e9ae69406197821996d80200cc",
+      "poolStatus": "unknown",
+      "status": "unknown",
+      "swapsChecked": 1
+    },
+    {
+      "hook": "0x4b87cc55fac4b068f5d0ac67bae0e072fc592888",
+      "poolStatus": "unknown",
+      "status": "unknown",
+      "swapsChecked": 0
+    },
+    {
+      "hook": "0x4c90037094134c2a8062ee41bfb9c44c9299a888",
+      "poolStatus": "unknown",
+      "status": "unknown",
+      "swapsChecked": 0
+    },
+    {
+      "hook": "0x4cae17bff3afdd70b7db4176a92dd636593e5880",
+      "poolStatus": "clean",
+      "status": "clean",
+      "swapsChecked": 3
+    },
+    {
+      "hook": "0x4d882ba4f1c50096909cbd6b061549de77a128c4",
+      "poolStatus": "clean",
+      "status": "clean",
+      "swapsChecked": 5
+    },
+    {
+      "hook": "0x51ab3586aa9caea232d2e34fa34d10b777232840",
+      "poolStatus": "clean",
+      "status": "clean",
+      "swapsChecked": 5
+    },
+    {
+      "hook": "0x51bba15255406cfe7099a42183302640ba7dafdc",
+      "poolStatus": "clean",
+      "status": "clean",
+      "swapsChecked": 3
+    },
+    {
+      "hook": "0x52bf1a8075581c2e40854d3ece7181e1fb41258b",
+      "poolStatus": "unknown",
+      "status": "unknown",
+      "swapsChecked": 0
+    },
+    {
+      "hook": "0x570a48f96035c2874de1c0f13c5075a05683b0cc",
+      "poolStatus": "unknown",
+      "status": "clean",
+      "swapsChecked": 5
+    },
+    {
+      "hook": "0x5842be67fce7bac0f0d5d497b9310b5e1a9f2488",
+      "poolStatus": "unknown",
+      "status": "unknown",
+      "swapsChecked": 0
+    },
+    {
+      "hook": "0x592e317e3d607e77b4244aa6ea2493daf1ede8c4",
+      "poolStatus": "clean",
+      "status": "clean",
+      "swapsChecked": 5
+    },
+    {
+      "hook": "0x59f39091fd6f47e9d0bcb466f74e305f1709bac4",
+      "poolStatus": "clean",
+      "status": "clean",
+      "swapsChecked": 5
+    },
+    {
+      "hook": "0x5cba469b3e3a48b4ba2f0e3585c63a215891a145",
+      "poolStatus": "clean",
+      "status": "clean",
+      "swapsChecked": 5
+    },
+    {
+      "hook": "0x5cd525c621afca515bf58631d4733fba7b72aae4",
+      "poolStatus": "unknown",
+      "status": "unknown",
+      "swapsChecked": 2
+    },
+    {
+      "hook": "0x5e178bb3407f80f29f542129853244e7ef409040",
+      "poolStatus": "clean",
+      "status": "clean",
+      "swapsChecked": 5
+    },
+    {
+      "hook": "0x5e320ea6278107968c119942e57d876c5f922acc",
+      "poolStatus": "unknown",
+      "status": "unknown",
+      "swapsChecked": 5
+    },
+    {
+      "hook": "0x5e5d19d22c85a4aef7c1fdf25fb22a5a38f71040",
+      "poolStatus": "unknown",
+      "status": "unknown",
+      "swapsChecked": 2
+    },
+    {
+      "hook": "0x5e619fd0e246707481bfd1bcae8b6a6b9df240cc",
+      "poolStatus": "clean",
+      "status": "clean",
+      "swapsChecked": 5
+    },
+    {
+      "hook": "0x614ee13a0abd240b62fba0fb53b2b3c52248a145",
+      "poolStatus": "clean",
+      "status": "clean",
+      "swapsChecked": 5
+    },
+    {
+      "hook": "0x659371fba4e97ebd6d0d8e5e3589270cc8a5e8c4",
+      "poolStatus": "clean",
+      "status": "clean",
+      "swapsChecked": 5
+    },
+    {
+      "hook": "0x661c7a79b59032b6901d711dafe4e2797e81a58b",
+      "poolStatus": "unknown",
+      "status": "unknown",
+      "swapsChecked": 0
+    },
+    {
+      "hook": "0x6ac86838664940ccb11fe6f1c13a55b9868ac0cc",
+      "poolStatus": "clean",
+      "status": "clean",
+      "swapsChecked": 5
+    },
+    {
+      "hook": "0x6b9d4fafb166548e20c2d0d1fb180098a8808088",
+      "poolStatus": "unknown",
+      "status": "unknown",
+      "swapsChecked": 1
+    },
+    {
+      "hook": "0x6cabe2fd9fb60c5afcab7de732b0a224fc382eec",
+      "poolStatus": "unknown",
+      "status": "unknown",
+      "swapsChecked": 4
+    },
+    {
+      "hook": "0x72c7c71be985b26e52448a1e15d5f8c51c4180cc",
+      "poolStatus": "clean",
+      "status": "clean",
+      "swapsChecked": 5
+    },
+    {
+      "hook": "0x73055a7006ef788673914c077e56ec0911865040",
+      "poolStatus": "clean",
+      "status": "clean",
+      "swapsChecked": 3
+    },
+    {
+      "hook": "0x75340154bf95f1c9f7c57cf71aad9e8d42002888",
+      "poolStatus": "unknown",
+      "status": "unknown",
+      "swapsChecked": 0
+    },
+    {
+      "hook": "0x7612840d33203a7a90343cd63c1d189be32b2888",
+      "poolStatus": "unknown",
+      "status": "unknown",
+      "swapsChecked": 0
+    },
+    {
+      "hook": "0x77132a6b5760651447da262b1180430ae84e2888",
+      "poolStatus": "unknown",
+      "status": "unknown",
+      "swapsChecked": 0
+    },
+    {
+      "hook": "0x79543945c0b40bb8c42936fa83c8a6e8c1d92488",
+      "poolStatus": "unknown",
+      "status": "unknown",
+      "swapsChecked": 0
+    },
+    {
+      "hook": "0x7c672f3850afadcb8f83478e0a2a90d109fa6044",
+      "poolStatus": "unknown",
+      "status": "unknown",
+      "swapsChecked": 5
+    },
+    {
+      "hook": "0x7ee62731ef799f653e520a26f9428b419ecbd000",
+      "poolStatus": "clean",
+      "status": "clean",
+      "swapsChecked": 5
+    },
+    {
+      "hook": "0x81f989dcb1677ccea3a4f822aa871c08bd2400c4",
+      "poolStatus": "clean",
+      "status": "clean",
+      "swapsChecked": 5
+    },
+    {
+      "hook": "0x87ac7aeab6cf7908788efd98e1d9be6e589900cc",
+      "poolStatus": "clean",
+      "status": "clean",
+      "swapsChecked": 5
+    },
+    {
+      "hook": "0x8a5ec57f4aea8bb1a686ecce3cf84abeeae580cc",
+      "poolStatus": "clean",
+      "status": "clean",
+      "swapsChecked": 5
+    },
+    {
+      "hook": "0x8c3c4ba60a8608e8786a09b2f1df4715bd0a2888",
+      "poolStatus": "unknown",
+      "status": "unknown",
+      "swapsChecked": 0
+    },
+    {
+      "hook": "0x8dc3b85e1dc1c846ebf3971179a751896842e5dc",
+      "poolStatus": "clean",
+      "status": "shortfall",
+      "swapsChecked": 4
+    },
+    {
+      "hook": "0x8f29bd5c8429730fa4c46e6295c4e679ededd0cc",
+      "poolStatus": "clean",
+      "status": "unknown",
+      "swapsChecked": 1
+    },
+    {
+      "hook": "0x9278f6e55ce58519c79dc1ab0ad3b29ea7821040",
+      "poolStatus": "unknown",
+      "status": "unknown",
+      "swapsChecked": 1
+    },
+    {
+      "hook": "0x92ff8b30a397b05097dffc884df5978bba6880cc",
+      "poolStatus": "clean",
+      "status": "clean",
+      "swapsChecked": 5
+    },
+    {
+      "hook": "0x9388fccc70a90e268dbe8a4fbc5e7024ebf86888",
+      "poolStatus": "unknown",
+      "status": "unknown",
+      "swapsChecked": 0
+    },
+    {
+      "hook": "0x96da79edd792862a370fe113434a7e8c23232888",
+      "poolStatus": "unknown",
+      "status": "unknown",
+      "swapsChecked": 0
+    },
+    {
+      "hook": "0x9811f10cd549c754fa9e5785989c422a762c28cc",
+      "poolStatus": "unknown",
+      "status": "unknown",
+      "swapsChecked": 3
+    },
+    {
+      "hook": "0x985c14baa2a18316ffda0aefb3a632fadfca2acc",
+      "poolStatus": "unknown",
+      "status": "unknown",
+      "swapsChecked": 5
+    },
+    {
+      "hook": "0x9a700f0e8bd77aacce5304cb707c1b7fe9722888",
+      "poolStatus": "unknown",
+      "status": "unknown",
+      "swapsChecked": 0
+    },
+    {
+      "hook": "0x9b6ec5fc6f611088a9d2ee67de836c6cee8ea8c4",
+      "poolStatus": "clean",
+      "status": "clean",
+      "swapsChecked": 5
+    },
+    {
+      "hook": "0x9c7155d7216454d9d894f792c8b5c564f2c66acc",
+      "poolStatus": "clean",
+      "status": "clean",
+      "swapsChecked": 5
+    },
+    {
+      "hook": "0x9d11f9505ca92f4b6983c1285d1ac0aaff7ec0c0",
+      "poolStatus": "unknown",
+      "status": "unknown",
+      "swapsChecked": 5
+    },
+    {
+      "hook": "0x9e39e2aea10df684c9bef7a6ce52c02a26bf98cc",
+      "poolStatus": "clean",
+      "status": "clean",
+      "swapsChecked": 5
+    },
+    {
+      "hook": "0x9ea932730a7787000042e34390b8e435dd839040",
+      "poolStatus": "unknown",
+      "status": "unknown",
+      "swapsChecked": 1
+    },
+    {
+      "hook": "0xa08bb66a01ec12518b09500f2dd0adc3e3192888",
+      "poolStatus": "unknown",
+      "status": "unknown",
+      "swapsChecked": 0
+    },
+    {
+      "hook": "0xa17be220bfb2325482b32e5c6e3d7cf2b7702888",
+      "poolStatus": "unknown",
+      "status": "unknown",
+      "swapsChecked": 0
+    },
+    {
+      "hook": "0xa1b6598f5bd16d44b7774766aac266b5ee6f50cc",
+      "poolStatus": "unknown",
+      "status": "unknown",
+      "swapsChecked": 2
+    },
+    {
+      "hook": "0xa1c07422cf2074b493ec756e38c52525aba82888",
+      "poolStatus": "unknown",
+      "status": "unknown",
+      "swapsChecked": 0
+    },
+    {
+      "hook": "0xa1d866042c0989570cc35ce102c03d14184ee888",
+      "poolStatus": "unknown",
+      "status": "unknown",
+      "swapsChecked": 0
+    },
+    {
+      "hook": "0xa1dfe862f1111f5e9d466fd4d7297d7d4fa76888",
+      "poolStatus": "unknown",
+      "status": "unknown",
+      "swapsChecked": 0
+    },
+    {
+      "hook": "0xa27c837fff49db0089f639a5ae2362c17f7b2888",
+      "poolStatus": "unknown",
+      "status": "unknown",
+      "swapsChecked": 0
+    },
+    {
+      "hook": "0xa2f810c4ca8adadae2d383ddcb6c95a8d1fa2888",
+      "poolStatus": "unknown",
+      "status": "unknown",
+      "swapsChecked": 0
+    },
+    {
+      "hook": "0xa5cb63b540d4334f01346f3d4c51d5b2fff050c0",
+      "poolStatus": "clean",
+      "status": "clean",
+      "swapsChecked": 5
+    },
+    {
+      "hook": "0xa6c8d7514785c4314ee05ed566cb41151d43c0c0",
+      "poolStatus": "clean",
+      "status": "clean",
+      "swapsChecked": 5
+    },
+    {
+      "hook": "0xa7dd5939d1d9b6a82a7ca660077feb02605f2000",
+      "poolStatus": "clean",
+      "status": "clean",
+      "swapsChecked": 5
+    },
+    {
+      "hook": "0xa83a79b6f22868f440d33a011c21bd5e0c2f2888",
+      "poolStatus": "unknown",
+      "status": "unknown",
+      "swapsChecked": 0
+    },
+    {
+      "hook": "0xaa4b4fabf41754e759338778e6031a156eea6acc",
+      "poolStatus": "clean",
+      "status": "unknown",
+      "swapsChecked": 5
+    },
+    {
+      "hook": "0xab60e33e7af5f369607a94626c3718abbcc95000",
+      "poolStatus": "clean",
+      "status": "clean",
+      "swapsChecked": 5
+    },
+    {
+      "hook": "0xac7dd814b74a18639e9dff5c0b8bc350547f8088",
+      "poolStatus": "unknown",
+      "status": "unknown",
+      "swapsChecked": 0
+    },
+    {
+      "hook": "0xaff7439c7e620e7a57e8b19e2a2446138d3c68c4",
+      "poolStatus": "clean",
+      "status": "clean",
+      "swapsChecked": 5
+    },
+    {
+      "hook": "0xb08211d57032dd10b1974d4b876851a7f7596888",
+      "poolStatus": "unknown",
+      "status": "unknown",
+      "swapsChecked": 0
+    },
+    {
+      "hook": "0xb0b24b89db0dafbe43c5b40226b63a179f592880",
+      "poolStatus": "clean",
+      "status": "clean",
+      "swapsChecked": 5
+    },
+    {
+      "hook": "0xb1c1fd3e66dde146ef2bd5de8e61b9f8c64f8840",
+      "poolStatus": "clean",
+      "status": "unknown",
+      "swapsChecked": 5
+    },
+    {
+      "hook": "0xb3e762d40c94d9d1f24b232b23893bf6c58840cc",
+      "poolStatus": "clean",
+      "status": "clean",
+      "swapsChecked": 5
+    },
+    {
+      "hook": "0xb429d62f8f3bffb98cdb9569533ea23bf0ba28cc",
+      "poolStatus": "unknown",
+      "status": "unknown",
+      "swapsChecked": 5
+    },
+    {
+      "hook": "0xbb2a7c05b4359fee04b7d34c33726b4dbb6ba080",
+      "poolStatus": "clean",
+      "status": "clean",
+      "swapsChecked": 5
+    },
+    {
+      "hook": "0xbb7784a4d481184283ed89619a3e3ed143e1adc0",
+      "poolStatus": "clean",
+      "status": "clean",
+      "swapsChecked": 5
+    },
+    {
+      "hook": "0xbbf0b679aee2d9e158730280a29e31e3875065c7",
+      "poolStatus": "clean",
+      "status": "shortfall",
+      "swapsChecked": 5
+    },
+    {
+      "hook": "0xbd53d10cc87127a6dcc38cbf285688e8dacf6acc",
+      "poolStatus": "unknown",
+      "status": "unknown",
+      "swapsChecked": 5
+    },
+    {
+      "hook": "0xbd864d93f0a3b9b1605ba79d4b809f13d7202488",
+      "poolStatus": "unknown",
+      "status": "unknown",
+      "swapsChecked": 0
+    },
+    {
+      "hook": "0xbdf938149ac6a781f94faa0ed45e6a0e984c6544",
+      "poolStatus": "clean",
+      "status": "clean",
+      "swapsChecked": 5
+    },
+    {
+      "hook": "0xbea11b032bfb6d7e20b9fd975c0211ad81a03a80",
+      "poolStatus": "clean",
+      "status": "clean",
+      "swapsChecked": 5
+    },
+    {
+      "hook": "0xc004d76c6ff3c3133ea799e1f1dc5bfd59df00cc",
+      "poolStatus": "clean",
+      "status": "clean",
+      "swapsChecked": 5
+    },
+    {
+      "hook": "0xc1841d6f3cb28915d4ffee440a918337c59a80cc",
+      "poolStatus": "clean",
+      "status": "clean",
+      "swapsChecked": 5
+    },
+    {
+      "hook": "0xc63ef7da2fa09bdabc159cd4a294dd42c3e84b80",
+      "poolStatus": "clean",
+      "status": "clean",
+      "swapsChecked": 5
+    },
+    {
+      "hook": "0xc8558f65275eb7c9ad459eebe55e21728bd728c4",
+      "poolStatus": "clean",
+      "status": "clean",
+      "swapsChecked": 5
+    },
+    {
+      "hook": "0xc88db5e503ceff3a9c09850ff325274686ae6488",
+      "poolStatus": "unknown",
+      "status": "unknown",
+      "swapsChecked": 0
+    },
+    {
+      "hook": "0xc8d077444625eb300a427a6dfb2b1dbf9b159040",
+      "poolStatus": "unknown",
+      "status": "unknown",
+      "swapsChecked": 5
+    },
+    {
+      "hook": "0xc90eddf51569270e06270ea98f7efff828dde0cc",
+      "poolStatus": "unknown",
+      "status": "unknown",
+      "swapsChecked": 5
+    },
+    {
+      "hook": "0xcb3af3db848165720e07e0f24ff1c46466fed040",
+      "poolStatus": "clean",
+      "status": "shortfall",
+      "swapsChecked": 1
+    },
+    {
+      "hook": "0xce0b0b122f34153b3f0ded830ea71e91b3aae488",
+      "poolStatus": "unknown",
+      "status": "unknown",
+      "swapsChecked": 0
+    },
+    {
+      "hook": "0xce63af36492118cbcc652c740e27b961b0b52888",
+      "poolStatus": "unknown",
+      "status": "unknown",
+      "swapsChecked": 0
+    },
+    {
+      "hook": "0xd1945745fa697d8ea4278b5f4da3ce008025e8c4",
+      "poolStatus": "clean",
+      "status": "clean",
+      "swapsChecked": 5
+    },
+    {
+      "hook": "0xd1e269ece876cae343b3f810c0de660bd2bea488",
+      "poolStatus": "unknown",
+      "status": "unknown",
+      "swapsChecked": 0
+    },
+    {
+      "hook": "0xd33398d46cb5749c7319ae1fabc498cdeb0f0fc0",
+      "poolStatus": "unknown",
+      "status": "unknown",
+      "swapsChecked": 5
+    },
+    {
+      "hook": "0xd60d6b218116cfd801e28f78d011a203d2b068cc",
+      "poolStatus": "unknown",
+      "status": "unknown",
+      "swapsChecked": 5
+    },
+    {
+      "hook": "0xda12f29649d9678ad074bef1a3f171fe890b2888",
+      "poolStatus": "unknown",
+      "status": "unknown",
+      "swapsChecked": 0
+    },
+    {
+      "hook": "0xde6791f85050d27cdc62747917f9c27ef1f040cc",
+      "poolStatus": "clean",
+      "status": "clean",
+      "swapsChecked": 5
+    },
+    {
+      "hook": "0xdf8ab9e24e4114bb21df3d1256da2684722ae880",
+      "poolStatus": "unknown",
+      "status": "unknown",
+      "swapsChecked": 1
+    },
+    {
+      "hook": "0xe06b74d2bf13e455ffc71020a3e538df1b1c00cc",
+      "poolStatus": "clean",
+      "status": "clean",
+      "swapsChecked": 5
+    },
+    {
+      "hook": "0xe0e675392fc7cfc614fb4c14ec5e627a3cc3c0cc",
+      "poolStatus": "clean",
+      "status": "clean",
+      "swapsChecked": 5
+    },
+    {
+      "hook": "0xe1bfc7472b7ff094426ace3cecbb54b162a22888",
+      "poolStatus": "unknown",
+      "status": "unknown",
+      "swapsChecked": 0
+    },
+    {
+      "hook": "0xe778b16562835045bf1752b4359c9bb405cfe8cc",
+      "poolStatus": "unknown",
+      "status": "unknown",
+      "swapsChecked": 5
+    },
+    {
+      "hook": "0xe8dfa06c948f457f0fa45ca7ce3736fc74f4d0c4",
+      "poolStatus": "clean",
+      "status": "clean",
+      "swapsChecked": 5
+    },
+    {
+      "hook": "0xeb9b1163b1eb51b00f53a6b2133430bd42832888",
+      "poolStatus": "unknown",
+      "status": "unknown",
+      "swapsChecked": 0
+    },
+    {
+      "hook": "0xece3a86c1bfe73f74f8feb803756c497a59280cc",
+      "poolStatus": "clean",
+      "status": "clean",
+      "swapsChecked": 5
+    },
+    {
+      "hook": "0xeeee3da335342996ab288fbcf70fbe5f9ed81040",
+      "poolStatus": "clean",
+      "status": "clean",
+      "swapsChecked": 5
+    },
+    {
+      "hook": "0xf0930639457a2e64b4fa08fabe055b8dc840cac0",
+      "poolStatus": "clean",
+      "status": "clean",
+      "swapsChecked": 5
+    },
+    {
+      "hook": "0xf2869e5f41cc054f821f873d928db8996cd980cc",
+      "poolStatus": "clean",
+      "status": "clean",
+      "swapsChecked": 5
+    },
+    {
+      "hook": "0xf5521c33915995806115bddb668513b08e4a1000",
+      "poolStatus": "clean",
+      "status": "clean",
+      "swapsChecked": 5
+    },
+    {
+      "hook": "0xf70b71605f1c0a8ff7580557645bb7e29fe495c8",
+      "poolStatus": "unknown",
+      "status": "unknown",
+      "swapsChecked": 0
+    },
+    {
+      "hook": "0xf785bb58059fab6fb19bdda2cb9078d9e546efdc",
+      "poolStatus": "unknown",
+      "status": "unknown",
+      "swapsChecked": 1
+    },
+    {
+      "hook": "0xf8c3f4243c4d8c02831a718a7978fd869f094300",
+      "poolStatus": "unknown",
+      "status": "unknown",
+      "swapsChecked": 4
+    },
+    {
+      "hook": "0xf8df392d399af9c1235b02e5df8c56fedb7978cc",
+      "poolStatus": "unknown",
+      "status": "unknown",
+      "swapsChecked": 1
+    },
+    {
+      "hook": "0xfac425daaa5535e351edc816b3efeb860b1e28c4",
+      "poolStatus": "clean",
+      "status": "clean",
+      "swapsChecked": 5
+    },
+    {
+      "hook": "0xfad27bc5ef16a0a2aa3049953c25a48e8858b0c0",
+      "poolStatus": "clean",
+      "status": "clean",
+      "swapsChecked": 5
+    },
+    {
+      "hook": "0xfb790c7fe24506a9394596056e9276b421c86888",
+      "poolStatus": "unknown",
+      "status": "unknown",
+      "swapsChecked": 0
+    },
+    {
+      "hook": "0xfe0fa22ee5d0b60acda3d226bd1adb7312c62888",
+      "poolStatus": "unknown",
+      "status": "unknown",
+      "swapsChecked": 0
+    },
+    {
+      "hook": "0xff0dee5364c5cb56e7a5752f1ab8013d75ad4844",
+      "poolStatus": "unknown",
+      "status": "unknown",
+      "swapsChecked": 2
+    },
+    {
+      "hook": "0xff34afdcd0f42205432934b118e87a09b2a7a145",
+      "poolStatus": "unknown",
+      "status": "unknown",
+      "swapsChecked": 1
+    }
+  ]
+}

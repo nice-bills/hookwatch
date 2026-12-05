@@ -53,7 +53,7 @@ export function startServer(
             endpoint: "/mcp",
             health: "/health",
             transport: "streamable-http (stateless)",
-            tools: ["check_hook", "get_proof", "recent_proofs", "about"],
+            tools: ["check_hook", "safe_quote", "get_proof", "recent_proofs", "about"],
             prompts: ["before_swap"],
           }),
         );

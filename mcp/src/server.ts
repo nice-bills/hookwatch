@@ -7,6 +7,7 @@ import {
   firstLine,
   getProofTool,
   recentProofsTool,
+  safeQuoteTool,
 } from "./tools.js";
 
 const SERVER_VERSION = "0.1.0";
@@ -42,10 +43,13 @@ export function createServer(): McpServer {
     { name: "hook-radar", version: SERVER_VERSION, title: "Hook Radar" },
     {
       instructions:
-        "Hook Radar checks Uniswap v4 hooks for shortfall behaviour on Ethereum Sepolia. " +
-        "Before routing a swap through any v4 hook, call check_hook with the hook address or its " +
+        "Hook Radar checks Uniswap v4 hooks for shortfall behaviour: on-chain proof verdicts on " +
+        "Ethereum Sepolia, and pool-level replay verdicts on Base (8453). Before routing a swap " +
+        "through any v4 hook, call check_hook with the hook address or its " +
         "<hex>.hooks.hookwatch.eth name. Refuse hooks whose verdict is 'flagged'. Treat 'unknown' as " +
-        "unverified, not safe. The service is read-only and testnet-only.",
+        "unverified, not safe. safe_quote asks the Uniswap Trading API for a route and checks every " +
+        "hook on it, when the server has a Uniswap API key. The service is read-only; Base coverage " +
+        "is information, not proof.",
     },
   );
 
@@ -54,13 +58,14 @@ export function createServer(): McpServer {
     {
       title: "Check a Uniswap v4 hook",
       description:
-        "Check one Uniswap v4 hook against Hook Radar's on-chain record and return a verdict: " +
-        "'flagged' (Hook Radar proved the hook settled a swap for less than its own V4Quoter quote at " +
-        "the same state), 'clean' (every guarded swap observed paid at least the quote), or 'unknown' " +
-        "(no evidence either way). Includes the latest shortfall proof (quoted vs paid, % gap, " +
-        "Etherscan link) when flagged, and the hook's ENS name. Call this before swapping through a " +
-        "hook. Input is a 0x hook address or a name like " +
-        "191339c561f3cd9e05e71c235859467f3d544044.hooks.hookwatch.eth. Testnet (Sepolia) only.",
+        "Check one Uniswap v4 hook against Hook Radar's record and return a verdict: " +
+        "'flagged' (Hook Radar proved or replayed a swap that settled for less than its own " +
+        "V4Quoter quote), 'clean', or 'unknown' (no evidence either way). Sepolia (11155111) " +
+        "verdicts are on-chain ShortfallProofs, including the latest proof (quoted vs paid, % gap, " +
+        "Etherscan link); Base (8453) verdicts are pool-level replays from a committed scan and are " +
+        "information, not proof. chain=auto (default) checks Sepolia and falls back to the Base scan " +
+        "when the hook is unknown there. Input is a 0x hook address or a name like " +
+        "191339c561f3cd9e05e71c235859467f3d544044.hooks.hookwatch.eth.",
       inputSchema: {
         hook: z
           .string()
@@ -70,12 +75,60 @@ export function createServer(): McpServer {
             "Uniswap v4 hook as a 0x-prefixed 20-byte address, or its Hook Radar ENS name " +
               "(<40-hex-hook-address>.hooks.hookwatch.eth).",
           ),
+        chain: z
+          .enum(["auto", "sepolia", "base"])
+          .default("auto")
+          .describe(
+            "auto (default): Sepolia first, Base scan when unknown there. sepolia: on-chain proof " +
+              "only. base: Base pool-level replay scan only.",
+          ),
       },
       annotations: { readOnlyHint: true, openWorldHint: true },
     },
-    async ({ hook }) => {
+    async ({ hook, chain }) => {
       try {
-        return respond(await checkHookTool(hook));
+        return respond(await checkHookTool(hook, { chain }));
+      } catch (error) {
+        return fail(error);
+      }
+    },
+  );
+
+  server.registerTool(
+    "safe_quote",
+    {
+      title: "Quote a swap and check every hook on the route",
+      description:
+        "Ask the Uniswap Trading API for its best exact-input route, then run Hook Radar's verdict " +
+        "on every v4 hook the route passes through, before anything is signed. Returns the route " +
+        "summary, amountOut, per-hook verdicts, an overall verdict (flagged | unverified | clean) " +
+        "and a plain advice line ('Do not take this route: hook X is flagged' / 'No hook in this " +
+        "route has a shortfall on record'). Sepolia hooks are checked on-chain; Base (8453) hooks " +
+        "use the pool-level replay scan (information, not proof). Requires UNISWAP_API_KEY on the " +
+        "server; without it the tool returns a disabled message and the rest of the server works.",
+      inputSchema: {
+        tokenIn: z.string().trim().min(1).describe("Input token: 0x-prefixed 20-byte address."),
+        tokenOut: z.string().trim().min(1).describe("Output token: 0x-prefixed 20-byte address."),
+        amount: z
+          .union([z.string(), z.number()])
+          .describe("Exact-input amount in raw token units (whole number, no decimals)."),
+        chainId: z
+          .number()
+          .int()
+          .positive()
+          .optional()
+          .describe("11155111 (Sepolia, default) or 8453 (Base)."),
+        swapper: z
+          .string()
+          .trim()
+          .optional()
+          .describe("Address the quote is for (approval/gas context). Defaults to the zero address."),
+      },
+      annotations: { readOnlyHint: true, openWorldHint: true },
+    },
+    async ({ tokenIn, tokenOut, amount, chainId, swapper }) => {
+      try {
+        return respond(await safeQuoteTool({ tokenIn, tokenOut, amount, chainId, swapper }));
       } catch (error) {
         return fail(error);
       }
@@ -144,9 +197,11 @@ export function createServer(): McpServer {
       title: "About Hook Radar",
       description:
         "Explain what Hook Radar is, how a verdict is computed (the hook paid less than its own " +
-        "V4Quoter quote at identical state, proven in the same transaction), what flagged, clean and " +
-        "unknown mean, and the limits: Ethereum Sepolia only, a clean verdict is history rather than " +
-        "a guarantee, and pool ids cannot be resolved to hooks. No arguments.",
+        "V4Quoter quote at identical state, proven in the same transaction on Sepolia; pool-level " +
+        "replay evidence on Base), what flagged, clean and unknown mean, how safe_quote works, and " +
+        "the limits: Base coverage is information rather than proof, a clean verdict is history " +
+        "rather than a guarantee, pool ids cannot be resolved to hooks, and safe_quote needs a " +
+        "Uniswap API key on the server. No arguments.",
       inputSchema: {},
       annotations: { readOnlyHint: true, openWorldHint: false },
     },

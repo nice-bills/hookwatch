@@ -58,6 +58,33 @@ describe("HTTP transport", () => {
     expect(check.inputSchema.required).toContain("hook");
   });
 
+  test("tools/list includes safe_quote and check_hook's chain parameter", async () => {
+    const { tools } = await client.listTools();
+    const safeQuote = tools.find((t) => t.name === "safe_quote");
+    expect(safeQuote).toBeDefined();
+    expect(safeQuote!.inputSchema.required).toEqual(
+      expect.arrayContaining(["tokenIn", "tokenOut", "amount"]),
+    );
+    const check = tools.find((t) => t.name === "check_hook")!;
+    const chain = (check.inputSchema.properties as Record<string, { enum?: string[] }>).chain;
+    expect(chain.enum).toEqual(["auto", "sepolia", "base"]);
+  });
+
+  test("check_hook answers from the committed Base scan over HTTP", async () => {
+    const result = (await client.callTool({
+      name: "check_hook",
+      arguments: { hook: "0x1270d979f91947a8ec8ab58094f1e3270ff300cc", chain: "base" },
+    })) as {
+      isError?: boolean;
+      content: Array<{ text?: string }>;
+      structuredContent?: Record<string, unknown>;
+    };
+    expect(result.isError).toBeFalsy();
+    expect(result.structuredContent?.chain).toBe("Base (replay, not on-chain proof)");
+    expect(result.structuredContent?.verdict).toBe("clean");
+    expect(result.content[0]?.text).toContain("Information, not proof");
+  });
+
   test("prompts/list exposes before_swap", async () => {
     const { prompts } = await client.listPrompts();
     const prompt = prompts.find((p) => p.name === "before_swap");

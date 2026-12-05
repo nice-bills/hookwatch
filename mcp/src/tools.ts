@@ -15,6 +15,22 @@ import {
   type HookCheck,
   type ShortfallProof,
 } from "@hookwatch/sdk";
+import {
+  BASE_CAVEAT,
+  BASE_CHAIN_ID,
+  BASE_CHAIN_LABEL,
+  BASE_EXPLORER,
+  baseScanMeta,
+  baseVerdict,
+  lookupBaseHook,
+  type BaseScanHook,
+  type PoolStatus,
+} from "./base-scan.js";
+import {
+  checkUniswapRoute,
+  type RouteHookVerdict,
+  type TradingApiRoute,
+} from "./uniswap.js";
 
 /** Error caused by bad user input, not by the RPC. Rendered without a stack. */
 export class UserInputError extends Error {
@@ -26,6 +42,9 @@ export class UserInputError extends Error {
 
 const EXPLORER = "https://sepolia.etherscan.io";
 const RPC_TIMEOUT_MS = Number(process.env.MCP_RPC_TIMEOUT_MS ?? 20_000);
+const DEFAULT_TRADING_API = "https://trade-api.gateway.uniswap.org/v1";
+const ZERO_ADDRESS: Address = "0x0000000000000000000000000000000000000000";
+const SEPOLIA_CHAIN_LABEL = "Ethereum Sepolia (on-chain proof)";
 
 export type LatestProof = {
   id: number;
@@ -43,6 +62,7 @@ export type LatestProof = {
 export type HookVerdict = {
   hook: Address;
   ensName: string;
+  chain: typeof SEPOLIA_CHAIN_LABEL;
   verdict: HookCheck["status"];
   meaning: string;
   advice: string;
@@ -54,6 +74,40 @@ export type HookVerdict = {
   latestProof: LatestProof | null;
   links: { ens: string; hook: string; router: string };
 };
+
+/** A pool-level answer from the committed Base scan (replay evidence, not proof). */
+export type BaseHookVerdict = {
+  hook: Address;
+  ensName: string;
+  chain: typeof BASE_CHAIN_LABEL;
+  chainId: typeof BASE_CHAIN_ID;
+  verdict: HookCheck["status"];
+  /** What the PoolManager itself paid in the replayed swap window. */
+  poolStatus: PoolStatus;
+  /** What the final user received in the replayed swap window (context only). */
+  userStatus: BaseScanHook["status"];
+  meaning: string;
+  advice: string;
+  swapsChecked: number;
+  caveat: string;
+  scan: {
+    blockRange: { from: number; to: number; blocks: number };
+    generatedAt: string;
+    headline: string;
+  };
+  links: { hook: string };
+};
+
+/** `auto` checks Sepolia first and falls back to the Base scan when unknown. */
+export type HookChain = "auto" | "sepolia" | "base";
+
+export type CheckHookDeps = {
+  /** Override the Sepolia read (tests). */
+  checkSepolia?: (hook: Address) => Promise<HookCheck>;
+  /** Override the Base scan lookup (tests). */
+  lookupBase?: (hook: Address) => BaseScanHook | null;
+};
+
 
 /** Accept a 0x address or a `<hex>.hooks.hookwatch.eth` name. */
 export function resolveHookInput(input: string): { address: Address; ensName: string } {
@@ -174,19 +228,53 @@ const ADVICE: Record<HookCheck["status"], string> = {
     "No evidence either way. Treat it as unverified and prefer a hook with a record, or avoid it.",
 };
 
-/** Tool 1: verdict for one hook. */
-export async function checkHookTool(hookInput: string): Promise<{
-  text: string;
-  json: HookVerdict;
-}> {
+/** Tool 1: verdict for one hook (Sepolia on-chain proof, or Base replay data). */
+export function checkHookTool(hookInput: string): Promise<{ text: string; json: HookVerdict }>;
+export function checkHookTool(
+  hookInput: string,
+  options: { chain: "base"; deps?: CheckHookDeps },
+): Promise<{ text: string; json: BaseHookVerdict }>;
+export function checkHookTool(
+  hookInput: string,
+  options: { chain: "sepolia"; deps?: CheckHookDeps },
+): Promise<{ text: string; json: HookVerdict }>;
+export function checkHookTool(
+  hookInput: string,
+  options: { chain: "auto"; deps?: CheckHookDeps },
+): Promise<{ text: string; json: HookVerdict | BaseHookVerdict }>;
+export function checkHookTool(
+  hookInput: string,
+  options: { chain?: HookChain; deps?: CheckHookDeps },
+): Promise<{ text: string; json: HookVerdict | BaseHookVerdict }>;
+export async function checkHookTool(
+  hookInput: string,
+  options: { chain?: HookChain; deps?: CheckHookDeps } = {},
+): Promise<{ text: string; json: HookVerdict | BaseHookVerdict }> {
   const { address, ensName } = resolveHookInput(hookInput);
+  const chain = options.chain ?? "auto";
+  const deps = options.deps ?? {};
 
+  if (chain === "base") return baseCheck(address, ensName, deps);
+
+  const sepolia = await sepoliaCheck(address, ensName, deps);
+  if (chain === "sepolia" || sepolia.json.verdict !== "unknown") return sepolia;
+
+  // Not known on Sepolia: with the default `auto`, also try the Base scan.
+  const lookup = deps.lookupBase ?? lookupBaseHook;
+  return lookup(address) ? baseCheck(address, ensName, deps) : sepolia;
+}
+
+async function sepoliaCheck(
+  address: Address,
+  ensName: string,
+  deps: CheckHookDeps,
+): Promise<{ text: string; json: HookVerdict }> {
   let check: HookCheck;
   try {
-    check = await withTimeout(
-      `Reading Hook Radar record for ${address}`,
-      checkHook(address, { namespace: hooksNamespace() }),
-    );
+    const read =
+      deps.checkSepolia ??
+      ((hook: Address) => checkHook(hook, { namespace: hooksNamespace() }));
+    check = await withTimeout(`Reading Hook Radar record for ${address}`, read(address));
   } catch (error) {
     throw new Error(`Could not read the Hook Radar record for ${address}: ${firstLine(error)}`);
   }
@@ -207,6 +295,7 @@ export async function checkHookTool(hookInput: string): Promise<{
   const json: HookVerdict = {
     hook: address,
     ensName,
+    chain: SEPOLIA_CHAIN_LABEL,
     verdict: check.status,
     meaning: MEANING[check.status],
     advice: ADVICE[check.status],
@@ -239,6 +328,86 @@ export async function checkHookTool(hookInput: string): Promise<{
 
   return {
     text: [heading, colorLine, proofLine, recordLine, `Advice: ${ADVICE[check.status]}`].join("\n"),
+    json,
+  };
+}
+
+const BASE_MEANING: Record<PoolStatus, string> = {
+  clean:
+    "At pool level, every replay of a real trade through this hook paid at least its " +
+    "V4Quoter quote; nothing settled short in the scanned window.",
+  shortfall:
+    "At pool level, at least one replayed trade settled below its V4Quoter quote. That is " +
+    "replay evidence, not an on-chain ShortfallProof.",
+  unknown:
+    "No replay in the scanned window produced a measurable pool-level answer for this hook, " +
+    "so nothing is proven either way.",
+};
+
+const BASE_ADVICE: Record<PoolStatus, string> = {
+  clean:
+    "No pool-level shortfall on record in this window. Replay evidence only: it is not a " +
+    "guarantee about future swaps.",
+  shortfall: "Do not swap through this hook: a replay settled the pool below its quote.",
+  unknown:
+    "No evidence either way at pool level. Treat it as unverified, and prefer a hook with a " +
+    "measured clean replay.",
+};
+
+function baseCheck(
+  address: Address,
+  ensName: string,
+  deps: CheckHookDeps,
+): { text: string; json: BaseHookVerdict } {
+  const lookup = deps.lookupBase ?? lookupBaseHook;
+  const entry = lookup(address);
+  const poolStatus: PoolStatus = entry?.poolStatus ?? "unknown";
+  const verdict = baseVerdict(poolStatus);
+
+  let meta: ReturnType<typeof baseScanMeta>;
+  try {
+    meta = baseScanMeta();
+  } catch {
+    meta = {
+      chain: "base",
+      chainId: BASE_CHAIN_ID,
+      label: "information, not proof",
+      generatedAt: "unknown",
+      headline: "Base scan data unavailable",
+      blockRange: { from: 0, to: 0, blocks: 0 },
+    };
+  }
+
+  const json: BaseHookVerdict = {
+    hook: address,
+    ensName,
+    chain: BASE_CHAIN_LABEL,
+    chainId: BASE_CHAIN_ID,
+    verdict,
+    poolStatus,
+    userStatus: entry?.status ?? "unknown",
+    meaning: BASE_MEANING[poolStatus],
+    advice: BASE_ADVICE[poolStatus],
+    swapsChecked: entry?.swapsChecked ?? 0,
+    caveat: BASE_CAVEAT,
+    scan: {
+      blockRange: meta.blockRange,
+      generatedAt: meta.generatedAt,
+      headline: meta.headline,
+    },
+    links: { hook: `${BASE_EXPLORER}/address/${address}` },
+  };
+
+  const heading = `${verdict.toUpperCase()} (${BASE_CHAIN_LABEL}): ${short(address)} (${ensName})`;
+  const recordLine = entry
+    ? `Pool-level record: ${poolStatus} over ${entry.swapsChecked} replayed swap(s) in blocks ` +
+      `${meta.blockRange.from}..${meta.blockRange.to}; user level ${entry.status} (context only).`
+    : `This hook is not in the Base scan (blocks ${meta.blockRange.from}..${meta.blockRange.to}), ` +
+      `so there is no replay evidence for it.`;
+  return {
+    text: [heading, recordLine, `Caveat: ${BASE_CAVEAT}`, `Advice: ${BASE_ADVICE[poolStatus]}`].join(
+      "\n",
+    ),
     json,
   };
 }
@@ -330,23 +499,252 @@ export async function recentProofsTool(limit: number): Promise<{
   return { text, json };
 }
 
-/** Tool 5: what this server is, how the verdict works, and its limits. */
+export type SafeQuoteInput = {
+  tokenIn: string;
+  tokenOut: string;
+  /** Exact-input amount in raw token units (decimal string or whole number). */
+  amount: string | number;
+  /** 11155111 (Sepolia, default) or 8453 (Base). */
+  chainId?: number;
+  swapper?: string;
+};
+
+export type SafeQuoteDeps = {
+  /** Tests only; the server always reads `UNISWAP_API_KEY` from the environment. */
+  apiKey?: string;
+  fetchImpl?: typeof fetch;
+  endpoint?: string;
+  /** Tests only; replaces the per-hook verdict lookup. */
+  verdictFor?: (hook: Address) => Promise<RouteHookVerdict>;
+};
+
+export type RouteHookReport = {
+  hook: Address;
+  verdict: RouteHookVerdict;
+  source: "sepolia-onchain" | "base-replay" | "uncovered" | "custom" | "no-hook";
+  cleanTrades?: number;
+  shortfalls?: number;
+  worstGapBps?: number;
+  poolStatus?: PoolStatus;
+  swapsChecked?: number;
+};
+
+function parseAddress(value: string, field: string): Address {
+  const raw = String(value ?? "").trim();
+  if (!/^0x[0-9a-fA-F]{40}$/.test(raw)) {
+    throw new UserInputError(`${field} must be a 0x-prefixed 20-byte address.`);
+  }
+  return getAddress(raw.toLowerCase());
+}
+
+function parseAmount(value: string | number): bigint {
+  const raw = typeof value === "number" ? String(value) : String(value ?? "").trim();
+  if (!/^\d+$/.test(raw)) {
+    throw new UserInputError(
+      "amount must be a whole number of raw token units (no decimals, no scientific notation).",
+    );
+  }
+  const amount = BigInt(raw);
+  if (amount <= 0n) throw new UserInputError("amount must be greater than 0.");
+  return amount;
+}
+
+function routeAdvice(overall: string, hooks: RouteHookReport[]): string {
+  if (overall === "flagged") {
+    const flagged = hooks.filter((h) => h.verdict === "flagged").map((h) => short(h.hook));
+    const isOne = flagged.length === 1;
+    return `Do not take this route: ${isOne ? "hook" : "hooks"} ${flagged.join(", ")} ${
+      isOne ? "is" : "are"
+    } flagged.`;
+  }
+  if (overall === "clean") return "No hook in this route has a shortfall on record.";
+  const unknown = hooks.filter((h) => h.verdict === "unknown").map((h) => short(h.hook));
+  const reason =
+    hooks.length === 0
+      ? "the quote had no v4 hook legs Hook Radar could read"
+      : unknown.length > 0
+        ? `hook ${unknown.join(", ")} has no record on this chain`
+        : "the route could not be verified";
+  return `Route not verified: ${reason}. Treat it as unverified and prefer a route whose hooks are clean.`;
+}
+
+/**
+ * Tool 2: ask Uniswap's Trading API for its best route, then check every v4 hook on it.
+ *
+ * The API key comes only from `UNISWAP_API_KEY` on the server. Without it the tool is
+ * disabled with a clear message and the server still starts. The key is never logged
+ * or echoed in any output.
+ */
+export async function safeQuoteTool(
+  input: SafeQuoteInput,
+  deps: SafeQuoteDeps = {},
+): Promise<{ text: string; json: Record<string, unknown> }> {
+  const apiKey = (deps.apiKey ?? process.env.UNISWAP_API_KEY ?? "").trim();
+  if (!apiKey) {
+    return {
+      text:
+        "safe_quote is disabled on this server (no Uniswap API key). Set UNISWAP_API_KEY on the " +
+        "server to enable it; check_hook still works without a key.",
+      json: { enabled: false, tool: "safe_quote", reason: "no Uniswap API key" },
+    };
+  }
+
+  const chainId = input.chainId ?? SEPOLIA_CHAIN_ID;
+  if (!Number.isInteger(chainId) || chainId <= 0) {
+    throw new UserInputError("chainId must be a positive whole number (11155111 Sepolia, 8453 Base).");
+  }
+  const tokenIn = parseAddress(input.tokenIn, "tokenIn");
+  const tokenOut = parseAddress(input.tokenOut, "tokenOut");
+  if (tokenIn.toLowerCase() === tokenOut.toLowerCase()) {
+    throw new UserInputError("tokenIn and tokenOut must be different tokens.");
+  }
+  const amountIn = parseAmount(input.amount);
+  const swapper = input.swapper?.trim()
+    ? parseAddress(input.swapper, "swapper")
+    : ZERO_ADDRESS;
+  const endpoint =
+    deps.endpoint ?? process.env.UNISWAP_TRADING_API ?? DEFAULT_TRADING_API;
+
+  const reports = new Map<string, RouteHookReport>();
+  const verdictFor = async (hook: Address): Promise<RouteHookVerdict> => {
+    if (deps.verdictFor) {
+      const verdict = await deps.verdictFor(hook);
+      reports.set(hook.toLowerCase(), { hook, verdict, source: "custom" });
+      return verdict;
+    }
+    if (chainId === SEPOLIA_CHAIN_ID) {
+      try {
+        const check = await withTimeout(
+          `Reading Hook Radar record for ${hook}`,
+          checkHook(hook, { namespace: hooksNamespace() }),
+        );
+        reports.set(hook.toLowerCase(), {
+          hook,
+          verdict: check.status,
+          source: "sepolia-onchain",
+          cleanTrades: check.cleanTrades,
+          shortfalls: check.shortfalls,
+          worstGapBps: check.worstGapBps,
+        });
+        return check.status;
+      } catch (error) {
+        throw new Error(`Could not read the Hook Radar record for ${hook}: ${firstLine(error)}`);
+      }
+    }
+    if (chainId === BASE_CHAIN_ID) {
+      const entry = lookupBaseHook(hook);
+      const verdict = entry ? baseVerdict(entry.poolStatus) : "unknown";
+      reports.set(hook.toLowerCase(), {
+        hook,
+        verdict,
+        source: "base-replay",
+        poolStatus: entry?.poolStatus,
+        swapsChecked: entry?.swapsChecked,
+      });
+      return verdict;
+    }
+    reports.set(hook.toLowerCase(), { hook, verdict: "unknown", source: "uncovered" });
+    return "unknown";
+  };
+
+  let check: Awaited<ReturnType<typeof checkUniswapRoute>>;
+  try {
+    check = await checkUniswapRoute({
+      endpoint,
+      apiKey,
+      chainId,
+      tokenIn,
+      tokenOut,
+      amountIn,
+      swapper,
+      fetchImpl: deps.fetchImpl,
+      verdictFor,
+    });
+  } catch (error) {
+    throw new Error(`Could not get a Uniswap quote or check its route: ${firstLine(error)}`);
+  }
+
+  const hooks: RouteHookReport[] = check.verdicts.map((entry) => {
+    if (/^0x0{40}$/i.test(entry.hook)) {
+      return { hook: entry.hook, verdict: "clean", source: "no-hook" };
+    }
+    return (
+      reports.get(entry.hook.toLowerCase()) ?? {
+        hook: entry.hook,
+        verdict: entry.verdict,
+        source: "uncovered",
+      }
+    );
+  });
+  const advice = routeAdvice(check.overall, hooks);
+  const usesBaseReplay = hooks.some((h) => h.source === "base-replay");
+
+  const json = {
+    enabled: true,
+    tool: "safe_quote",
+    chainId,
+    tokenIn,
+    tokenOut,
+    swapper,
+    amountIn: amountIn.toString(),
+    amountOut: check.route.amountOut.toString(),
+    route: check.route.routeString ?? null,
+    hooks,
+    overall: check.overall,
+    advice,
+    ...(usesBaseReplay ? { caveat: BASE_CAVEAT } : {}),
+  };
+
+  const routeText = check.route.routeString ? `Route: ${check.route.routeString}` : "Route: (no route string)";
+  const hookText =
+    hooks.length === 0
+      ? "Hooks: none parsed from the quote."
+      : `Hooks: ${hooks
+          .map((h) => (h.source === "no-hook" ? "no-hook pool" : `${short(h.hook)} (${h.verdict})`))
+          .join(", ")}.`;
+  const text = [
+    `Safe quote on chain ${chainId}: ${amountIn.toString()} in → ${check.route.amountOut.toString()} out (raw units).`,
+    routeText,
+    hookText,
+    ...(usesBaseReplay ? [`Caveat: ${BASE_CAVEAT}`] : []),
+    `Advice: ${advice}`,
+  ].join("\n");
+
+  return { text, json };
+}
+
+/** Tool 6: what this server is, how the verdict works, and its limits. */
 export function aboutTool(): { text: string; json: Record<string, unknown> } {
   const json = {
     name: "Hook Radar",
     chain: "Ethereum Sepolia (11155111)",
+    chains: [
+      "Ethereum Sepolia (11155111): on-chain ShortfallProof verdicts",
+      BASE_CHAIN_LABEL + " (8453): pool-level replay scan, information not proof",
+    ],
     router: defaultHookWatch(),
     ensNamespace: hooksNamespace(),
     verdicts: ["flagged", "clean", "unknown"],
     how: "Hook Radar quotes a swap through the hook with Uniswap v4's V4Quoter, executes it through the hook at the same state, and compares settled output to the quote in the same transaction. A shortfall becomes a ShortfallProof. flagged = at least one recorded shortfall; clean = guarded trades observed and none short; unknown = no record.",
+    baseCoverage:
+      "Check a Sepolia-unknown hook against the committed Base scan (blocks 66,330,001..66,405,000): " +
+      "pool-level replay verdicts only. " +
+      BASE_CAVEAT,
+    safeQuote: {
+      tool: "safe_quote",
+      enabledBy: "UNISWAP_API_KEY on the server",
+      disabled: "Returns a clear disabled message and the server still starts; the key is never logged.",
+      does: "Asks the Uniswap Trading API for its best route, then runs check_hook's verdict on every v4 hook on that route.",
+    },
     limits: [
-      "Sepolia testnet only; there is no mainnet deployment.",
+      "Sepolia verdicts are on-chain proofs; Base coverage is replay evidence, not an on-chain ShortfallProof.",
       "A clean verdict means the trades Hook Radar observed were clean. It is not a guarantee about future swaps or unseen code paths.",
       "unknown is not a clean bill of health.",
       "check_pool(poolId) is not supported: Hook Radar has no on-chain poolId→hook registry. Pass the hook address.",
-      "Read-only: no keys, no writes, public Sepolia RPCs.",
+      "Read-only: no chain writes, public Sepolia RPCs.",
+      "safe_quote is disabled unless the server has UNISWAP_API_KEY; without it use check_hook.",
     ],
-    tools: ["check_hook", "get_proof", "recent_proofs", "about"],
+    tools: ["check_hook", "safe_quote", "get_proof", "recent_proofs", "about"],
     prompts: ["before_swap"],
     links: {
       router: `${EXPLORER}/address/${defaultHookWatch()}`,
@@ -356,7 +754,9 @@ export function aboutTool(): { text: string; json: Record<string, unknown> } {
   const text = [
     "Hook Radar checks whether a Uniswap v4 hook pays out what it quotes. It quotes through the hook with V4Quoter, runs the swap at the same state, and compares settled output to the quote in one transaction; a gap is recorded as an on-chain shortfall proof.",
     "Verdicts: flagged = at least one proven shortfall (do not swap through it); clean = guarded trades were clean (history, not a guarantee); unknown = no evidence either way.",
-    "Limits: Ethereum Sepolia only. Read-only. Pool ids cannot be resolved to hooks here, so pass the hook address.",
+    "Chains: Ethereum Sepolia gives on-chain proof verdicts. Base (8453) coverage is a committed pool-level replay scan: information, not proof. check_hook defaults to chain=auto, which falls back to the Base scan when a hook is unknown on Sepolia.",
+    "safe_quote asks the Uniswap Trading API for its best route and checks every hook on it. It is enabled only when the server has UNISWAP_API_KEY; otherwise it says so and the rest of the server keeps working.",
+    "Limits: read-only, no chain writes. Pool ids cannot be resolved to hooks here, so pass the hook address.",
     `Router ${defaultHookWatch()}, ENS namespace ${hooksNamespace()}.`,
   ].join("\n");
   return { text, json };
