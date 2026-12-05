@@ -1,0 +1,25 @@
+{
+  "name": "@hookwatch/mcp",
+  "version": "0.1.0",
+  "description": "Hook Radar MCP server: check Uniswap v4 hooks from Claude, ChatGPT, Cursor or any MCP client.",
+  "type": "module",
+  "license": "MIT",
+  "private": true,
+  "scripts": {
+    "start": "bun src/http.ts",
+    "http": "bun src/http.ts",
+    "stdio": "bun src/stdio.ts",
+    "test": "bun test",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@hookwatch/sdk": "file:../sdk",
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "viem": "2.58.10",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/bun": "1.4.5",
+    "typescript": "5.9.3"
+  }
+}
