@@ -398,7 +398,8 @@ function baseCheck(
     links: { hook: `${BASE_EXPLORER}/address/${address}` },
   };
 
-  const heading = `${verdict.toUpperCase()} (${BASE_CHAIN_LABEL}): ${short(address)} (${ensName})`;
+  // Base hooks have no Hook Radar ENS record (ENSv2 is Sepolia-only), so no name here.
+  const heading = `${verdict.toUpperCase()} (${BASE_CHAIN_LABEL}): ${short(address)}`;
   const recordLine = entry
     ? `Pool-level record: ${poolStatus} over ${entry.swapsChecked} replayed swap(s) in blocks ` +
       `${meta.blockRange.from}..${meta.blockRange.to}; user level ${entry.status} (context only).`
