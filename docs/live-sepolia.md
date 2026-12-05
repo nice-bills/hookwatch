@@ -31,17 +31,16 @@ Run: `cd ens && RPC_URL=… HOOKWATCH_KEY_FILE=… bun src/live.ts` (a re-run on
 
 In `--live` mode the trader also asks Uniswap's Trading API for its own best route, then runs every hook on that route through Hook Watch before trusting it. Key: `UNISWAP_API_KEY`, `UNISWAP_API_KEY_FILE`, or `~/.config/hookwatch/uniswap-api-key` (never printed or logged).
 
-Third run (proof #3, [planted-hook tx](https://sepolia.etherscan.io/tx/0xc730c689846575621c132650b1f75619fd5ff536d45a0ede871cc509776378a6), [trader swap tx](https://sepolia.etherscan.io/tx/0xcd3456be2d70c677b59f7574555bafdc5c6d61e9bd0d08a3b642ea1868122827)):
+Latest run (proof #4, [planted-hook tx](https://sepolia.etherscan.io/tx/0xd1343fd1c1cf3b88fa1fe85f69e6ae26e52941f38150a9e686b91c30b68be983), [trader swap tx](https://sepolia.etherscan.io/tx/0x5b52a22b408f0751524f695b64bcc52f7b887c4418c6853005fd13f592c6414a)). The route check runs before the trader signs:
 
-- Uniswap's route: 100% through the no-hook pool, 0.99205 hwETH for 1 hwUSD. Hook Watch: every hook on the route is clean.
-- Hook Watch's own clean route (disclosed-fee hook pool): 0.99303 hwETH, about 0.001 hwETH better than Uniswap's.
+- Uniswap's route: 100% through the no-hook pool, 0.99205 hwETH for 1 hwUSD. Hook Watch: every hook on the route is clean (a never-seen hook would read "unverified").
+- Hook Watch's trader refused the planted hook by its ENS name and picked the same no-hook pool; its quote matched Uniswap's exactly and the swap settled as quoted.
 - Per-pool prices still come from the on-chain V4Quoter: the Trading API returns one best route across all pools, so it cannot price a specific pool.
-- ENS mirror re-synced after the run: [disclosed-fee](https://sepolia.etherscan.io/tx/0xc31a95beebdcd140a777edba6033f04d36266e4a143a239008c44153ca9ea13f), [planted](https://sepolia.etherscan.io/tx/0x1a73498009ea50d591b45ecece22b491f857dd9356aa6169f5ff68307c7c29dd).
 
 ## Hook names computed live (no keeper)
 
-`HookStatusResolver` ([0x13bd420e…](https://sepolia.etherscan.io/address/0x13bd420ead2b0be90199c1e686db3eaa2999e469), [deploy tx](https://sepolia.etherscan.io/tx/0x926d20da5255853cd259454248be2624cb62b3846363a7e21d416ab009708aa4)) is an ENSIP-10 wildcard resolver on `hooks.hookwatch.eth`. Every `hookwatch.*` record is read from the HookWatch contract at lookup time.
+`HookStatusResolver` ([0xb8fc194b…](https://sepolia.etherscan.io/address/0xb8fc194b3912744c5fe21f10e61cf23d114aa996), Sourcify-verified, [deploy tx](https://sepolia.etherscan.io/tx/0x18d2e88f30ab281cc1996f34fda31b6f0beea7b7f5559bed457d8d901f01e0dd)) is an ENSIP-10 wildcard resolver on `hooks.hookwatch.eth`. It answers only direct children of that name, and every `hookwatch.*` record is read from the HookWatch contract at lookup time. The deploy script checks every answer against the chain before recording it.
 
 - Any address resolves, registered or not: `<any hook hex>.hooks.hookwatch.eth` → `unknown` until Hook Watch has seen a clean guarded swap, then `clean`, or `flagged` after any shortfall.
-- The two live hooks were repointed to it (3 `setResolver` txs: [1](https://sepolia.etherscan.io/tx/0x846fdc93401b0bd20fbffea98a1ce9b892b34115c969f48ef59f7b2fa5a3ea81), [2](https://sepolia.etherscan.io/tx/0xdca6353f9033a1714dc2b66576c69573741487ed1d93102028ba109665fd77ee), [3](https://sepolia.etherscan.io/tx/0x084c34395526518744f75bcab719583a3ea10ee1f942adc76be042a1e2ffe6c4)).
+- `hooks` and the two live hooks point at it (3 `setResolver` txs: [1](https://sepolia.etherscan.io/tx/0xe9491452322ed55de61196f5cb748243b3577a38183478ff01ebe83a4e65640e), [2](https://sepolia.etherscan.io/tx/0xb8edf76102e9c3976e358c6404078ac203d5e5c81072fabc85b820ea36f00c4c), [3](https://sepolia.etherscan.io/tx/0xcd6d3b18debc77dff31d110db717d6eb2ccd79bc170cbf10048627171b4e21e9)). An earlier version (0x13bd420e…) was replaced after review.
 - The keeper is now an optional fallback. Run: `cd ens && RPC_URL=… HOOKWATCH_KEY_FILE=… bun src/liveResolver.ts`.

@@ -330,10 +330,12 @@ async function main(): Promise<void> {
   if (uniswapQuote !== undefined && trader.outcome === "swapped" && trader.quoted !== undefined) {
     // Both numbers are pre-swap quotes for the same amount, taken seconds apart.
     const diff = trader.quoted - uniswapQuote;
-    const word = diff > 0n ? "more than" : diff < 0n ? "less than" : "the same as";
-    console.log(
-      `[uniswap] Hook Watch's clean route quoted ${formatAmount(diff < 0n ? -diff : diff, tokenOut.decimals)} ${tokenOut.symbol} ${word} Uniswap's route (both quoted before the swap)`,
-    );
+    const abs = formatAmount(diff < 0n ? -diff : diff, tokenOut.decimals);
+    const text =
+      diff === 0n
+        ? "matches Uniswap's route exactly"
+        : `quoted ${abs} ${tokenOut.symbol} ${diff > 0n ? "more" : "less"} than Uniswap's route`;
+    console.log(`[uniswap] Hook Watch's clean route ${text} (both quoted before the swap)`);
   }
 
   if (trader.outcome === "swapped" && trader.chosen) {
