@@ -11,7 +11,7 @@ private keys.
 
 ```bash
 cd forensics                 # this folder (the one with package.json)
-bun install                  # viem only
+bun install                  # required: installs viem; a clean checkout has no node_modules and `bun test` fails without this
 bun test                     # 39 offline tests
 
 # Replay one swap from the public record (Base is the default chain):
@@ -46,10 +46,12 @@ stdout and writes the full result list to the JSON file.
 | `afterSwapReturnsDelta` pools | 112 |
 
 All six clean results have `quoted == settled` exactly and
-`stateIdentical=true`. The sample is spread across the busiest and quietest
+`poolStateUnchanged=true`. The sample is spread across the busiest and quietest
 delta pools and capped by `--max 12`; 102 delta-hook pools were not sampled.
 The sampler prefers the **first swap for each pool in its block**, because that
-is the only swap whose pre-state is exactly `block-1`.
+is the only swap whose pool state at `block-1` matches its pre-trade state. That
+is a pool-level check only; read the caveats below before treating a result as
+proof.
 
 ### Clean examples from the scan
 
@@ -71,7 +73,7 @@ bun src/replay.ts 0xe4bdc83709a8b81449c8cce89964abc89dfa7a685df49315b23f0d1059b1
 # caller paid 10,000,000 USDC, received 1,235,990 of the hook token
 # V4Quoter at block-1 = 1,235,743; PoolManager transferred 1,235,743
 # hookTakeFromEvent = 247 (the hook's own take, also present in the quote)
-# gapVsQuote = 0, gapBps = 0, stateIdentical = true, verdict = clean
+# gapVsQuote = 0, gapBps = 0, poolStateUnchanged = true, verdict = clean
 ```
 
 This is the Hook Watch proof in miniature: the Quoter runs the real hook and
@@ -80,10 +82,10 @@ returns exactly what the pool paid, while the `Swap` event alone would show a
 
 ### Why the 6 unknowns
 
-- **3 were not the first pool event in their block** (`stateIdentical=false`),
+- **3 were not the first pool event in their block** (`poolStateUnchanged=false`),
   e.g. `0x9b27b8ba...` (an earlier pool event preceded the first swap),
-  `0xbe869625...` and `0x5241ce1c...`. `block-1` is not their pre-state, so the
-  gap is reported as information only, never as proof.
+  `0xbe869625...` and `0x5241ce1c...`. `block-1` is not their pool's pre-trade
+  state, so the gap is reported as information, not proof.
 - **1 could not attribute settlement**: `0x90054b84...` had output-token
   transfers larger than its own `Swap` output (103,425,150 vs 62,713,941), so
   the over-count guard refused to attribute them (avoids a false accusation).
@@ -92,6 +94,30 @@ returns exactly what the pool paid, while the `Swap` event alone would show a
 - **1 had a zero/zero swap event**: `0x50f1b268...` emitted
   `amount0=0, amount1=0` (not a normal one-in/one-out swap), so direction and
   amounts are unknown.
+
+## What `poolStateUnchanged` means, and what it does not
+
+`poolStateUnchanged` is a **pool-level** check: the replay quotes at `block - 1`
+and only trusts the comparison when no earlier `Swap`, `ModifyLiquidity` or
+`Donate` for the same PoolId appears in the trade's block. Even then the result
+is **information, not proof**:
+
+1. **Hook storage may have changed earlier in the block.** Only PoolManager
+   events for this pool are checked. Another pool sharing the same hook, or any
+   other call into the hook, can change its storage (fee settings, oracle
+   values, counters) before the trade; `block-1` does not see that.
+2. **`block.timestamp` and `block.number` differ at `block-1`.** Time-based
+   dynamic fees, oracle windows or block-number logic can quote a different
+   price with no malicious intent.
+3. **The real trade's `hookData` may be non-empty.** The quote always passes
+   `hookData: "0x"`; a hook that reads it (allowlists, per-user data, custom
+   accounting) can quote a different path or revert. The original `hookData` is
+   not recoverable from the `Swap` event.
+
+So a non-zero `gapVsQuote` here is a lead, not an accusation. Hook Watch's
+on-chain `ShortfallProof` (quote and swap inside one transaction, same block,
+same storage) remains the authority; every forensics result is labelled
+"information, not proof".
 
 ## What works
 
@@ -108,8 +134,10 @@ returns exactly what the pool paid, while the `Swap` event alone would show a
   pools are resolved from PositionManager or calldata.
 - Hook permission decoding from the low 14 bits of the hook address, matching
   `lib/v4-core/src/libraries/Hooks.sol` (`0x...2400` fixture included).
-- Same-block pre-state check: a target swap is only provable when no earlier
-  `Swap`, `ModifyLiquidity` or `Donate` for the same PoolId exists in its block.
+- Same-block pool-state check (`poolStateUnchanged`): a target swap is only
+  compared with confidence when no earlier `Swap`, `ModifyLiquidity` or `Donate`
+  for the same PoolId exists in its block. This does not cover hook storage,
+  `block.timestamp` / `block.number` or `hookData`; see the caveats above.
 - Settlement from ERC20 `Transfer` logs after the swap (and before the next
   swap of the same pool in the same transaction). It prefers the final user
   (`tx.from`) when the user received at least 90% of the router leg, otherwise

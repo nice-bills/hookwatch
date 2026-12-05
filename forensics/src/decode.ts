@@ -326,7 +326,12 @@ export interface ComparisonInput {
   quoted: bigint | null;
   settled: bigint | null;
   eventOut: bigint;
-  stateIdentical: boolean;
+  /**
+   * True when no earlier PoolManager event touched this pool in the trade's
+   * block. This says nothing about the hook's own storage, block.timestamp /
+   * block.number (they differ at block-1) or the trade's hookData.
+   */
+  poolStateUnchanged: boolean;
   /** Ignore shortfalls smaller than this many basis points (rounding dust). */
   toleranceBps?: number;
 }
@@ -360,10 +365,10 @@ export function compareOutcome(input: ComparisonInput): Comparison {
         1_000_000n;
   const withinTolerance = gap !== null && gap < 0n && -gap <= tolerance;
 
-  // A gap is still reported when the state is not identical (information
-  // only), but the verdict may not claim proof in that case.
+  // A gap is still reported when the pool state may have moved (information,
+  // not proof), but the verdict may not claim proof in that case.
   const verdict: Verdict =
-    !canCompare || !input.stateIdentical
+    !canCompare || !input.poolStateUnchanged
       ? "unknown"
       : gap! >= 0n || withinTolerance
         ? "clean"
@@ -384,8 +389,10 @@ export function compareOutcome(input: ComparisonInput): Comparison {
 
 /**
  * True if any PoolManager log for the same pool was emitted before the target
- * swap in the same block. The target block's pre-state equals block-1 only
- * when this is false, so the quote is a true pre-trade quote.
+ * swap in the same block. When this is false the pool's own state at block-1
+ * matches its state before the trade, so the quote is as close to pre-trade as
+ * a public receipt allows. Hook storage, block.timestamp / block.number and
+ * hookData can still differ; see forensics/NOTES.md.
  */
 export function hasEarlierPoolLog(
   logs: Array<{ logIndex?: number | null }>,

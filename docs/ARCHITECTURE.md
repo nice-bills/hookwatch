@@ -6,7 +6,15 @@
 - quoted = canonical V4Quoter output at the exact pre-swap state.
 - settled = output the trader actually got (from the PoolManager BalanceDelta).
 - An honest hook with a disclosed fee: quoted == settled (the Quoter runs the real hook code).
-- A malicious hook that behaves differently when the Quoter simulates: settled < quoted. That gap cannot be price movement or MEV, because the state is identical.
+- A malicious hook that behaves differently when the Quoter simulates: settled < quoted. That gap cannot be price movement or MEV: the input is pulled before the quote, so no outside code runs between quote and swap, and a reentrancy lock blocks nested calls.
+
+### What the proof does and does not say
+- It proves: "this hook paid Hook Watch less than its own quote, at identical state." That is not proof of intent.
+- Clean means clean on trades through Hook Watch. A hook can treat other routers differently; route through Hook Watch in Protect mode to get the guarantee.
+- The reverse also happens: an honest hook with per-router fees or an allowlist can be flagged, because the quote runs with the Quoter as sender.
+- Clean is not "fair price". A hook can overcharge in both quote and swap; the price guard is `minOut`.
+- A hook that makes the quote revert, or cheats on the input side, makes the swap revert: no loss, but no record either.
+- Clean-trade counts are cheap to inflate, so agents never rank by them; flagged pools are refused and the best quote wins.
 - The Swap event amount minus settled is the "hook take". It flags honest fees too, so it is information only, never proof.
 
 **Chain:** everything on Ethereum Sepolia (11155111). Addresses in `config/sepolia.json`.

@@ -8,15 +8,16 @@ import {PoolKey} from "v4-core/src/types/PoolKey.sol";
 import {PoolId, PoolIdLibrary} from "v4-core/src/types/PoolId.sol";
 import {Currency} from "v4-core/src/types/Currency.sol";
 import {BalanceDelta} from "v4-core/src/types/BalanceDelta.sol";
-import {IERC20Minimal} from "v4-core/src/interfaces/external/IERC20Minimal.sol";
 import {TickMath} from "v4-core/src/libraries/TickMath.sol";
 import {CurrencySettler} from "v4-core/test/utils/CurrencySettler.sol";
+import {ERC20} from "solmate/src/tokens/ERC20.sol";
+import {SafeTransferLib} from "solmate/src/utils/SafeTransferLib.sol";
 
 /// @title Hook Watch
 /// @notice A Uniswap v4 swap router that proves, in the same transaction, whether a hooked pool paid what
 /// the canonical V4Quoter promised at identical pre-swap state.
-/// @dev Exact-input only. The quote runs before the PoolManager lock, so it observes the exact state the
-/// subsequent swap executes against. `settled` is read from the BalanceDelta returned to this router by
+/// @dev Exact-input only. The input is pulled first, then the quote runs before the PoolManager lock, so no
+/// external code (such as a malicious input token) can run between the quote and the swap. `settled` is read from the BalanceDelta returned to this router by
 /// `PoolManager.swap`; it is never derived from token balance changes, so fee-on-transfer tokens cannot
 /// fabricate a shortfall.
 contract HookWatch is IHookWatch {
@@ -34,6 +35,26 @@ contract HookWatch is IHookWatch {
     error NotPoolManager();
     error NativeInputUnsupported();
     error TransferFailed();
+    error Reentrancy();
+
+    /// @dev Transient-storage reentrancy lock slot.
+    bytes32 private constant LOCK_SLOT = keccak256("hookwatch.lock");
+
+    modifier nonReentrant() {
+        bytes32 slot = LOCK_SLOT;
+        uint256 locked;
+        assembly ("memory-safe") {
+            locked := tload(slot)
+        }
+        if (locked != 0) revert Reentrancy();
+        assembly ("memory-safe") {
+            tstore(slot, 1)
+        }
+        _;
+        assembly ("memory-safe") {
+            tstore(slot, 0)
+        }
+    }
 
     constructor(IPoolManager _manager, IQuoter _quoter) {
         manager = _manager;
@@ -47,15 +68,17 @@ contract HookWatch is IHookWatch {
     /// @inheritdoc IHookWatch
     function guardedSwap(PoolKey calldata key, bool zeroForOne, uint128 amountIn, uint256 minOut, Mode mode, bytes calldata hookData)
         external
+        nonReentrant
         returns (uint256 settled)
     {
         PoolId poolId = key.toId();
 
-        // 1. Canonical quote at the exact pre-swap state, before taking the PoolManager lock.
-        uint256 quoted = _quote(key, zeroForOne, amountIn, hookData);
-
-        // 2. Pull the exact input from the trader.
+        // 1. Pull the exact input first. The input token is caller-chosen and may run arbitrary code in
+        //    transferFrom; doing this before the quote means it cannot move the pool between quote and swap.
         _pullInput(key, zeroForOne, amountIn);
+
+        // 2. Canonical quote at the exact pre-swap state, before taking the PoolManager lock.
+        uint256 quoted = _quote(key, zeroForOne, amountIn, hookData);
 
         // 3. Swap under the lock: settle the input, take the output, forward it to the trader.
         settled = abi.decode(manager.unlock(abi.encode(key, zeroForOne, amountIn, hookData, msg.sender)), (uint256));
@@ -85,9 +108,7 @@ contract HookWatch is IHookWatch {
     function _pullInput(PoolKey calldata key, bool zeroForOne, uint128 amountIn) private {
         Currency inputCurrency = zeroForOne ? key.currency0 : key.currency1;
         if (inputCurrency.isAddressZero()) revert NativeInputUnsupported();
-        if (!IERC20Minimal(Currency.unwrap(inputCurrency)).transferFrom(msg.sender, address(this), amountIn)) {
-            revert TransferFailed();
-        }
+        SafeTransferLib.safeTransferFrom(ERC20(Currency.unwrap(inputCurrency)), msg.sender, address(this), amountIn);
     }
 
     function _verdict(
@@ -215,8 +236,8 @@ contract HookWatch is IHookWatch {
         if (currency.isAddressZero()) {
             (bool ok,) = to.call{value: amount}("");
             if (!ok) revert TransferFailed();
-        } else if (!IERC20Minimal(Currency.unwrap(currency)).transfer(to, amount)) {
-            revert TransferFailed();
+        } else {
+            SafeTransferLib.safeTransfer(ERC20(Currency.unwrap(currency)), to, amount);
         }
     }
 }

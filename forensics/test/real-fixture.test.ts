@@ -86,7 +86,7 @@ describe("real Base receipt 0xe4bdc8...", () => {
       quoted: 1_235_743n,
       settled: out.settled,
       eventOut: 1_235_990n,
-      stateIdentical: true,
+      poolStateUnchanged: true,
     });
     expect(comparison.verdict).toBe("clean");
     expect(comparison.gapVsQuote).toBe(0n);

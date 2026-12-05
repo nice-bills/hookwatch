@@ -76,7 +76,12 @@ export interface ReplayResult {
   hookTakeFromEvent: string | null;
   gapVsQuote: string | null;
   gapBps: number | null;
-  stateIdentical: boolean;
+  /**
+   * True when no earlier PoolManager event touched this pool in the block.
+   * Pool-level only: hook storage, block.timestamp / block.number and the
+   * trade's hookData can still differ, so a gap is information, not proof.
+   */
+  poolStateUnchanged: boolean;
   verdict: Verdict;
   notes: string[];
   // context (not required by the brief, useful for reports)
@@ -225,8 +230,8 @@ export async function replayTransaction(
         : key.currency1
       : null;
 
-  // --- Same-block state check --------------------------------------------
-  let stateIdentical = false;
+  // --- Same-block pool-state check ---------------------------------------
+  let poolStateUnchanged = false;
   let stateCheckError: string | null = null;
   const targetLogIndex = selected.log.logIndex;
   if (targetLogIndex === null || targetLogIndex === undefined) {
@@ -240,19 +245,19 @@ export async function replayTransaction(
         toBlock: block,
         topics: [null, args.id],
       });
-      stateIdentical = !hasEarlierPoolLog(
+      poolStateUnchanged = !hasEarlierPoolLog(
         blockLogs as Array<{ logIndex?: number | null }>,
         Number(targetLogIndex),
       );
-      if (!stateIdentical) {
+      if (!poolStateUnchanged) {
         notes.push(
-          "another PoolManager event for this pool was emitted earlier in the same block; block-1 is not the exact pre-trade state, so the quote is reported but the verdict is not proof",
+          "another PoolManager event for this pool was emitted earlier in the same block; block-1 is not the pool's pre-trade state, so the quote is information, not proof",
         );
       }
     } catch (e) {
       stateCheckError = errorMessage(e);
       notes.push(
-        `same-block PoolManager log check failed (${stateCheckError}); treating stateIdentical as false`,
+        `same-block PoolManager log check failed (${stateCheckError}); treating poolStateUnchanged as false`,
       );
     }
   }
@@ -290,6 +295,9 @@ export async function replayTransaction(
       quoted = decoded[0];
       notes.push(
         `quoted with V4Quoter.quoteExactInputSingle at block ${quoteBlock} (amountOut in output base units)`,
+      );
+      notes.push(
+        "quote caveats: block-1 is one block earlier (block.timestamp/number differ), the hook's own storage may have changed earlier in the block, and the quote uses hookData 0x while the real trade may pass non-empty hookData; any gap is information, not proof",
       );
     } catch (e) {
       quoteError = errorMessage(e);
@@ -366,7 +374,7 @@ export async function replayTransaction(
     quoted,
     settled: settledInfo.settled,
     eventOut: direction?.eventOut ?? 0n,
-    stateIdentical,
+    poolStateUnchanged,
     toleranceBps: opts.toleranceBps ?? DEFAULT_TOLERANCE_BPS,
   });
   if (
@@ -408,7 +416,7 @@ export async function replayTransaction(
     hookTakeFromEvent: amount(comparison.hookTakeFromEvent),
     gapVsQuote: amount(comparison.gapVsQuote),
     gapBps: comparison.gapBps,
-    stateIdentical,
+    poolStateUnchanged,
     verdict: comparison.verdict,
     notes,
     poolKey: key,

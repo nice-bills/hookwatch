@@ -220,7 +220,7 @@ describe("quote comparison", () => {
       quoted: 1000n,
       settled: 1000n,
       eventOut: 1000n,
-      stateIdentical: true,
+      poolStateUnchanged: true,
     });
     expect(c.verdict).toBe("clean");
     expect(c.gapVsQuote).toBe(0n);
@@ -233,7 +233,7 @@ describe("quote comparison", () => {
       quoted: 1000n,
       settled: 900n,
       eventOut: 1000n,
-      stateIdentical: true,
+      poolStateUnchanged: true,
     });
     expect(c.verdict).toBe("shortfall");
     expect(c.gapVsQuote).toBe(-100n);
@@ -246,7 +246,7 @@ describe("quote comparison", () => {
       quoted: 1000n,
       settled: 900n,
       eventOut: 1000n,
-      stateIdentical: false,
+      poolStateUnchanged: false,
     });
     expect(c.verdict).toBe("unknown");
     expect(c.gapVsQuote).toBe(-100n);
@@ -258,7 +258,7 @@ describe("quote comparison", () => {
       quoted: 1000n,
       settled: null,
       eventOut: 1000n,
-      stateIdentical: true,
+      poolStateUnchanged: true,
     });
     expect(c.verdict).toBe("unknown");
     expect(c.gapVsQuote).toBeNull();
@@ -271,7 +271,7 @@ describe("quote comparison", () => {
       quoted,
       settled: quoted - 1n,
       eventOut: quoted,
-      stateIdentical: true,
+      poolStateUnchanged: true,
     });
     expect(c.verdict).toBe("clean");
     expect(c.withinTolerance).toBe(true);
@@ -284,7 +284,7 @@ describe("quote comparison", () => {
       quoted,
       settled: quoted - 11n,
       eventOut: quoted,
-      stateIdentical: true,
+      poolStateUnchanged: true,
     });
     expect(c.verdict).toBe("shortfall");
   });

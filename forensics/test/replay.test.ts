@@ -169,7 +169,7 @@ describe("replayTransaction", () => {
     expect(result.hookTakeFromEvent).toBe("0");
     expect(result.gapVsQuote).toBe("-100");
     expect(result.gapBps).toBe(-1000);
-    expect(result.stateIdentical).toBe(true);
+    expect(result.poolStateUnchanged).toBe(true);
     expect(result.verdict).toBe("shortfall");
     expect(result.settledRecipient?.toLowerCase()).toBe(USER.toLowerCase());
     expect(result.poolKeySource).toBe("tx calldata");
@@ -221,7 +221,7 @@ describe("replayTransaction", () => {
       chain: CHAINS.base,
       txHash: TX_HASH,
     });
-    expect(result.stateIdentical).toBe(false);
+    expect(result.poolStateUnchanged).toBe(false);
     expect(result.verdict).toBe("unknown");
     // the gap is still reported, as information only
     expect(result.gapVsQuote).toBe("-100");

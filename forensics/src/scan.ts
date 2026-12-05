@@ -439,7 +439,7 @@ async function main(): Promise<void> {
     );
   }
   notes.push(
-    "A shortfall is only claimed when the trade is the first PoolManager event for that pool in its block (stateIdentical=true); other cases report the gap as information only",
+    "A shortfall is only claimed when no earlier PoolManager event touched the pool in its block (poolStateUnchanged=true); even then the result is information, not proof (see NOTES.md caveats)",
   );
 
   const summary = {
