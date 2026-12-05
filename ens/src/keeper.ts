@@ -1,0 +1,313 @@
+/**
+ * Hook Watch ENS keeper.
+ *
+ * Reads the on-chain Hook Watch record for every hook in `hooksSeen()` and
+ * mirrors it into ENS under `<hook>.hooks.hookwatch.eth`:
+ *
+ *   hookwatch.status          clean | flagged
+ *   hookwatch.clean           guarded clean trades
+ *   hookwatch.shortfalls      recorded shortfalls
+ *   hookwatch.worst-gap-bps   worst (quoted - settled) / quoted, in bps
+ *   hookwatch.last-proof      latest shortfall proof id for this hook (0 if none)
+ *   agent-context             ENSIP-26 description of the record
+ *
+ * The keeper key only needs ROLE_SET_TEXT on the resolver (plus ROLE_REGISTRAR
+ * on the hooks registry so a new hook can be given a subname token).
+ */
+import { existsSync, readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { type Address } from 'viem'
+import { getEnsText } from 'viem/ens'
+import {
+  DEPLOYMENTS_FILE,
+  HOOKS_NAMESPACE,
+  KEEPER_PRIVATE_KEY,
+  RECORD_KEYS,
+  REGISTRY_ROLE,
+  RESOLVER_ROLE,
+  RPC_URL,
+  YEAR,
+} from './config'
+import { hookWatchAbi, permissionedRegistryAbi, permissionedResolverAbi } from './abis'
+import { createEnsPublicClient, createEnsWalletClient } from './client'
+import { registerLabel, setTextRecords } from './ensv2'
+import { hookLabel, hookName } from './names'
+
+export interface EnsDeployment {
+  chainId: number
+  rpcUrl: string
+  rootName: string
+  rootRegistry: Address
+  resolver: Address
+  /** UserRegistry that holds the `hooks` entry under the root name. */
+  hooksRegistry: Address
+  /** UserRegistry that holds one reserved label per hook (the hooks subtree). */
+  hookRegistry: Address
+  hookwatch: Address
+  owner: Address
+  keeper: Address
+}
+
+export interface KeeperConfig extends EnsDeployment {
+  privateKey: `0x${string}`
+  universalResolver: Address
+}
+
+/** Read deployments.local.json (or ENS_DEPLOYMENTS), with env overrides. */
+export function loadDeployment(file = DEPLOYMENTS_FILE): EnsDeployment {
+  const path = resolve(process.cwd(), file)
+  if (!existsSync(path)) {
+    throw new Error(`deployment file not found: ${path} (run \`bun src/setup.ts\` first)`)
+  }
+  const json = JSON.parse(readFileSync(path, 'utf8')) as EnsDeployment
+  return {
+    ...json,
+    rpcUrl: process.env.RPC_URL ?? json.rpcUrl ?? RPC_URL,
+    hookwatch: (process.env.HOOKWATCH_ADDRESS as Address) ?? json.hookwatch,
+    resolver: (process.env.ENS_RESOLVER as Address) ?? json.resolver,
+    hooksRegistry: (process.env.ENS_HOOKS_REGISTRY as Address) ?? json.hooksRegistry,
+    hookRegistry: (process.env.ENS_HOOK_REGISTRY as Address) ?? json.hookRegistry,
+    rootName: (process.env.HOOKWATCH_ROOT ?? json.rootName).toLowerCase(),
+  }
+}
+
+export function loadKeeperConfig(deployment = loadDeployment()): KeeperConfig {
+  return {
+    ...deployment,
+    privateKey: (process.env.KEEPER_PRIVATE_KEY as `0x${string}`) ?? KEEPER_PRIVATE_KEY,
+    universalResolver: '0xeEeEEEeE14D718C2B47D9923Deab1335E144EeEe',
+  }
+}
+
+export interface HookRecord {
+  cleanTrades: bigint
+  shortfalls: bigint
+  worstGapBps: bigint
+  lastShortfallBlock: bigint
+}
+
+export interface SyncedHook {
+  hook: Address
+  name: string
+  status: 'clean' | 'flagged'
+  records: Record<string, string>
+  subnameTokenId: bigint
+  resolver: Address
+}
+
+export function statusFor(record: HookRecord): 'clean' | 'flagged' {
+  return record.shortfalls > 0n ? 'flagged' : 'clean'
+}
+
+export function agentContext(hook: Address, name: string, status: string, record: HookRecord): string {
+  return [
+    `Hook Watch record for ${hook} (${name}).`,
+    '',
+    'Hook Watch is a Uniswap v4 swap router that proves, inside the same transaction, whether a',
+    'hooked pool paid what the official v4 Quoter quoted at identical pre-swap state.',
+    'quoted == settled means clean; settled < quoted is a recorded shortfall.',
+    '',
+    `status: ${status}`,
+    `clean trades: ${record.cleanTrades}`,
+    `shortfalls: ${record.shortfalls}`,
+    `worst gap: ${record.worstGapBps} bps`,
+    '',
+    'Agents: read hookwatch.status (and the other hookwatch.* records on this name) before routing.',
+    'Refuse to swap through a hook whose hookwatch.status is "flagged".',
+    'Source of truth: IHookWatch.record(hook) on Ethereum Sepolia. See the hookwatch.eth root name.',
+  ].join('\n')
+}
+
+/** Latest shortfall proof id for a hook, or 0n if it has no shortfall. */
+export async function findLastProof(
+  client: ReturnType<typeof createEnsPublicClient>,
+  hookwatch: Address,
+  hook: Address,
+  maxScan = 500,
+): Promise<bigint> {
+  const count = await client.readContract({ address: hookwatch, abi: hookWatchAbi, functionName: 'proofCount' })
+  const start = count > BigInt(maxScan) ? count - BigInt(maxScan) : 0n
+  for (let id = count; id > start; id--) {
+    const proofId = id - 1n
+    const p = await client.readContract({
+      address: hookwatch,
+      abi: hookWatchAbi,
+      functionName: 'proof',
+      args: [proofId],
+    })
+    if (p.hook.toLowerCase() === hook.toLowerCase()) return proofId
+  }
+  return 0n
+}
+
+/** Register the hook label in the hooks registry as a reserved entry (no owner). */
+export async function ensureSubname(
+  config: KeeperConfig,
+  label: string,
+  expiry: bigint,
+): Promise<bigint> {
+  const client = createEnsPublicClient(config.rpcUrl)
+  const wallet = createEnsWalletClient(config.privateKey, config.rpcUrl)
+  const ctx = { client, wallet }
+
+  // findTokenId() returns the deterministic id even for an AVAILABLE label,
+  // so existence must be checked with getStatus (0 = AVAILABLE, 1 = RESERVED,
+  // 2 = REGISTERED).
+  const tokenId = await client.readContract({
+    address: config.hookRegistry,
+    abi: permissionedRegistryAbi,
+    functionName: 'findTokenId',
+    args: [label],
+  })
+  const status = await client.readContract({
+    address: config.hookRegistry,
+    abi: permissionedRegistryAbi,
+    functionName: 'getStatus',
+    args: [tokenId],
+  })
+  if (status !== 0) return tokenId
+
+  return registerLabel(ctx, config.hookRegistry, label, {
+    resolver: config.resolver,
+    expiry,
+  })
+}
+
+export interface SyncOptions {
+  /** Override the subname expiry (defaults to max(now + 5y, parent expiry)). */
+  expiry?: bigint
+  /** Skip writing records (only ensure the subname token exists). */
+  records?: boolean
+}
+
+export async function syncHook(config: KeeperConfig, hook: Address, opts: SyncOptions = {}): Promise<SyncedHook> {
+  const client = createEnsPublicClient(config.rpcUrl)
+  const wallet = createEnsWalletClient(config.privateKey, config.rpcUrl)
+  const ctx = { client, wallet }
+
+  const record = (await client.readContract({
+    address: config.hookwatch,
+    abi: hookWatchAbi,
+    functionName: 'record',
+    args: [hook],
+  })) as HookRecord
+
+  const label = hookLabel(hook)
+  const name = hookName(hook, HOOKS_NAMESPACE)
+
+  const now = BigInt(Math.floor(Date.now() / 1000))
+  const expiry = opts.expiry ?? now + 5n * YEAR
+  const subnameTokenId = await ensureSubname(config, label, expiry)
+
+  const status = statusFor(record)
+  const lastProof = status === 'flagged' ? await findLastProof(client, config.hookwatch, hook) : 0n
+  const records: Record<string, string> = {
+    [RECORD_KEYS.status]: status,
+    [RECORD_KEYS.clean]: record.cleanTrades.toString(),
+    [RECORD_KEYS.shortfalls]: record.shortfalls.toString(),
+    [RECORD_KEYS.worstGapBps]: record.worstGapBps.toString(),
+    [RECORD_KEYS.lastProof]: lastProof.toString(),
+    [RECORD_KEYS.agentContext]: agentContext(hook, name, status, record),
+  }
+
+  if (opts.records !== false) {
+    await setTextRecords(ctx, config.resolver, name, records)
+  }
+
+  return { hook, name, status, records, subnameTokenId, resolver: config.resolver }
+}
+
+export interface SyncAllResult extends SyncedHook {
+  hooksSeen: number
+}
+
+/** Mirror every hook in HookWatch.hooksSeen() into ENS. */
+export async function syncAll(config: KeeperConfig, opts: SyncOptions = {}): Promise<SyncAllResult[]> {
+  const client = createEnsPublicClient(config.rpcUrl)
+  const hooks = (await client.readContract({
+    address: config.hookwatch,
+    abi: hookWatchAbi,
+    functionName: 'hooksSeen',
+  })) as Address[]
+
+  const out: SyncAllResult[] = []
+  for (const hook of hooks) {
+    out.push({ ...(await syncHook(config, hook, opts)), hooksSeen: hooks.length })
+  }
+  return out
+}
+
+/** Verify the keeper's EAC grants: setText yes, everything dangerous no. */
+export async function keeperRoles(config: KeeperConfig) {
+  const client = createEnsPublicClient(config.rpcUrl)
+  const [setText, setAddress, link, upgrade] = await Promise.all([
+    client.readContract({
+      address: config.resolver,
+      abi: permissionedResolverAbi,
+      functionName: 'hasRootRoles',
+      args: [RESOLVER_ROLE.SET_TEXT, config.keeper],
+    }),
+    client.readContract({
+      address: config.resolver,
+      abi: permissionedResolverAbi,
+      functionName: 'hasRootRoles',
+      args: [RESOLVER_ROLE.SET_ADDRESS, config.keeper],
+    }),
+    client.readContract({
+      address: config.resolver,
+      abi: permissionedResolverAbi,
+      functionName: 'hasRootRoles',
+      args: [RESOLVER_ROLE.LINK, config.keeper],
+    }),
+    client.readContract({
+      address: config.resolver,
+      abi: permissionedResolverAbi,
+      functionName: 'hasRootRoles',
+      args: [RESOLVER_ROLE.UPGRADE, config.keeper],
+    }),
+  ])
+  const registrar = await client.readContract({
+    address: config.hookRegistry,
+    abi: permissionedRegistryAbi,
+    functionName: 'hasRootRoles',
+    args: [REGISTRY_ROLE.REGISTRAR, config.keeper],
+  })
+  return { setText, setAddress, link, upgrade, registrar }
+}
+
+export async function readHookStatus(config: KeeperConfig, hook: Address): Promise<string | null> {
+  return getEnsText(createEnsPublicClient(config.rpcUrl) as never, {
+    name: hookName(hook, HOOKS_NAMESPACE),
+    key: RECORD_KEYS.status,
+    universalResolverAddress: config.universalResolver,
+  })
+}
+
+async function main() {
+  const config = loadKeeperConfig()
+  const args = process.argv.slice(2)
+  const hookArg = args.find((a) => /^0x[0-9a-fA-F]{40}$/.test(a)) as Address | undefined
+
+  if (hookArg) {
+    const result = await syncHook(config, hookArg)
+    console.log(JSON.stringify(result, (_k, v) => (typeof v === 'bigint' ? v.toString() : v), 2))
+    return
+  }
+
+  const results = await syncAll(config)
+  for (const result of results) {
+    console.log(`${result.name}  status=${result.status}  token=${result.subnameTokenId}`)
+    console.log(`  hookwatch.clean=${result.records[RECORD_KEYS.clean]} shortfalls=${result.records[RECORD_KEYS.shortfalls]} worstGapBps=${result.records[RECORD_KEYS.worstGapBps]} lastProof=${result.records[RECORD_KEYS.lastProof]}`)
+  }
+  const roles = await keeperRoles(config)
+  console.log(
+    `keeper roles: setText=${roles.setText} setAddress=${roles.setAddress} link=${roles.link} upgrade=${roles.upgrade} registrar=${roles.registrar}`,
+  )
+}
+
+if (import.meta.main) {
+  main().catch((err) => {
+    console.error(err)
+    process.exit(1)
+  })
+}
