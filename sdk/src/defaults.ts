@@ -11,7 +11,7 @@ export const SEPOLIA_CHAIN_ID = 11155111;
 export const SEPOLIA_DEFAULTS = {
   chainId: SEPOLIA_CHAIN_ID,
   rpcUrl: "https://ethereum-sepolia-rpc.publicnode.com",
-  hookWatch: "0x7F6af2CFdB054DC2aEa53F080ea21E8af92251aB" as Address,
+  hookWatch: "0x4d8Cec2Cb392CcE18bb3322461e7F42102F7b732" as Address,
   v4Quoter: "0x68aFa8b853cAa7a2D40B0F6AEE5C4DbC147C8244" as Address,
   universalResolver: "0xeEeEEEeE14D718C2B47D9923Deab1335E144EeEe" as Address,
   namespace: "hooks.hookwatch.eth",

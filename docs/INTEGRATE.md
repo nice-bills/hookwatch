@@ -22,7 +22,7 @@ import {IHookWatch} from "hookwatch/contracts/src/interfaces/IHookWatch.sol";
 import {PoolKey} from "v4-core/src/types/PoolKey.sol";
 import {ERC20} from "solmate/src/tokens/ERC20.sol";
 
-IHookWatch watch = IHookWatch(0x7F6af2CFdB054DC2aEa53F080ea21E8af92251aB);
+IHookWatch watch = IHookWatch(0x4d8Cec2Cb392CcE18bb3322461e7F42102F7b732);
 
 // The router pulls amountIn of the input token from *this* contract, so approve it first.
 ERC20(input).approve(address(watch), amountIn);

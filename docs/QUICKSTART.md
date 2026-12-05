@@ -31,7 +31,7 @@ const name = hookEnsName(hook);
 
 const verdict = await checkHook(hook, {
   rpcUrl: "https://ethereum-sepolia-rpc.publicnode.com",
-  hookWatch: "0x7F6af2CFdB054DC2aEa53F080ea21E8af92251aB",
+  hookWatch: "0x4d8Cec2Cb392CcE18bb3322461e7F42102F7b732",
 });
 
 if (verdict.status !== "clean") throw new Error(`refusing ${name}: ${verdict.status}`);
@@ -75,7 +75,7 @@ const result = await guardedSwap(wallet, {
   amountIn: 10_000_000_000_000n,
   minOut: 0n,
   mode: "protect", // a shortfall reverts; nothing is recorded
-  hookWatch: "0x7F6af2CFdB054DC2aEa53F080ea21E8af92251aB",
+  hookWatch: "0x4d8Cec2Cb392CcE18bb3322461e7F42102F7b732",
 });
 // { quoted, settled, clean, proofId?, txHash }
 ```
