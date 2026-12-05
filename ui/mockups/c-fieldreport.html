@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hook Watch — C · Field Report</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,400;6..72,500&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{
+  --paper:#f3efe4; --paper-2:#ebe5d6; --ink:#1a1814; --ink-2:#5b564b; --ink-3:#8f887a; --rule:#cfc7b4;
+  --red:#d23a1e; --green:#2d7a3e; --blue:#1f3fd1;
+  --ease-out:cubic-bezier(.23,1,.32,1);
+}
+*{box-sizing:border-box;margin:0}
+body{background:var(--paper);color:var(--ink);font:15px/1.55 "IBM Plex Mono",ui-monospace,monospace;-webkit-font-smoothing:antialiased}
+.serif{font-family:Newsreader,Georgia,serif}
+.snap{font-size:11.5px;color:var(--ink-3);text-align:center;padding:12px 16px;border-bottom:1px solid var(--rule)}
+.wrap{max-width:1160px;margin:0 auto;padding:0 20px 80px}
+.mast{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:16px 0;border-bottom:3px double var(--ink);flex-wrap:wrap}
+.mast b{font-size:13px;letter-spacing:.18em;text-transform:uppercase}
+.mast span{font-size:12px;color:var(--ink-2)}
+.live::before{content:"●";color:var(--green);margin-right:6px;animation:blink 2s steps(1) infinite}
+@keyframes blink{50%{opacity:.25}}
+.hero{display:grid;grid-template-columns:1.1fr .9fr;gap:36px;padding:36px 0;border-bottom:1px solid var(--rule)}
+.hero>*,.cols>*{min-width:0}
+h1{overflow-wrap:break-word}
+h1{font-family:Newsreader,serif;font-weight:400;font-size:clamp(40px,6.4vw,88px);line-height:.95;letter-spacing:-.025em}
+h1 i{color:var(--red)}
+.dek{font-family:Newsreader,serif;font-size:21px;line-height:1.35;color:var(--ink-2);margin-top:18px;max-width:34ch}
+.figure{border:1px solid var(--ink);background:var(--paper-2);padding:14px;align-self:start}
+.figure canvas{width:100%;height:auto;aspect-ratio:360/200;display:block;image-rendering:pixelated}
+.cap{font-size:11.5px;color:var(--ink-2);margin-top:10px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.cli{margin:30px 0 0;border:1px solid var(--ink);background:#fffdf7}
+.cli .bar{display:flex;justify-content:space-between;font-size:11px;padding:6px 12px;border-bottom:1px solid var(--ink);background:var(--ink);color:var(--paper)}
+.cli form{display:flex;align-items:center;gap:8px;padding:12px}
+.cli form span{color:var(--ink-3)}
+.cli input{flex:1;min-width:0;border:0;outline:0;font:inherit;font-size:16px;background:transparent}
+.cli button{font:inherit;font-size:13px;font-weight:600;border:1px solid var(--ink);background:var(--paper);padding:7px 12px;cursor:pointer;transition:transform 160ms var(--ease-out)}
+.cli button:active{transform:scale(.97)}
+.out{border-top:1px dashed var(--rule);padding:12px;font-size:13px;line-height:1.75;overflow-wrap:anywhere}
+.out .k{color:var(--ink-3);display:inline-block;min-width:24ch}
+.out .bad{background:var(--red);color:#fff;padding:0 6px}
+.cols{display:grid;grid-template-columns:repeat(3,1fr);border-bottom:1px solid var(--rule)}
+.col{padding:26px 22px 30px 0}
+.col + .col{padding-left:22px;border-left:1px solid var(--rule)}
+.col h2{font-family:Newsreader,serif;font-weight:500;font-size:26px;line-height:1.1;letter-spacing:-.01em;margin:6px 0 10px}
+.label{font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--ink-3)}
+.col p{color:var(--ink-2);font-size:13.5px}
+table{width:100%;border-collapse:collapse;font-size:12.5px;margin-top:14px}
+td,th{padding:7px 0;border-top:1px solid var(--rule);text-align:left;vertical-align:top}
+th{font-weight:500;color:var(--ink-3);font-size:11px;letter-spacing:.08em;text-transform:uppercase}
+td.r{text-align:right}
+a{color:var(--blue)}
+.tag{font-size:11px;padding:1px 6px;border:1px solid currentColor}
+.tag.bad{color:var(--red)} .tag.ok{color:var(--green)}
+.num{font-family:Newsreader,serif;font-size:64px;line-height:1;letter-spacing:-.03em}
+.halftone{height:16px;margin:12px 0 8px;display:flex;gap:2px}
+.halftone i{display:block;height:100%}
+pre{background:var(--ink);color:var(--paper);padding:14px;font-size:12.5px;line-height:1.65;overflow:auto;margin-top:14px}
+pre .c{color:#8f887a}
+@media (max-width:900px){
+  .hero{grid-template-columns:1fr}
+  .cols{grid-template-columns:1fr}
+  .col,.col + .col{padding:24px 0;border-left:0;border-top:1px solid var(--rule)}
+  .out .k{min-width:0;display:block}
+}
+</style>
+</head>
+<body>
+<p class="snap">Mockup C · “Field Report” — editorial, paper and mono, dithered figures, a command line for lookups. Real Sepolia snapshot (5 Dec 2026); the built site reads it live.</p>
+<div class="wrap">
+  <div class="mast"><b>Hook Watch · Field Report</b><span class="live">Ethereum Sepolia · block 12,278,386</span><span>Vol. 1 · Agentic Markets</span></div>
+
+  <div class="hero">
+    <div>
+      <h1 class="serif">The hook quoted one price and paid <i>another.</i></h1>
+      <p class="dek">Hook Watch caught it in the same transaction, five times, and wrote each proof on chain. Agents now read the verdict from the hook’s ENS name and route around it.</p>
+      <div class="cli">
+        <div class="bar"><span>lookup</span><span>address or ENS name</span></div>
+        <form onsubmit="return false"><span>$ hookwatch check</span><input aria-label="Hook address or ENS name" value="191339c561f3cd9e05e71c235859467f3d544044.hooks.hookwatch.eth"><button>Run ↵</button></form>
+        <div class="out">
+          <span class="k">hookwatch.status</span><span class="bad">FLAGGED</span><br>
+          <span class="k">hookwatch.shortfalls</span>5<br>
+          <span class="k">hookwatch.clean</span>0<br>
+          <span class="k">hookwatch.worst-gap-bps</span>1799<br>
+          <span class="k">hookwatch.last-proof</span>#4 · <a href="#">0xd134…e83 ↗</a><br>
+          <span class="k">source</span>ens+onchain
+        </div>
+      </div>
+    </div>
+    <figure class="figure">
+      <canvas id="dither" width="360" height="200"></canvas>
+      <figcaption class="cap"><span>Fig. 1 — 14 guarded swaps through the router. Bar = settled ÷ quoted.</span><span><b style="color:var(--red)">■</b> planted hook <b style="color:var(--ink)">■</b> clean</span></figcaption>
+    </figure>
+  </div>
+
+  <div class="cols">
+    <div class="col">
+      <span class="label">§1 · Agent runs</span>
+      <h2>The canary reports. The trader refuses.</h2>
+      <p>Every row is a GuardedSwap event on the router, linked to Etherscan.</p>
+      <table>
+        <tr><th>tx</th><th>pool</th><th class="r">result</th></tr>
+        <tr><td><a href="#">0x5b52…414a</a></td><td>no hook</td><td class="r"><span class="tag ok">clean</span></td></tr>
+        <tr><td><a href="#">0xd134…e83</a></td><td>planted</td><td class="r"><span class="tag bad">−18.0%</span></td></tr>
+        <tr><td><a href="#">0x01f2…256f</a></td><td>0.30% fee</td><td class="r"><span class="tag ok">clean</span></td></tr>
+        <tr><td><a href="#">0xcd34…827</a></td><td>0.30% fee</td><td class="r"><span class="tag ok">clean</span></td></tr>
+        <tr><td><a href="#">0xc730…a6</a></td><td>planted</td><td class="r"><span class="tag bad">−18.0%</span></td></tr>
+      </table>
+    </div>
+    <div class="col">
+      <span class="label">§2 · Base mainnet</span>
+      <h2>476 real swaps, replayed.</h2>
+      <div class="num">0<span style="font-size:22px;color:var(--ink-3)"> / 159</span></div>
+      <p>hooks made the pool pay less than its quote. 72 settled clean; 87 could not be checked. Information, not proof.</p>
+      <div class="halftone" aria-hidden="true"><i style="flex:72;background:repeating-linear-gradient(90deg,var(--green) 0 2px,transparent 2px 4px)"></i><i style="flex:87;background:repeating-linear-gradient(90deg,var(--ink-3) 0 1px,transparent 1px 4px)"></i></div>
+      <p style="font-size:11.5px">Blocks 66,330,001–66,405,000 · free public RPCs</p>
+    </div>
+    <div class="col">
+      <span class="label">§3 · Developer kit</span>
+      <h2>Ask before you route.</h2>
+      <p>No SDK needed: resolve the name, read one text record.</p>
+<pre>$ bun add @hookwatch/sdk
+<span class="c"># or the CLI</span>
+$ hookwatch check 0x1913…4044
+<span class="c">flagged · exit 2</span></pre>
+    </div>
+  </div>
+</div>
+<script>
+// Ordered (Bayer 4x4) dither of the 14 real settled/quoted ratios.
+const ratios=[1,.82,1,.82,1,1,.82,1,1,.82,1,1,.82,1];
+const c=document.getElementById('dither'),x=c.getContext('2d');
+const W=c.width,H=c.height,B=[[0,8,2,10],[12,4,14,6],[3,11,1,9],[15,7,13,5]];
+const css=getComputedStyle(document.documentElement);
+const ink=css.getPropertyValue('--ink').trim(),red=css.getPropertyValue('--red').trim();
+const pad=8,bw=(W-pad*2)/ratios.length;
+ratios.forEach((r,i)=>{
+  const h=Math.round((H-20)*r),x0=Math.round(pad+i*bw),x1=Math.round(pad+(i+1)*bw)-3;
+  for(let yy=H-h;yy<H;yy++)for(let xx=x0;xx<x1;xx++){
+    const t=(yy-(H-h))/h; // denser toward the base
+    if((B[yy%4][xx%4]/16)<.25+.7*t){x.fillStyle=r<1?red:ink;x.fillRect(xx,yy,1,1)}
+  }
+});
+x.strokeStyle=ink;x.setLineDash([2,3]);x.beginPath();x.moveTo(0,20.5);x.lineTo(W,20.5);x.stroke();
+x.fillStyle=ink;x.font='9px IBM Plex Mono';x.fillText('quote',W-34,16);
+</script>
+</body>
+</html>

@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hook Watch — A · Ledger</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#ececea; --surface:#fafaf9; --card:#ffffff; --ink:#111110; --ink-2:#5f5e5a; --ink-3:#9a9893;
+  --line:#e6e5e1; --chip:#f1f0ed;
+  --red:#e5484d; --red-bg:#fdecec; --green:#2f9e57; --green-bg:#e9f6ee; --amber:#b7791f; --amber-bg:#fbf3e4;
+  --accent:#ff5a1f;
+  --ease-out:cubic-bezier(.23,1,.32,1); --ease-drawer:cubic-bezier(.32,.72,0,1);
+  --r:22px;
+}
+*{box-sizing:border-box;margin:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.45 Geist,system-ui,sans-serif;-webkit-font-smoothing:antialiased;font-feature-settings:"tnum" 1}
+.mono{font-family:"Geist Mono",ui-monospace,monospace}
+.wrap{max-width:1180px;margin:0 auto;padding:28px 20px 80px}
+.snap{font-size:12px;color:var(--ink-3);text-align:center;margin-bottom:18px}
+header.top{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:26px}
+.brand{display:flex;align-items:center;gap:10px;font-weight:600;font-size:17px}
+.mark{width:28px;height:28px;border-radius:9px;background:var(--ink);display:grid;place-items:center}
+.mark i{width:10px;height:10px;border-radius:50%;border:2px solid #fff;box-shadow:0 0 0 3px var(--ink),0 0 0 5px var(--accent)}
+.live{display:inline-flex;align-items:center;gap:7px;font-size:13px;color:var(--ink-2);background:var(--card);border:1px solid var(--line);padding:6px 11px;border-radius:99px}
+.live b{width:7px;height:7px;border-radius:50%;background:var(--green);box-shadow:0 0 0 3px var(--green-bg)}
+nav.links{display:flex;gap:4px}
+nav.links a{color:var(--ink-2);text-decoration:none;font-size:14px;padding:7px 12px;border-radius:99px}
+nav.links a:hover{background:var(--chip);color:var(--ink)}
+h1{font-size:clamp(34px,5vw,52px);line-height:1.02;letter-spacing:-.035em;font-weight:600;max-width:15ch}
+h1 span{color:var(--ink-3)}
+.lede{color:var(--ink-2);max-width:52ch;margin-top:14px;font-size:16px}
+.grid{display:grid;grid-template-columns:1.15fr .85fr;gap:18px;margin-top:30px}
+.grid>div{min-width:0}
+.card{background:var(--card);border-radius:var(--r);padding:22px;box-shadow:0 1px 0 rgba(0,0,0,.03),0 8px 24px -12px rgba(0,0,0,.08)}
+.card h3{font-size:13px;font-weight:500;color:var(--ink-2)}
+.search{display:flex;align-items:center;gap:10px;background:var(--card);border-radius:16px;padding:8px 8px 8px 16px;box-shadow:0 1px 0 rgba(0,0,0,.03),0 8px 24px -12px rgba(0,0,0,.08);margin-top:26px;max-width:680px}
+.search svg{flex:none;color:var(--ink-3)}
+.search input{flex:1;min-width:0;border:0;outline:0;font:inherit;font-size:16px;background:transparent}
+.tok{font-size:13px;background:var(--chip);padding:4px 9px;border-radius:8px;white-space:nowrap}
+.btn{border:0;font:inherit;font-weight:500;font-size:14px;padding:10px 16px;border-radius:12px;background:var(--ink);color:#fff;cursor:pointer;transition:transform 160ms var(--ease-out)}
+.btn:active{transform:scale(.97)}
+.hint{font-size:12.5px;color:var(--ink-3);margin-top:10px}
+.hint a{color:var(--ink-2)}
+.big{font-size:46px;letter-spacing:-.04em;font-weight:600;line-height:1;margin:10px 0 4px}
+.big span{color:var(--ink-3)}
+.row3{display:grid;grid-template-columns:repeat(3,1fr);border-top:1px solid var(--line);margin-top:18px;padding-top:14px}
+.row3 div{font-size:13px;color:var(--ink-2)}
+.row3 b{display:block;font-size:19px;color:var(--ink);font-weight:600;margin-top:2px}
+.dot{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:6px;vertical-align:1px}
+.seg{display:flex;background:var(--chip);border-radius:12px;padding:3px;margin:16px 0 12px}
+.seg button{flex:1;border:0;background:transparent;font:inherit;font-size:13.5px;color:var(--ink-2);padding:7px 0;border-radius:9px;cursor:pointer}
+.seg button[aria-pressed=true]{background:var(--card);color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.08)}
+.hook{display:flex;gap:12px;align-items:center;padding:13px 4px;border-top:1px solid var(--line);cursor:pointer;border-radius:12px}
+.hook:first-of-type{border-top:0}
+.ic{width:38px;height:38px;border-radius:12px;border:1px solid var(--line);display:grid;place-items:center;flex:none;font-size:15px}
+.hook .t{flex:1;min-width:0}
+.hook .t b{font-weight:500;display:block}
+.hook .t small{display:block;color:var(--ink-3);font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pill{font-size:12px;font-weight:500;padding:3px 9px;border-radius:99px;border:1px solid}
+.pill.flag{color:var(--red);background:var(--red-bg);border-color:#f6c9cb}
+.pill.ok{color:var(--green);background:var(--green-bg);border-color:#c5e7d1}
+.pill.unk{color:var(--amber);background:var(--amber-bg);border-color:#efdcb5}
+.amt{text-align:right;font-weight:500}
+.amt small{display:block;font-weight:400;color:var(--ink-3);font-size:12px}
+/* Sheet */
+.sheetwrap{position:relative;margin-top:18px}
+.sheet{background:var(--card);border-radius:28px;padding:10px 22px 22px;box-shadow:0 30px 60px -20px rgba(0,0,0,.25)}
+.grab{width:38px;height:5px;border-radius:9px;background:#dcdbd6;margin:2px auto 14px}
+.sheet h2{font-size:22px;letter-spacing:-.02em;font-weight:600}
+.ens{font-size:12.5px;color:var(--ink-2);overflow-wrap:anywhere;margin-top:4px}
+.ens b{color:var(--ink);font-weight:500}
+.recs{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:16px 0}
+.rec{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:10px 12px}
+.rec small{font-size:11px;color:var(--ink-3)}
+.rec b{display:block;font-size:17px;font-weight:600;margin-top:2px}
+.compare{margin:6px 0 16px}
+.bar{height:10px;border-radius:99px;background:var(--chip);overflow:hidden;margin:6px 0 10px}
+.bar i{display:block;height:100%;border-radius:99px}
+.lbl{display:flex;justify-content:space-between;font-size:13px;color:var(--ink-2)}
+.lbl b{color:var(--ink);font-weight:500}
+.refuse{display:flex;gap:12px;align-items:flex-start;background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:14px}
+.refuse .ic{background:var(--ink);color:#fff;border:0}
+.refuse p{font-size:14px}
+.refuse small{color:var(--ink-3);font-size:12.5px}
+.refuse a,.runs a{color:var(--ink);text-decoration:none;border-bottom:1px solid var(--line)}
+.runs{margin-top:8px}
+.run{display:grid;grid-template-columns:auto 1fr auto;gap:12px;align-items:center;padding:11px 0;border-top:1px solid var(--line);font-size:14px}
+.run small{color:var(--ink-3);font-size:12px;display:block}
+.base .stack{display:flex;height:12px;border-radius:99px;overflow:hidden;gap:3px;margin:14px 0 10px}
+.base .stack i{display:block;height:100%}
+.legend{display:flex;gap:16px;flex-wrap:wrap;font-size:13px;color:var(--ink-2)}
+.legend b{color:var(--ink);font-weight:600}
+pre{background:#111110;color:#e9e8e4;border-radius:16px;padding:16px;font:13px/1.6 "Geist Mono",monospace;overflow:auto;margin-top:12px}
+pre .c{color:#7d7b75} pre .s{color:#9fd8ae} pre .k{color:#ffb38f}
+.foot{font-size:12.5px;color:var(--ink-3);margin-top:12px}
+@media (max-width:860px){
+  .grid{grid-template-columns:1fr}
+  nav.links{display:none}
+  .recs{grid-template-columns:repeat(2,1fr)}
+  .big{font-size:40px}
+}
+@media (max-width:420px){ .tok{display:none} .wrap{padding:20px 16px 60px} }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <p class="snap">Mockup A · “Ledger” — calm, light, app-like. Numbers are a real Sepolia snapshot (5 Dec 2026, block 12,278,386); the built site reads them live.</p>
+
+  <header class="top">
+    <div class="brand"><span class="mark"><i></i></span>Hook Watch</div>
+    <nav class="links"><a href="#">Dashboard</a><a href="#">Base scan</a><a href="#">Developer kit</a></nav>
+    <span class="live"><b></b>Sepolia · live</span>
+  </header>
+
+  <h1>Every v4 hook, checked <span>against its own quote.</span></h1>
+  <p class="lede">A hook can quote one price and pay another. Hook Watch measures both in the same transaction and keeps a public record per hook, readable from its ENS name.</p>
+
+  <form class="search" onsubmit="return false">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+    <span class="tok mono">.hooks.hookwatch.eth</span>
+    <input aria-label="Hook address or ENS name" placeholder="Hook address or ENS name" value="0x191339C561F3cd9e05e71C235859467F3d544044">
+    <button class="btn">Check</button>
+  </form>
+  <p class="hint">Try the <a href="#">planted hook</a>, the <a href="#">honest hook</a>, or <a href="#">any address</a> (never seen = unknown).</p>
+
+  <div class="grid">
+    <div>
+      <div class="card">
+        <h3>Shortfall proofs on chain · Hook Watch router <span class="mono">0x4d8C…b732</span></h3>
+        <div class="big">5 <span>proofs</span></div>
+        <p style="color:var(--ink-2);font-size:14px">Worst gap <b style="color:var(--red)">17.99%</b> · last proof #4 · block 12,277,255</p>
+        <div class="row3">
+          <div><span class="dot" style="background:var(--ink)"></span>Guarded swaps<b>14</b></div>
+          <div><span class="dot" style="background:var(--green)"></span>Clean<b>9</b></div>
+          <div><span class="dot" style="background:var(--red)"></span>Shortfall<b>5</b></div>
+        </div>
+      </div>
+
+      <div class="card" style="margin-top:18px">
+        <h3>Hooks seen</h3>
+        <div class="seg" role="group"><button aria-pressed="true">All 2</button><button>Flagged 1</button><button>Clean 1</button><button>Unknown</button></div>
+        <div class="hook"><div class="ic">⚑</div><div class="t"><b>Planted quote-dodging hook</b><small class="mono">191339c5…4044.hooks.hookwatch.eth</small></div><div class="amt"><span class="pill flag">Flagged</span><small>5 shortfalls</small></div></div>
+        <div class="hook"><div class="ic">✓</div><div class="t"><b>Disclosed-fee hook · 0.30%</b><small class="mono">fe0f9f28…0044.hooks.hookwatch.eth</small></div><div class="amt"><span class="pill ok">Clean</span><small>6 clean trades</small></div></div>
+      </div>
+
+      <div class="card base" style="margin-top:18px">
+        <h3>Base mainnet scan · blocks 66,330,001–66,405,000 · information, not proof</h3>
+        <div class="big">0 <span>of 159 hooks</span></div>
+        <p style="color:var(--ink-2);font-size:14px">made the pool pay less than its quote, replaying 476 real swaps.</p>
+        <div class="stack"><i style="flex:72;background:var(--green)"></i><i style="flex:87;background:#d8d6d0"></i></div>
+        <div class="legend"><span><span class="dot" style="background:var(--red)"></span><b>0</b> shortfall</span><span><span class="dot" style="background:var(--green)"></span><b>72</b> clean</span><span><span class="dot" style="background:#d8d6d0"></span><b>87</b> could not be checked</span></div>
+      </div>
+    </div>
+
+    <div>
+      <div class="sheet">
+        <div class="grab"></div>
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px">
+          <div><h2>Planted hook</h2><p class="ens mono"><b>191339c561f3cd9e05e71c235859467f3d544044</b>.hooks.hookwatch.eth</p></div>
+          <span class="pill flag">Flagged</span>
+        </div>
+        <div class="recs">
+          <div class="rec"><small>status</small><b style="color:var(--red)">flagged</b></div>
+          <div class="rec"><small>shortfalls</small><b>5</b></div>
+          <div class="rec"><small>worst gap</small><b>1799 bps</b></div>
+          <div class="rec"><small>last proof</small><b>#4</b></div>
+        </div>
+        <div class="compare">
+          <div class="lbl"><span>Quoted by the v4 Quoter</span><b class="mono">0.000997 hwETH</b></div>
+          <div class="bar"><i style="width:100%;background:var(--ink)"></i></div>
+          <div class="lbl"><span>Actually paid</span><b class="mono" style="color:var(--red)">0.000818 hwETH</b></div>
+          <div class="bar"><i style="width:82%;background:var(--red)"></i></div>
+        </div>
+        <div class="refuse">
+          <div class="ic">↯</div>
+          <div><p><b>trader.hookwatch.eth</b> read this name, saw <span class="mono">flagged</span>, and routed 1 hwUSD through the no-hook pool instead.</p>
+          <small>Settled exactly as quoted · <a href="#">0x5b52…414a ↗</a></small></div>
+        </div>
+        <div class="runs">
+          <div class="run"><span class="pill flag">Proof #4</span><span>Canary · Report mode<small>quoted 0.000997 · paid 0.000818</small></span><a href="#" class="mono">0xd134…e83 ↗</a></div>
+          <div class="run"><span class="pill ok">Clean</span><span>Trader · Protect mode<small>no-hook pool · 0.99205 hwETH</small></span><a href="#" class="mono">0x5b52…414a ↗</a></div>
+          <div class="run"><span class="pill ok">Clean</span><span>Canary · disclosed-fee hook<small>quote = paid</small></span><a href="#" class="mono">0x01f2…256f ↗</a></div>
+        </div>
+      </div>
+
+      <div class="card" style="margin-top:18px">
+        <h3>Developer kit · <span class="mono">@hookwatch/sdk</span></h3>
+        <pre><span class="k">import</span> { checkHook } <span class="k">from</span> <span class="s">"@hookwatch/sdk"</span>;
+
+<span class="k">const</span> v = <span class="k">await</span> checkHook(hook);
+<span class="k">if</span> (v.status !== <span class="s">"clean"</span>) <span class="k">throw</span> <span class="k">new</span> Error(<span class="s">`refusing ${v.ensName}`</span>);
+<span class="c">// "flagged" | "clean" | "unknown" · source: ens+onchain</span></pre>
+        <p class="foot">Or no code at all: resolve <span class="mono">&lt;hook&gt;.hooks.hookwatch.eth</span> and read <span class="mono">hookwatch.status</span>.</p>
+      </div>
+    </div>
+  </div>
+</div>
+</body>
+</html>

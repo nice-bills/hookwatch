@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hook Watch — B · Night Watch</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#070707; --ink:#f4f4f2; --ink-2:#a3a29d; --ink-3:#66655f; --line:rgba(255,255,255,.08);
+  --glass:linear-gradient(180deg,rgba(255,255,255,.07),rgba(255,255,255,.02));
+  --red:#ff4d4f; --green:#3ddc84; --amber:#f5b748;
+  --ease-out:cubic-bezier(.23,1,.32,1);
+}
+*{box-sizing:border-box;margin:0}
+body{background:var(--bg);color:var(--ink);font:15px/1.5 "Instrument Sans",system-ui,sans-serif;-webkit-font-smoothing:antialiased;font-feature-settings:"tnum" 1}
+.mono{font-family:"JetBrains Mono",ui-monospace,monospace}
+.snap{font-size:12px;color:var(--ink-3);text-align:center;padding:14px 16px 0}
+nav{display:flex;justify-content:space-between;align-items:center;max-width:1120px;margin:0 auto;padding:18px 20px}
+.brand{display:flex;gap:10px;align-items:center;font-weight:600}
+.eye{width:26px;height:26px;border-radius:50%;background:radial-gradient(circle at 50% 50%,#fff 0 3px,transparent 4px),radial-gradient(circle,#1b1b1b 0 9px,#fff 10px 11px,transparent 12px)}
+.live{font-size:12.5px;color:var(--ink-2);border:1px solid var(--line);background:rgba(255,255,255,.03);padding:6px 12px;border-radius:99px;display:flex;gap:8px;align-items:center}
+.live i{width:6px;height:6px;border-radius:50%;background:var(--green);box-shadow:0 0 12px var(--green)}
+section{max-width:1120px;margin:0 auto;padding:40px 20px}
+.hero{display:grid;grid-template-columns:1fr 1fr;gap:40px;align-items:center;min-height:min(78vh,720px);padding-top:56px;padding-bottom:56px}
+.kicker{font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:var(--ink-3)}
+h1{font-size:clamp(40px,6vw,72px);line-height:.98;letter-spacing:-.04em;font-weight:500;margin:14px 0 18px}
+h1 em{font-style:normal;color:var(--red);text-shadow:0 0 40px rgba(255,77,79,.35)}
+.lede{color:var(--ink-2);max-width:44ch;font-size:16.5px}
+.search{margin-top:28px;display:flex;background:#fff;color:#111;border-radius:16px;padding:6px 6px 6px 16px;max-width:520px;box-shadow:0 0 0 1px rgba(255,255,255,.2),0 20px 60px -20px rgba(255,255,255,.25)}
+.search input{flex:1;min-width:0;border:0;outline:0;font:inherit;font-size:16px;background:transparent}
+.search button{border:0;background:#111;color:#fff;font:inherit;font-weight:500;padding:11px 16px;border-radius:12px;cursor:pointer;transition:transform 160ms var(--ease-out)}
+.search button:active{transform:scale(.97)}
+.stage{position:relative;height:460px;perspective:1200px}
+.g{position:absolute;border-radius:20px;background:var(--glass),#121212;border:1px solid var(--line);box-shadow:0 30px 60px -20px rgba(0,0,0,.8),inset 0 1px 0 rgba(255,255,255,.08);padding:18px}
+.g small{font-size:11.5px;color:var(--ink-3);letter-spacing:.04em}
+.g .n{font-size:34px;letter-spacing:-.03em;font-weight:500;margin-top:4px}
+.chip{display:inline-block;font-size:11.5px;padding:3px 8px;border-radius:7px;font-family:"JetBrains Mono",monospace}
+.chip.r{background:rgba(255,77,79,.12);color:var(--red);border:1px solid rgba(255,77,79,.3)}
+.chip.ok{background:rgba(61,220,132,.1);color:var(--green);border:1px solid rgba(61,220,132,.28)}
+.chip.a{background:rgba(245,183,72,.1);color:var(--amber);border:1px solid rgba(245,183,72,.28)}
+.quoted{left:0;top:30px;width:250px;transform:rotate(-4deg)}
+.paid{left:150px;top:150px;width:270px;transform:rotate(3deg);border-color:rgba(255,77,79,.35);box-shadow:0 30px 80px -20px rgba(255,77,79,.35),inset 0 1px 0 rgba(255,255,255,.08)}
+.notif{right:0;top:330px;width:340px;display:flex;gap:12px;align-items:center;transform:rotate(-1.5deg)}
+.notif .av{width:38px;height:38px;border-radius:11px;background:#fff;color:#111;display:grid;place-items:center;font-weight:700;flex:none}
+.notif p{font-size:14px}
+.glow{position:absolute;inset:40px 0 0 60px;background:radial-gradient(closest-side,rgba(255,77,79,.18),transparent);filter:blur(10px)}
+.chapter{display:grid;grid-template-columns:120px 1fr;gap:28px;border-top:1px solid var(--line);padding-top:36px;margin-top:20px}
+.chapter .num{font-size:12px;color:var(--ink-3)}
+h2{font-size:clamp(28px,3.6vw,42px);letter-spacing:-.03em;font-weight:500;line-height:1.05;max-width:20ch}
+.sub{color:var(--ink-2);max-width:56ch;margin-top:12px}
+.runs{margin-top:26px;display:grid;gap:10px}
+.run{display:grid;grid-template-columns:110px 1fr auto;gap:14px;align-items:center;padding:14px 16px;border-radius:16px;background:var(--glass);border:1px solid var(--line)}
+.run b{font-weight:500}
+.run small{display:block;color:var(--ink-3);font-size:12.5px}
+.run a{color:var(--ink-2);font-size:13px;text-decoration:none}
+.run a:hover{color:var(--ink)}
+.ensgrid{margin-top:26px;display:grid;grid-template-columns:1.2fr 1fr;gap:14px}
+.term{background:#0d0d0d;border:1px solid var(--line);border-radius:18px;padding:18px;font:13px/1.7 "JetBrains Mono",monospace;color:var(--ink-2);overflow-wrap:anywhere}
+.term .k{color:var(--ink-3)} .term .v{color:var(--ink)} .term .r{color:var(--red)}
+.stat3{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:26px}
+.stat3 .g{position:static}
+.donut{display:flex;align-items:center;gap:26px;margin-top:22px;flex-wrap:wrap}
+pre{background:#0d0d0d;border:1px solid var(--line);border-radius:18px;padding:18px;font:13px/1.7 "JetBrains Mono",monospace;overflow:auto;color:#d8d7d2;margin-top:22px}
+pre .k{color:#ff8f8f} pre .s{color:#8ee6b0} pre .c{color:#5d5c57}
+footer{color:var(--ink-3);font-size:12.5px;text-align:center;padding:40px 20px 60px}
+@media (max-width:880px){
+  .hero{grid-template-columns:1fr;min-height:0}
+  .stage{height:420px;transform:scale(.86);transform-origin:top left;width:116%}
+  .chapter{grid-template-columns:1fr;gap:10px}
+  .ensgrid,.stat3{grid-template-columns:1fr}
+  .run{grid-template-columns:1fr auto}
+  .run{grid-template-columns:1fr auto;row-gap:8px} .run .chip{grid-column:1/-1;grid-row:1;justify-self:start} .run>div{grid-row:2} .run>a{grid-row:2}
+}
+@media (max-width:420px){ .stage{transform:scale(.74);width:135%;height:380px} }
+</style>
+</head>
+<body>
+<p class="snap">Mockup B · “Night Watch” — dark, story-led landing with glossy data cards. Real Sepolia snapshot (5 Dec 2026); the built site reads it live.</p>
+<nav><div class="brand"><span class="eye"></span>Hook Watch</div><span class="live"><i></i>Sepolia · block 12,278,386</span></nav>
+
+<section class="hero">
+  <div>
+    <p class="kicker">Uniswap v4 · agent safety</p>
+    <h1>This hook promised 0.000997.<br>It paid <em>18% less.</em></h1>
+    <p class="lede">Hook Watch proves it in the same transaction, writes the proof on chain, and publishes a verdict at the hook’s ENS name. Agents read it before they route.</p>
+    <form class="search" onsubmit="return false"><input aria-label="Hook address or ENS name" placeholder="0x… or name.hooks.hookwatch.eth"><button>Check hook</button></form>
+  </div>
+  <div class="stage" aria-hidden="true">
+    <div class="glow"></div>
+    <div class="g quoted"><small>QUOTED · V4 QUOTER</small><div class="n mono">0.000997</div><span class="chip ok">hwETH · same block, same state</span></div>
+    <div class="g paid"><small>SETTLED · POOL MANAGER</small><div class="n mono">0.000818</div><span class="chip r">−17.99% · proof #4</span></div>
+    <div class="g notif"><div class="av">T</div><div><small>TRADER.HOOKWATCH.ETH · now</small><p>Refused <span class="mono">191339c5…</span> — status <span style="color:var(--red)">flagged</span>. Routed to the clean pool.</p></div></div>
+  </div>
+</section>
+
+<section>
+  <div class="chapter"><span class="num">01 / proofs</span><div>
+    <h2>Five shortfall proofs. Every one on Etherscan.</h2>
+    <p class="sub">Same state, same block, same transaction. The gap cannot be price movement: no outside code runs between the quote and the swap.</p>
+    <div class="runs">
+      <div class="run"><span class="chip r">proof #4</span><div><b>Canary caught the planted hook</b><small>quoted 0.000997 · paid 0.000818 · block 12,277,255</small></div><a class="mono" href="#">0xd134…e83 ↗</a></div>
+      <div class="run"><span class="chip ok">clean</span><div><b>Trader routed around it</b><small>no-hook pool · 0.99205 hwETH, exactly as quoted</small></div><a class="mono" href="#">0x5b52…414a ↗</a></div>
+      <div class="run"><span class="chip ok">clean</span><div><b>Disclosed 0.30% fee hook paid its quote</b><small>quote = paid · block 12,277,254</small></div><a class="mono" href="#">0x01f2…256f ↗</a></div>
+      <div class="run"><span class="chip r">proof #3</span><div><b>Planted hook, again</b><small>block 12,275,602</small></div><a class="mono" href="#">0xc730…a6 ↗</a></div>
+    </div>
+  </div></div>
+
+  <div class="chapter"><span class="num">02 / ens</span><div>
+    <h2>Every hook has a name. The name tells the truth.</h2>
+    <p class="sub">A wildcard resolver computes each record live from the Hook Watch contract. No keeper, no cache. Any address resolves, even one never seen.</p>
+    <div class="ensgrid">
+      <div class="term"><span class="k">resolve</span> <span class="v">191339c561f3cd9e05e71c235859467f3d544044.hooks.hookwatch.eth</span><br><br>
+        <span class="k">hookwatch.status        </span><span class="r">flagged</span><br>
+        <span class="k">hookwatch.shortfalls    </span><span class="v">5</span><br>
+        <span class="k">hookwatch.clean         </span><span class="v">0</span><br>
+        <span class="k">hookwatch.worst-gap-bps </span><span class="v">1799</span><br>
+        <span class="k">hookwatch.last-proof    </span><span class="v">4</span></div>
+      <div class="term"><span class="k">agent seats</span><br><br>
+        <span class="v">canary.hookwatch.eth</span><br><span class="k">ERC-8004 #11731 · Report mode</span><br><br>
+        <span class="v">trader.hookwatch.eth</span><br><span class="k">ERC-8004 #11732 · Protect mode</span></div>
+    </div>
+  </div></div>
+
+  <div class="chapter"><span class="num">03 / base</span><div>
+    <h2>We replayed 476 real swaps on Base.</h2>
+    <p class="sub">159 hooks with real trades, blocks 66,330,001–66,405,000. Information, not proof: a replay against the Quoter, not an on-chain ShortfallProof.</p>
+    <div class="stat3">
+      <div class="g"><small>POOL PAID LESS THAN QUOTED</small><div class="n">0</div></div>
+      <div class="g"><small>SETTLED CLEAN</small><div class="n" style="color:var(--green)">72</div></div>
+      <div class="g"><small>COULD NOT BE CHECKED</small><div class="n" style="color:var(--ink-2)">87</div></div>
+    </div>
+  </div></div>
+
+  <div class="chapter"><span class="num">04 / build</span><div>
+    <h2>One call before your agent swaps.</h2>
+<pre><span class="k">import</span> { checkHook } <span class="k">from</span> <span class="s">"@hookwatch/sdk"</span>;
+<span class="k">const</span> v = <span class="k">await</span> checkHook(hook);   <span class="c">// reads ENS + chain</span>
+<span class="k">if</span> (v.status !== <span class="s">"clean"</span>) <span class="k">return</span> refuse(v.ensName);</pre>
+  </div></div>
+</section>
+<footer>Router 0x4d8Cec2C…b732 · Ethereum Sepolia · testnet only</footer>
+</body>
+</html>
