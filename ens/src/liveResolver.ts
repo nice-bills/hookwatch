@@ -123,8 +123,15 @@ export function matchesBuiltResolver(onchain: Hex): boolean {
   const artifact = JSON.parse(readFileSync(buildResolverArtifact(), 'utf8')) as {
     deployedBytecode: { object: Hex; immutableReferences?: Record<string, { start: number; length: number }[]> }
   }
-  const built = Buffer.from(artifact.deployedBytecode.object.slice(2), 'hex')
-  const live = Buffer.from(onchain.slice(2), 'hex')
+  // Drop the trailing CBOR metadata (its length is the last 2 bytes), so a comment edit or
+  // a rebuild with different metadata does not count as a different resolver.
+  const stripMetadata = (code: Buffer) => {
+    if (code.length < 2) return code
+    const metaLength = code.readUInt16BE(code.length - 2) + 2
+    return metaLength < code.length ? code.subarray(0, code.length - metaLength) : code
+  }
+  const built = Buffer.from(stripMetadata(Buffer.from(artifact.deployedBytecode.object.slice(2), 'hex')))
+  const live = Buffer.from(stripMetadata(Buffer.from(onchain.slice(2), 'hex')))
   if (built.length !== live.length) return false
   for (const refs of Object.values(artifact.deployedBytecode.immutableReferences ?? {})) {
     for (const { start, length } of refs) {

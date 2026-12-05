@@ -411,6 +411,15 @@ export async function readHookStatus(config: KeeperConfig, hook: Address): Promi
 async function main() {
   const config = loadKeeperConfig()
   const args = process.argv.slice(2)
+  // Once HookStatusResolver answers hook names live, static records are dead weight, and a
+  // subname registered with the old resolver would shadow the live wildcard. Refuse.
+  const statusResolver = (config as { statusResolver?: string }).statusResolver
+  if (statusResolver && !args.includes('--static')) {
+    console.log(
+      `[keeper] hook names are answered live by ${statusResolver}; nothing to sync (pass --static to force the old static records)`,
+    )
+    return
+  }
   const hookArg = args.find((a) => /^0x[0-9a-fA-F]{40}$/.test(a)) as Address | undefined
 
   if (hookArg) {
