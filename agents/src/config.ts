@@ -179,8 +179,22 @@ function normalizeHooks(raw: unknown, ensLookup: Record<string, string>): HookIn
   return hooks;
 }
 
+const POOL_LABELS: Record<string, string> = {
+  noHook: "hwUSD/hwETH 0.30% (no hook)",
+  disclosedFee: "hwUSD/hwETH 0.30% + disclosed-fee hook",
+  quoteDodging: "hwUSD/hwETH 0.30% + planted quote-dodging hook",
+};
+
 function normalizePools(raw: unknown): Pool[] {
-  if (!Array.isArray(raw) || raw.length === 0) throw new Error("deployment.pools must be a non-empty array");
+  // The deploy script writes pools as an object keyed by name; the fixture uses an array.
+  const keyed = asRecord(raw);
+  if (keyed) {
+    raw = Object.entries(keyed).map(([name, value]) => {
+      const pool = asRecord(value) ?? {};
+      return { label: POOL_LABELS[name] ?? name, ...pool };
+    });
+  }
+  if (!Array.isArray(raw) || raw.length === 0) throw new Error("deployment.pools must be a non-empty array or object");
   return raw.map((entry, index) => {
     const pool = asRecord(entry);
     if (!pool) throw new Error(`pools[${index}]: expected an object`);
