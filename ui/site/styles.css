@@ -759,6 +759,7 @@ a.tn { text-decoration: none; }
 .swap-step.bad .st-status a { color: var(--red); }
 .st-btn { min-height: 34px; } .st-btn:not(.lime) { border-color: var(--line-2); color: var(--text-3); }
 .st-btn:disabled { opacity: .45; cursor: not-allowed; }
+.st-btn[hidden] { display: none; }
 .swap-gas { margin: 0; color: var(--text-3); font-size: 12.5px; } .swap-gas a { color: var(--text-2); text-decoration: underline; text-underline-offset: 3px; }
 @media (max-width: 560px) {
   .swap-step { grid-template-columns: 24px 1fr auto; } .st-status { grid-column: 2 / -1; grid-row: 2; }
