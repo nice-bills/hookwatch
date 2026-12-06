@@ -618,7 +618,8 @@ a.tn { text-decoration: none; }
 .nav-link { display: inline-flex; align-items: center; min-height: 40px; padding: 0 12px; border-radius: 10px; color: var(--text-2); font-size: 14px; transition: color 160ms ease, background-color 160ms ease; }
 .nav-link[aria-current="page"] { color: #fff; background: var(--panel-3); }
 @media (hover: hover) and (pointer: fine) { .nav-link:hover { color: #fff; } }
-@media (max-width: 420px) { .nav-link { padding: 0 8px; } }
+@media (max-width: 420px) { .nav-link { padding: 0 8px; } .nav .nb { display: none; } }
+.ex-miss[hidden] { display: none; }
 
 .ex .eyebrow { margin: 0 0 14px; color: var(--lime); font-size: 12px; letter-spacing: .12em; text-transform: uppercase; }
 .ex-head { padding: clamp(120px, 14vw, 168px) 0 clamp(24px, 3vw, 36px); }

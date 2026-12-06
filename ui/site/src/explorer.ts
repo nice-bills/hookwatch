@@ -212,7 +212,7 @@ async function boot() {
   readBaseScan()
     .then((scan) => {
       base = [...scan.hooks]
-        .sort((a, b) => b.swaps - a.swaps)
+        .sort((a, b) => b.swaps - a.swaps || Number(b.pool === "clean") - Number(a.pool === "clean"))
         .map((h) => ({
           chain: "base" as const,
           hook: getAddress(h.hook),
