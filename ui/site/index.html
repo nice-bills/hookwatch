@@ -7,6 +7,7 @@
 <meta name="description" content="Hook Radar checks every Uniswap v4 swap against its quote, writes a proof on chain when a hook pays less, and publishes each hook's record at its ENS name. Live on Sepolia.">
 <meta name="theme-color" content="#000000">
 <meta property="og:title" content="Hook Radar">
+<meta property="og:url" content="https://hookradar.onrender.com/">
 <meta property="og:description" content="No guesswork. Just live proof for every Uniswap v4 hook. Look up any hook by address or ENS name.">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -170,7 +171,16 @@
             <p data-c="4" data-stream><span class="verdict-chip ok">Safest</span> Skipping 191339c5….hooks.hookwatch.eth: its ENS status is flagged and the live check paid 18.0% under its quote. Routing through the plain pool: about 1.0020 hwUSD for your 1 hwETH.</p>
           </div>
         </div>
-        <div class="composer" aria-hidden="true"><div class="cmp-in"><span class="cmp-ph">Ask your agent anything</span><span class="cmp-text"></span><i class="caret"></i></div><span class="cmp-send"><svg viewBox="0 0 16 16"><path d="M8 13V3M3.5 7.5L8 3l4.5 4.5"/></svg></span></div>
+        <div class="ask-sugg" data-sugg>
+          <button type="button" class="chip-ask" data-prompt="Swap 1 hwETH for hwUSD, safest pool">Swap 1 hwETH for hwUSD, safest pool</button>
+          <button type="button" class="chip-ask" data-prompt="Is 0x191339C561F3cd9e05e71C235859467F3d544044 safe?">Is 0x191339c5…4044 safe?</button>
+          <button type="button" class="chip-ask" data-prompt="Which hooks are tracked?">Which hooks are tracked?</button>
+        </div>
+        <form class="composer" data-ask novalidate>
+          <div class="cmp-in"><input class="cmp-field" name="q" maxlength="400" autocomplete="off" enterkeyhint="send" placeholder="Ask Hook Radar about a swap or a hook" aria-label="Ask Hook Radar"><span class="cmp-over" aria-hidden="true"><span class="cmp-text"></span><i class="caret"></i></span></div>
+          <span class="cmp-count mono" data-count>0/400</span>
+          <button class="cmp-send" type="submit" aria-label="Send"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 13V3M3.5 7.5L8 3l4.5 4.5"/></svg></button>
+        </form>
       </div>
     </div>
   </section>

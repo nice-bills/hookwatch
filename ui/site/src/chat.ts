@@ -7,7 +7,9 @@ const jitter = (base: number, spread: number) => base + Math.random() * spread;
 
 const STEPS = ["calling hookradar · find_route…", "reading hookwatch.pools on hookwatch.eth…", "checking 3 hooks live…"];
 
-export function mountChat(root: HTMLElement, reduce: boolean) {
+export type ChatControl = { finish(): void; replay(): void; onBeforePlay(fn: () => void): void };
+
+export function mountChat(root: HTMLElement, reduce: boolean): ChatControl {
   const parts = [...root.querySelectorAll<HTMLElement>("[data-c]")].sort(
     (a, b) => Number(a.dataset.c) - Number(b.dataset.c),
   );
@@ -15,12 +17,12 @@ export function mountChat(root: HTMLElement, reduce: boolean) {
   const tool = root.querySelector<HTMLElement>(".tool")!;
   const status = root.querySelector<HTMLElement>(".tool-st")!;
   const composer = root.querySelector<HTMLElement>(".composer")!;
-  const input = composer.querySelector<HTMLElement>(".cmp-in")!;
+  const input = composer.querySelector<HTMLElement>(".cmp-over")!;
   const typedEl = composer.querySelector<HTMLElement>(".cmp-text")!;
   const bubble = root.querySelector<HTMLElement>(".msg.user p")!;
   const question = bubble.textContent!.trim();
-  // Phones hide the composer (it sits a screen below the thread); the question types in its bubble.
-  const inBubble = () => composer.offsetParent === null;
+  // On phones the composer sits a screen below the thread, so the question types in its bubble.
+  const inBubble = () => matchMedia("(max-width: 560px)").matches;
   let bOn: HTMLElement | null = null;
   let bOff: HTMLElement | null = null;
   const replayBtn = root.querySelector<HTMLButtonElement>("[data-replay]")!;
@@ -98,7 +100,9 @@ export function mountChat(root: HTMLElement, reduce: boolean) {
     }
   }
 
+  let beforePlay = () => {};
   async function play() {
+    beforePlay();
     const id = ++run;
     replayBtn.hidden = true;
     reset();
@@ -145,13 +149,29 @@ export function mountChat(root: HTMLElement, reduce: boolean) {
     replayBtn.hidden = false;
   }
 
+  // Stop the replay where it is and show the whole recorded transcript (a visitor started typing).
+  let io: IntersectionObserver | null = null;
+  function finish() {
+    run++;
+    io?.disconnect();
+    root.classList.remove("armed");
+    tool.classList.add("done");
+    status.textContent = "";
+    typedEl.textContent = "";
+    composer.classList.remove("typing", "sent");
+    bubble.textContent = question;
+    bubble.parentElement!.classList.remove("drafting");
+    replayBtn.hidden = false;
+  }
+  const control: ChatControl = { finish, replay: () => void play(), onBeforePlay: (fn) => (beforePlay = fn) };
+
   replayBtn.addEventListener("click", play);
   if (reduce) {
     tool.classList.add("done"); // the full transcript is already on the page
-    return;
+    return control;
   }
   reset();
-  new IntersectionObserver(
+  io = new IntersectionObserver(
     (entries, obs) => {
       if (entries.some((e) => e.isIntersecting)) {
         obs.disconnect();
@@ -159,5 +179,7 @@ export function mountChat(root: HTMLElement, reduce: boolean) {
       }
     },
     { threshold: 0.2 },
-  ).observe(root);
+  );
+  io.observe(root);
+  return control;
 }

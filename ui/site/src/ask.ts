@@ -1,0 +1,184 @@
+// "Ask Hook Radar": the real chat box under the recorded replay.
+// POSTs {message, history} to the hosted agent (docs/ASK-AGENT-SPEC.md) and shows each tool call
+// as a chip, then the answer word by word. If the agent is offline (503, network, CORS), the
+// page says so and plays the recorded run instead. Everything the server returns is shown as
+// text, never as HTML.
+import type { ChatControl } from "./chat.ts";
+
+export const ASK_URL = "https://hookradar-mcp.onrender.com/ask";
+const MAX = 400;
+const TIMEOUT_MS = 30_000;
+
+type ToolCall = { name: string; args?: unknown; result?: unknown };
+type AskReply = { answer?: string; toolCalls?: ToolCall[]; refused?: boolean; limited?: boolean };
+type Turn = { role: "user" | "assistant"; content: string };
+
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+function el(tag: string, cls: string, text?: string) {
+  const n = document.createElement(tag);
+  n.className = cls;
+  if (text != null) n.textContent = text;
+  return n;
+}
+
+/** One short phrase for a tool call's chip, e.g. "find_route → 3 pools". */
+export function summarize(tc: ToolCall): string {
+  let r: any = tc.result;
+  if (typeof r === "string") {
+    try {
+      r = JSON.parse(r);
+    } catch {
+      const m = r.match(/\b(flagged|clean|unknown)\b/i);
+      return `${tc.name} → ${m ? m[1].toLowerCase() : "done"}`;
+    }
+  }
+  // MCP-style {content:[{type:"text",text}]} wrappers.
+  if (r && Array.isArray(r.content) && r.content[0]?.text) return summarize({ name: tc.name, result: r.content[0].text });
+  const n = (k: string) => (r && Array.isArray(r[k]) ? r[k].length : null);
+  const plural = (x: number, w: string) => `${x} ${w}${x === 1 ? "" : "s"}`;
+  let what = "done";
+  if (n("candidates") != null) what = plural(n("candidates")!, "pool");
+  else if (n("pools") != null) what = plural(n("pools")!, "pool");
+  else if (n("hooks") != null) what = plural(n("hooks")!, "hook");
+  else if (n("proofs") != null) what = plural(n("proofs")!, "proof");
+  else if (r && typeof r.status === "string") what = r.status;
+  else if (r && typeof r.verdict === "string") what = r.verdict;
+  else if (Array.isArray(r)) what = plural(r.length, "result");
+  return `${tc.name} → ${what}`;
+}
+
+export function mountAsk(root: HTMLElement, chat: ChatControl, reduce: boolean) {
+  const form = root.querySelector<HTMLFormElement>("[data-ask]")!;
+  const field = form.querySelector<HTMLInputElement>(".cmp-field")!;
+  const send = form.querySelector<HTMLButtonElement>(".cmp-send")!;
+  const count = form.querySelector<HTMLElement>("[data-count]")!;
+  const sugg = root.querySelector<HTMLElement>("[data-sugg]")!;
+  const body = root.querySelector<HTMLElement>(".chat-body")!;
+  const label = root.querySelector<HTMLElement>(".chat-top > span:not(.dots)")!;
+  const recordedLabel = label.textContent!;
+  let history: Turn[] = [];
+  let busy = false;
+
+  const setCount = () => {
+    count.textContent = `${field.value.length}/${MAX}`;
+    count.classList.toggle("near", field.value.length > MAX - 40);
+    send.classList.toggle("ready", field.value.trim().length > 0 && !busy);
+  };
+  const setBusy = (b: boolean) => {
+    busy = b;
+    field.disabled = b;
+    send.disabled = b;
+    sugg.querySelectorAll("button").forEach((x) => ((x as HTMLButtonElement).disabled = b));
+    form.classList.toggle("busy", b);
+    setCount();
+  };
+
+  // A visitor taking over stops the recorded replay where it is.
+  field.addEventListener("focus", () => chat.finish());
+  field.addEventListener("input", setCount);
+  chat.onBeforePlay(() => {
+    body.querySelectorAll(".live-msg").forEach((n) => n.remove());
+    root.classList.remove("live");
+    label.textContent = recordedLabel;
+    history = [];
+  });
+
+  const scrollDown = () => body.scrollTo({ top: body.scrollHeight, behavior: reduce ? "auto" : "smooth" });
+
+  async function streamText(p: HTMLElement, text: string) {
+    if (reduce) {
+      p.textContent = text;
+      return;
+    }
+    const parts = text.split(/(\s+)/);
+    for (const part of parts) {
+      if (!part) continue;
+      if (/^\s+$/.test(part)) p.append(part);
+      else {
+        p.append(el("span", "lw", part));
+        await wait(14 + Math.random() * 16);
+      }
+    }
+  }
+
+  async function ask(message: string) {
+    message = message.trim().slice(0, MAX);
+    if (!message || busy) return;
+    chat.finish();
+    root.classList.add("live");
+    label.textContent = "Live · Hook Radar agent";
+    const user = el("div", "msg user live-msg");
+    user.append(el("p", "", message));
+    const bot = el("div", "msg bot live-msg");
+    const pending = el("div", "tool mono pending");
+    pending.innerHTML = '<span class="tool-ic" aria-hidden="true"><i class="t-spin"></i></span>';
+    pending.append(el("span", "tool-name", "asking Hook Radar…"));
+    bot.append(pending);
+    body.append(user, bot);
+    field.value = "";
+    setBusy(true);
+    scrollDown();
+
+    let reply: AskReply | null = null;
+    let offline = false;
+    try {
+      const ctl = new AbortController();
+      const t = setTimeout(() => ctl.abort(), TIMEOUT_MS);
+      const res = await fetch(ASK_URL, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ message, history: history.slice(-6) }),
+        signal: ctl.signal,
+      }).finally(() => clearTimeout(t));
+      if (res.status === 429) reply = { limited: true };
+      else if (!res.ok) offline = true;
+      else reply = (await res.json()) as AskReply;
+    } catch {
+      offline = true;
+    }
+    pending.remove();
+
+    if (offline || !reply) {
+      bot.append(el("p", "ask-note", "The live agent is offline right now, so here is a recorded run instead."));
+      scrollDown();
+      setBusy(false);
+      await wait(1600);
+      chat.replay(); // clears the live messages and plays the recorded find_route run
+      return;
+    }
+
+    if (reply.limited) {
+      bot.append(el("p", "ask-note amber", reply.answer || "Hook Radar has hit its question limit for now. Try again in a little while."));
+    } else {
+      for (const tc of reply.toolCalls ?? []) {
+        const chip = el("div", "tool mono done");
+        chip.innerHTML =
+          '<span class="tool-ic" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M3 8.5l3.2 3L13 4.5"/></svg></span>';
+        chip.append(el("span", "tool-name", summarize(tc)));
+        bot.append(chip);
+        scrollDown();
+        if (!reduce) await wait(220);
+      }
+      const p = el("p", reply.refused ? "ask-answer refused" : "ask-answer");
+      bot.append(p);
+      const answer = (reply.answer ?? "").trim() || "No answer came back.";
+      await streamText(p, answer);
+      history.push({ role: "user", content: message }, { role: "assistant", content: answer.slice(0, 600) });
+      history = history.slice(-6);
+    }
+    scrollDown();
+    setBusy(false);
+    field.focus({ preventScroll: true });
+  }
+
+  form.addEventListener("submit", (e) => {
+    e.preventDefault();
+    void ask(field.value);
+  });
+  sugg.addEventListener("click", (e) => {
+    const b = (e.target as Element).closest<HTMLButtonElement>("button[data-prompt]");
+    if (b) void ask(b.dataset.prompt!);
+  });
+  setCount();
+}

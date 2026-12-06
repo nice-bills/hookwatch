@@ -20,6 +20,7 @@ import Lenis from "lenis";
 import { mountRadar, type SepoliaBlip } from "./radar.ts";
 import { mountStory } from "./story.ts";
 import { mountChat } from "./chat.ts";
+import { mountAsk } from "./ask.ts";
 import { mountField } from "./field.ts";
 
 const $ = <T extends Element = HTMLElement>(sel: string, root: ParentNode = document) =>
@@ -342,7 +343,10 @@ whenSeen($("[data-foot-word]")!, () => $("[data-foot-word]")!.classList.add("see
 mountField(reduce.matches);
 
 /* ── AI replay ── */
-mountChat($("[data-chat]")!, reduce.matches);
+{
+  const chatRoot = $("[data-chat]")!;
+  mountAsk(chatRoot, mountChat(chatRoot, reduce.matches), reduce.matches);
+}
 
 /* ── Scroll reveal: once per element, staggered within its section ── */
 $$("section").forEach((sec) => $$("[data-reveal]", sec).forEach((el, i) => el.style.setProperty("--i", String(i))));

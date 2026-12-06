@@ -582,15 +582,24 @@ a.tn { text-decoration: none; }
 
 /* ── v10: live chat. Composer types the question, tool reports its steps, answer streams ── */
 .composer { display: flex; align-items: center; gap: 10px; margin: 0 clamp(16px, 2.6vw, 28px) clamp(16px, 2.6vw, 24px); padding: 8px 8px 8px 16px; border: 1px solid var(--line-2); border-radius: 14px; background: #050505; }
-.cmp-in { flex: 1; min-width: 0; display: flex; align-items: center; height: 28px; overflow: hidden; white-space: nowrap; color: #fff; }
+.cmp-in { position: relative; flex: 1; min-width: 0; height: 32px; color: #fff; }
+.cmp-field { width: 100%; height: 100%; padding: 0; border: 0; outline: 0; background: none; color: #fff; font: inherit; font-size: 15px; }
+.cmp-field::placeholder { color: var(--text-3); }
+.cmp-field:disabled { opacity: .6; }
+.composer.typing .cmp-field::placeholder { color: transparent; }
+.cmp-over { position: absolute; inset: 0; display: flex; align-items: center; overflow: hidden; white-space: nowrap; pointer-events: none; font-size: 15px; }
+.composer:not(.typing) .cmp-over { display: none; }
+.composer:focus-within { border-color: rgba(163,255,79,.5); }
+.cmp-count { flex: none; color: var(--text-3); font-size: 11px; }
+.cmp-count.near { color: var(--amber); }
 .cmp-ph { color: var(--text-3); }
-.composer.typing .cmp-ph { display: none; }
 .caret { flex: none; width: 2px; height: 18px; border-radius: 1px; background: var(--lime); animation: caret 1s steps(1) infinite; }
-.composer:not(.typing) .caret { order: -1; margin-right: 6px; }
 @keyframes caret { 50% { opacity: 0; } }
 .cmp-send { flex: none; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 9px; background: var(--panel-3); color: var(--text-3); transition: background-color 160ms ease, color 160ms ease, transform 140ms var(--ease-out); }
 .cmp-send svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-.composer.typing .cmp-send { background: var(--lime); color: #0a0a0a; }
+.composer.typing .cmp-send, .cmp-send.ready { background: var(--lime); color: #0a0a0a; }
+.cmp-send { border: 0; cursor: pointer; } .cmp-send:disabled { cursor: progress; opacity: .6; }
+.cmp-send:active { transform: scale(.92); }
 .composer.sent .cmp-send { transform: scale(.88); }
 .chat:not(.armed) .composer .caret { animation: none; opacity: 0; }
 
@@ -611,7 +620,7 @@ a.tn { text-decoration: none; }
 .msg.user.drafting { border-style: dashed; }
 .msg.user:not(.drafting) .caret { display: none; }
 @media (max-width: 560px) {
-  .composer { display: none; }
+  .cmp-count { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   .tool-st, .caret { animation: none; }
@@ -699,3 +708,22 @@ a.tn { text-decoration: none; }
 .ex-grid[data-sepolia] { min-height: 300px; }
 .ex-grid.base { min-height: 640px; }
 @media (max-width: 560px) { .ex-grid[data-sepolia] { min-height: 760px; } }
+
+/* ── v12: real "Ask Hook Radar" box ── */
+.ask-sugg { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 clamp(16px, 2.6vw, 28px) 10px; }
+.chip-ask { min-height: 34px; padding: 0 12px; border: 1px solid var(--line-2); border-radius: 999px; background: none; color: var(--text-2); font: inherit; font-size: 13px; cursor: pointer; transition: color 160ms ease, border-color 160ms ease, transform 140ms var(--ease-out); }
+@media (hover: hover) and (pointer: fine) { .chip-ask:hover { color: #fff; border-color: rgba(255,255,255,.28); } }
+.chip-ask:active { transform: scale(.97); }
+.chip-ask:disabled { opacity: .5; cursor: progress; }
+.chat.live .chat-body { max-height: min(640px, 70vh); overflow-y: auto; overscroll-behavior: contain; }
+.live-msg { animation: msg-in 260ms var(--ease-out); }
+@keyframes msg-in { from { opacity: 0; transform: translateY(6px); } }
+.tool.pending .tool-name { background: linear-gradient(90deg, var(--text-3) 0%, #fff 45%, var(--text-3) 90%) 0 0 / 200% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: shimmer 1.4s linear infinite; }
+.tool.done .tool-ic svg { opacity: 1; transform: none; }
+.ask-answer { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.55; }
+.ask-answer.refused { color: var(--text-2); }
+.ask-answer .lw { animation: fade-w 200ms ease; }
+@keyframes fade-w { from { opacity: 0; } }
+.ask-note { margin: 0; padding: 10px 12px; border: 1px dashed var(--line-2); border-radius: 10px; color: var(--text-2); font-size: 14px; }
+.ask-note.amber { border-color: rgba(255,193,77,.4); color: var(--amber); }
+@media (prefers-reduced-motion: reduce) { .live-msg, .ask-answer .lw { animation: none; } .tool.pending .tool-name { animation: none; } }
