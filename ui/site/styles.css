@@ -549,3 +549,31 @@ a.tn { text-decoration: none; }
   .foot-live i { animation: none; }
 }
 .sr-defs { position: absolute; width: 0; height: 0; overflow: hidden; }
+
+/* ── v9: find_route replay. Three pools land one by one; the flagged one is struck out ── */
+.route { padding: 14px 16px; border-radius: 10px; border: 1px solid var(--line-2); background: #050505; font-size: 12.5px; color: var(--text-2); }
+.rt-src { display: flex; gap: 8px; align-items: baseline; margin: 0 0 10px; color: var(--text-3); }
+.rt-src b { color: #fff; font-weight: 500; }
+.rt-src .ens-ic { width: 11px; height: 13px; transform: translateY(2px); }
+.rt { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.rt-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 4px 14px; padding: 9px 12px; border: 1px solid var(--line); border-radius: 8px; }
+.rt-name { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; color: var(--text-3); }
+.rt-name b { color: #fff; font-weight: 600; }
+.rt-name small { font-size: 11px; color: var(--text-3); }
+.rt-out { color: #fff; white-space: nowrap; }
+.rt-v { padding: 1px 8px; border-radius: 6px; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; }
+.rt-v.clean { color: var(--lime); background: var(--lime-dim); } .rt-v.flagged { color: var(--red); background: var(--red-dim); }
+.rt-row.bad { border-color: rgba(255,90,79,.3); }
+.rt-row.bad .rt-out { color: var(--red); text-decoration: line-through; text-decoration-color: rgba(255,90,79,.6); }
+.rt-row:first-child { border-color: rgba(163,255,79,.35); }
+.rt-best { margin: 10px 0 0; color: var(--text-2); }
+.verdict-chip.ok { background: var(--lime-dim); color: var(--lime); }
+.chat.armed .rt-row { opacity: 0; transform: translateX(-8px); }
+.chat.armed .route.shown .rt-row { opacity: 1; transform: none; transition: opacity 320ms var(--ease-out), transform 320ms var(--ease-out); transition-delay: calc(150ms + var(--r) * 260ms); }
+.chat.armed .rt-best { opacity: 0; }
+.chat.armed .route.shown .rt-best { opacity: 1; transition: opacity 300ms ease 1000ms; }
+@media (max-width: 560px) {
+  .route { padding: 12px; font-size: 11.5px; }
+  .rt-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .rt-out { grid-row: 2; }
+}

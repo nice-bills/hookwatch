@@ -64,7 +64,7 @@ export function mountChat(root: HTMLElement, reduce: boolean) {
     if (id !== run) return;
     tool.classList.add("done");
     show(3);
-    await wait(900);
+    await wait(1500); // the three pools land one by one
     if (id !== run) return;
     show(4);
     await type(typed[2]!, id, 110);
