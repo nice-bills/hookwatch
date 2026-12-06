@@ -55,21 +55,36 @@ export function permissions(hook: string) {
 
 const $ = <T extends Element = HTMLElement>(s: string, r: ParentNode = document) => r.querySelector<T>(s);
 const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
-/** Registry text is untrusted: drop control characters and newlines, cap the length. */
-const clean = (s: string, max: number) => s.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069]+/g, " ").trim().slice(0, max);
+/** Registry text is untrusted: drop control characters and newlines, swap double quotes and backticks for ', cap the length. */
+const clean = (s: string, max: number) => s.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069]+/g, " ").replace(/["`\u201c\u201d]/g, "'").trim().slice(0, max); // a " in the text must not close our quotes
 const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`;
 
-async function readDirectory(): Promise<{ entries: Entry[]; fromRegistry: boolean }> {
-  if (!REGISTRY.address) return { entries: FALLBACK, fromRegistry: false };
+const NEWEST = 50; // only the newest listings: the registry is permissionless and can grow without bound
+const BATCH = 8;
+const DIR_TIMEOUT_MS = 15_000;
+
+type Directory = { entries: Entry[]; fromRegistry: boolean; total: number; partial: boolean };
+
+async function readDirectory(): Promise<Directory> {
+  if (!REGISTRY.address) return { entries: FALLBACK, fromRegistry: false, total: FALLBACK.length, partial: false };
   const r = { address: REGISTRY.address, abi: REGISTRY.abi } as const;
-  const n = Number(await client.readContract({ ...r, functionName: "count" }));
-  const entries: Entry[] = [];
-  for (let i = 0; i < n; i++) {
+  const total = Number(await client.readContract({ ...r, functionName: "count" }));
+  const indices: number[] = [];
+  for (let i = total - 1; i >= Math.max(0, total - NEWEST); i--) indices.push(i); // newest first
+  const got = new Map<number, Entry>();
+  let timedOut = false;
+  const readOne = async (i: number) => {
     const e = await client.readContract({ ...r, functionName: "entryAt", args: [BigInt(i)] });
     const pools = await client.readContract({ ...r, functionName: "poolsOf", args: [e.hook] }).catch(() => []);
-    entries.push({ hook: getAddress(e.hook), registrant: getAddress(e.registrant), name: e.name, description: e.description, pools: pools.length, listed: true });
-  }
-  return { entries, fromRegistry: true };
+    if (!timedOut) got.set(i, { hook: getAddress(e.hook), registrant: getAddress(e.registrant), name: e.name, description: e.description, pools: pools.length, listed: true });
+  };
+  const all = (async () => {
+    for (let k = 0; k < indices.length && !timedOut; k += BATCH) await Promise.allSettled(indices.slice(k, k + BATCH).map(readOne));
+  })();
+  await Promise.race([all, new Promise((res) => setTimeout(res, DIR_TIMEOUT_MS))]);
+  timedOut = true;
+  const entries = indices.filter((i) => got.has(i)).map((i) => got.get(i)!);
+  return { entries, fromRegistry: true, total, partial: entries.length < indices.length };
 }
 
 /** The five reputation records. A thrown read means the RPC failed, which is not the same as "no record". */
@@ -249,10 +264,12 @@ async function boot() {
   try {
     dir = await readDirectory();
   } catch {
-    dir = { entries: FALLBACK, fromRegistry: false };
+    dir = { entries: FALLBACK, fromRegistry: false, total: FALLBACK.length, partial: false };
   }
   $("[data-src]")!.textContent = dir.fromRegistry
-    ? `${dir.entries.length} listed in the HookRegistry`
+    ? dir.total > dir.entries.length
+      ? `Newest ${dir.entries.length} of ${dir.total} in the HookRegistry${dir.partial ? " · some entries didn't load" : ""}`
+      : `${dir.total} listed in the HookRegistry`
     : "Couldn't read the registry · showing the two hooks Hook Radar deployed";
   sepolia = dir.entries.map((e) => ({
     chain: "sepolia",
