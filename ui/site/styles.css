@@ -732,3 +732,35 @@ a.tn { text-decoration: none; }
 .ex-desc q { quotes: "\201C" "\201D"; }
 .live-sep { display: flex; align-items: center; gap: 12px; margin: 8px 0 0; color: var(--lime); font-size: 11px; letter-spacing: .08em; text-transform: uppercase; }
 .live-sep::before, .live-sep::after { content: ""; flex: 1; height: 1px; background: var(--line-2); }
+
+/* ── v13: Ask box under the hero, wallet swaps ── */
+.ai { padding-top: clamp(56px, 8vw, 104px); }
+.welcome p { margin: 0; color: var(--text-2); }
+.welcome b { color: #fff; font-weight: 500; }
+.chat-top .wallet-btn { margin-left: auto; min-height: 34px; padding: 0 12px; border: 1px solid var(--line-2); border-radius: 9px; background: none; color: #fff; font-size: 12px; cursor: pointer; transition: border-color 160ms ease, transform 140ms var(--ease-out); }
+.chat-top .wallet-btn.on { border-color: rgba(163,255,79,.45); color: var(--lime); }
+.chat-top .wallet-btn:active { transform: scale(.97); }
+.chat-top .wallet-btn + .replay { margin-left: 8px; }
+.chat.is-live .chat-body { min-height: 260px; }
+.swap-card { display: grid; gap: 12px; padding: 16px; border: 1px solid rgba(163,255,79,.35); border-radius: 12px; background: #050505; }
+.swap-head { display: flex; align-items: center; justify-content: space-between; }
+.swap-head strong { font-weight: 600; }
+.swap-net { padding: 1px 8px; border-radius: 6px; background: var(--lime-dim); color: var(--lime); font-size: 11px; }
+.swap-dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; margin: 0; font-size: 12.5px; }
+.swap-dl dt { color: var(--text-3); } .swap-dl dd { margin: 0; color: #fff; overflow-wrap: anywhere; }
+.swap-protect { margin: 0; padding: 8px 10px; border-radius: 8px; background: var(--lime-dim); color: var(--lime); font-size: 13px; }
+.swap-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.swap-step { display: grid; grid-template-columns: 24px 1fr auto auto; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--line-2); border-radius: 10px; }
+.swap-step.ok { border-color: rgba(163,255,79,.35); } .swap-step.bad { border-color: rgba(255,90,79,.4); }
+.st-n { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--panel-3); font-size: 11px; color: var(--text-2); }
+.swap-step.ok .st-n { background: var(--lime); color: var(--lime-ink); }
+.st-label { font-size: 14px; }
+.st-status { color: var(--text-3); font-size: 11.5px; } .st-status a { color: var(--lime); }
+.swap-step.bad .st-status a { color: var(--red); }
+.st-btn { min-height: 34px; } .st-btn:not(.lime) { border-color: var(--line-2); color: var(--text-3); }
+.st-btn:disabled { opacity: .45; cursor: not-allowed; }
+.swap-gas { margin: 0; color: var(--text-3); font-size: 12.5px; } .swap-gas a { color: var(--text-2); text-decoration: underline; text-underline-offset: 3px; }
+@media (max-width: 560px) {
+  .swap-step { grid-template-columns: 24px 1fr auto; } .st-status { grid-column: 2 / -1; grid-row: 2; }
+  .chat-top .wallet-btn { padding: 0 8px; }
+}

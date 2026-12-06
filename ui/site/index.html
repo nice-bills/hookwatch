@@ -102,6 +102,48 @@
     </div>
   </section>
 
+  <section class="ai" id="ai" aria-labelledby="h-ai">
+    <div class="wrap">
+      <h2 id="h-ai" class="big">Ask <span class="l">Hook Radar</span></h2>
+      <p class="ai-line">It checks every pool through ENS and a live simulation, then you sign the swap in your own wallet. Sepolia test tokens only.</p>
+      <div class="chat is-live" data-chat data-glow>
+        <div class="chat-top mono"><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span><span data-chat-label>Live · Hook Radar agent</span>
+          <button class="wallet-btn mono" type="button" data-wallet>Connect wallet</button>
+          <button class="replay mono" type="button" data-replay hidden>Replay ↻</button></div>
+        <div class="chat-body">
+          <div class="msg bot welcome"><p>Ask me about a swap or a hook. I read the pools from <b>hookwatch.eth</b>, check each hook, and prepare the safest swap for you to sign.</p></div>
+          <div class="demo" data-demo hidden>
+          <div class="msg user" data-c="0"><p>Swap 1 hwETH for hwUSD on Sepolia. Find me the safest pool.</p></div>
+          <div class="msg bot" data-c="1">
+            <p data-stream>Asking Hook Radar. It reads the pools from ENS and checks every hook.</p>
+            <div class="tool mono" data-c="2"><span class="tool-ic" aria-hidden="true"><i class="t-spin"></i><svg viewBox="0 0 16 16"><path d="M3 8.5l3.2 3L13 4.5"/></svg></span><span class="tool-st" aria-hidden="true"></span><span class="tool-name">hookradar · find_route</span><span class="tool-arg">1 hwETH → hwUSD</span></div>
+            <div class="route mono" data-c="3">
+              <p class="rt-src"><svg class="ens-ic" aria-hidden="true"><use href="#lg-ens"/></svg><span>Pools from <b>hookwatch.pools</b> on hookwatch.eth · live check at block 12,281,125</span></p>
+              <ul class="rt">
+                <li class="rt-row" style="--r:0"><span class="rt-name"><b>no hook</b><small>plain pool</small></span><span class="rt-out">1.0020 hwUSD</span><span class="rt-v clean">clean</span></li>
+                <li class="rt-row" style="--r:1"><span class="rt-name"><span><b>fe0f9f28…</b>.hooks.hookwatch.eth</span><small>disclosed 0.30% fee hook</small></span><span class="rt-out">0.9950 hwUSD</span><span class="rt-v clean">clean</span></li>
+                <li class="rt-row bad" style="--r:2"><span class="rt-name"><span><b>191339c5…</b>.hooks.hookwatch.eth</span><small>planted quote-dodging hook · paid 18.0% under its quote</small></span><span class="rt-out">0.8167 hwUSD</span><span class="rt-v flagged">flagged</span></li>
+              </ul>
+              <p class="rt-best">Best pool: no hook, expected out 1.0020 hwUSD.</p>
+            </div>
+            <p data-c="4" data-stream><span class="verdict-chip ok">Safest</span> Skipping 191339c5….hooks.hookwatch.eth: its ENS status is flagged and the live check paid 18.0% under its quote. Routing through the plain pool: about 1.0020 hwUSD for your 1 hwETH.</p>
+          </div>
+          </div>
+        </div>
+        <div class="ask-sugg" data-sugg>
+          <button type="button" class="chip-ask" data-prompt="Swap 1 hwETH for hwUSD, safest pool">Swap 1 hwETH for hwUSD, safest pool</button>
+          <button type="button" class="chip-ask" data-prompt="Is 0x191339C561F3cd9e05e71C235859467F3d544044 safe?">Is 0x191339c5…4044 safe?</button>
+          <button type="button" class="chip-ask" data-prompt="Which hooks are tracked?">Which hooks are tracked?</button>
+        </div>
+        <form class="composer" data-ask novalidate>
+          <div class="cmp-in"><input class="cmp-field" name="q" maxlength="400" autocomplete="off" enterkeyhint="send" placeholder="Ask Hook Radar about a swap or a hook" aria-label="Ask Hook Radar"><span class="cmp-over" aria-hidden="true"><span class="cmp-text"></span><i class="caret"></i></span></div>
+          <span class="cmp-count mono" data-count>0/400</span>
+          <button class="cmp-send" type="submit" aria-label="Send"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 13V3M3.5 7.5L8 3l4.5 4.5"/></svg></button>
+        </form>
+      </div>
+    </div>
+  </section>
+
   <section class="lookup-sec" id="lookup" aria-labelledby="h-lookup">
     <div class="wrap">
       <h2 id="h-lookup" class="big" data-reveal>Look up any hook</h2>
@@ -148,42 +190,6 @@
     </div>
   </section>
 
-  <section class="ai" id="ai" aria-labelledby="h-ai">
-    <div class="wrap">
-      <h2 id="h-ai" class="big" data-reveal>Your AI <span class="l">skips the trap</span></h2>
-      <div class="chat" data-chat data-reveal data-glow>
-        <div class="chat-top mono"><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span><span>Replay · find_route output recorded from hookradar-mcp</span>
-          <button class="replay mono" type="button" data-replay hidden>Replay ↻</button></div>
-        <div class="chat-body">
-          <div class="msg user" data-c="0"><p>Swap 1 hwETH for hwUSD on Sepolia. Find me the safest pool.</p></div>
-          <div class="msg bot" data-c="1">
-            <p data-stream>Asking Hook Radar. It reads the pools from ENS and checks every hook.</p>
-            <div class="tool mono" data-c="2"><span class="tool-ic" aria-hidden="true"><i class="t-spin"></i><svg viewBox="0 0 16 16"><path d="M3 8.5l3.2 3L13 4.5"/></svg></span><span class="tool-st" aria-hidden="true"></span><span class="tool-name">hookradar · find_route</span><span class="tool-arg">1 hwETH → hwUSD</span></div>
-            <div class="route mono" data-c="3">
-              <p class="rt-src"><svg class="ens-ic" aria-hidden="true"><use href="#lg-ens"/></svg><span>Pools from <b>hookwatch.pools</b> on hookwatch.eth · live check at block 12,281,125</span></p>
-              <ul class="rt">
-                <li class="rt-row" style="--r:0"><span class="rt-name"><b>no hook</b><small>plain pool</small></span><span class="rt-out">1.0020 hwUSD</span><span class="rt-v clean">clean</span></li>
-                <li class="rt-row" style="--r:1"><span class="rt-name"><span><b>fe0f9f28…</b>.hooks.hookwatch.eth</span><small>disclosed 0.30% fee hook</small></span><span class="rt-out">0.9950 hwUSD</span><span class="rt-v clean">clean</span></li>
-                <li class="rt-row bad" style="--r:2"><span class="rt-name"><span><b>191339c5…</b>.hooks.hookwatch.eth</span><small>planted quote-dodging hook · paid 18.0% under its quote</small></span><span class="rt-out">0.8167 hwUSD</span><span class="rt-v flagged">flagged</span></li>
-              </ul>
-              <p class="rt-best">Best pool: no hook, expected out 1.0020 hwUSD.</p>
-            </div>
-            <p data-c="4" data-stream><span class="verdict-chip ok">Safest</span> Skipping 191339c5….hooks.hookwatch.eth: its ENS status is flagged and the live check paid 18.0% under its quote. Routing through the plain pool: about 1.0020 hwUSD for your 1 hwETH.</p>
-          </div>
-        </div>
-        <div class="ask-sugg" data-sugg>
-          <button type="button" class="chip-ask" data-prompt="Swap 1 hwETH for hwUSD, safest pool">Swap 1 hwETH for hwUSD, safest pool</button>
-          <button type="button" class="chip-ask" data-prompt="Is 0x191339C561F3cd9e05e71C235859467F3d544044 safe?">Is 0x191339c5…4044 safe?</button>
-          <button type="button" class="chip-ask" data-prompt="Which hooks are tracked?">Which hooks are tracked?</button>
-        </div>
-        <form class="composer" data-ask novalidate>
-          <div class="cmp-in"><input class="cmp-field" name="q" maxlength="400" autocomplete="off" enterkeyhint="send" placeholder="Ask Hook Radar about a swap or a hook" aria-label="Ask Hook Radar"><span class="cmp-over" aria-hidden="true"><span class="cmp-text"></span><i class="caret"></i></span></div>
-          <span class="cmp-count mono" data-count>0/400</span>
-          <button class="cmp-send" type="submit" aria-label="Send"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 13V3M3.5 7.5L8 3l4.5 4.5"/></svg></button>
-        </form>
-      </div>
-    </div>
-  </section>
 
   <section class="ens" id="ens" aria-labelledby="h-ens">
     <div class="wrap">

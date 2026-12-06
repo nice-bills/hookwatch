@@ -4,13 +4,14 @@
 // page says so and plays the recorded run instead. Everything the server returns is shown as
 // text, never as HTML.
 import type { ChatControl } from "./chat.ts";
+import { currentWallet, mountWalletButton, swapCard, validSwap } from "./wallet.ts";
 
 export const ASK_URL = "https://hookradar-mcp.onrender.com/ask";
 const MAX = 400;
 const TIMEOUT_MS = 30_000;
 
 type ToolCall = { name: string; args?: unknown; result?: unknown };
-type AskReply = { answer?: string; toolCalls?: ToolCall[]; refused?: boolean; limited?: boolean };
+type AskReply = { answer?: string; toolCalls?: ToolCall[]; refused?: boolean; limited?: boolean; swap?: unknown };
 type Turn = { role: "user" | "assistant"; content: string };
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -55,8 +56,8 @@ export function mountAsk(root: HTMLElement, chat: ChatControl, reduce: boolean) 
   const count = form.querySelector<HTMLElement>("[data-count]")!;
   const sugg = root.querySelector<HTMLElement>("[data-sugg]")!;
   const body = root.querySelector<HTMLElement>(".chat-body")!;
-  const label = root.querySelector<HTMLElement>(".chat-top > span:not(.dots)")!;
-  const recordedLabel = label.textContent!;
+  const label = root.querySelector<HTMLElement>("[data-chat-label]")!;
+  const liveLabel = label.textContent!;
   let history: Turn[] = [];
   let busy = false;
 
@@ -79,8 +80,7 @@ export function mountAsk(root: HTMLElement, chat: ChatControl, reduce: boolean) 
   field.addEventListener("input", setCount);
   chat.onBeforePlay(() => {
     body.querySelectorAll(".live-msg").forEach((n) => n.remove());
-    root.classList.remove("is-live");
-    label.textContent = recordedLabel;
+    label.textContent = "Recorded run · find_route output from hookradar-mcp";
     history = [];
   });
 
@@ -106,8 +106,7 @@ export function mountAsk(root: HTMLElement, chat: ChatControl, reduce: boolean) 
     message = message.trim().slice(0, MAX);
     if (!message || busy) return;
     chat.finish();
-    root.classList.add("is-live");
-    label.textContent = "Live · Hook Radar agent";
+    label.textContent = liveLabel;
     const user = el("div", "msg user live-msg");
     user.append(el("p", "", message));
     const bot = el("div", "msg bot live-msg");
@@ -129,7 +128,7 @@ export function mountAsk(root: HTMLElement, chat: ChatControl, reduce: boolean) 
       const res = await fetch(ASK_URL, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ message, history: history.slice(-6) }),
+        body: JSON.stringify({ message, history: history.slice(-6), ...(currentWallet() ? { wallet: currentWallet() } : {}) }),
         signal: ctl.signal,
       }).finally(() => clearTimeout(t));
       if (res.status === 429) reply = { limited: true };
@@ -165,6 +164,10 @@ export function mountAsk(root: HTMLElement, chat: ChatControl, reduce: boolean) 
       bot.append(p);
       const answer = (reply.answer ?? "").trim() || "No answer came back.";
       await streamText(p, answer);
+      if (reply.swap != null) {
+        if (validSwap(reply.swap)) bot.append(swapCard(reply.swap));
+        else bot.append(el("p", "ask-note amber", "The prepared swap did not pass the page's safety checks (Sepolia, Hook Radar contracts only), so there is nothing to sign."));
+      }
       history.push({ role: "user", content: message }, { role: "assistant", content: answer.slice(0, 600) });
       history = history.slice(-6);
     }
@@ -181,5 +184,6 @@ export function mountAsk(root: HTMLElement, chat: ChatControl, reduce: boolean) 
     const b = (e.target as Element).closest<HTMLButtonElement>("button[data-prompt]");
     if (b) void ask(b.dataset.prompt!);
   });
+  mountWalletButton(root.querySelector<HTMLButtonElement>("[data-wallet]")!);
   setCount();
 }

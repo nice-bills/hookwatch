@@ -101,8 +101,11 @@ export function mountChat(root: HTMLElement, reduce: boolean): ChatControl {
   }
 
   let beforePlay = () => {};
+  const demo = root.querySelector<HTMLElement>("[data-demo]");
   async function play() {
     beforePlay();
+    if (demo) demo.hidden = false; // the recorded run is a fallback: it only appears when played
+    if (reduce) return finish();
     const id = ++run;
     replayBtn.hidden = true;
     reset();
@@ -150,10 +153,8 @@ export function mountChat(root: HTMLElement, reduce: boolean): ChatControl {
   }
 
   // Stop the replay where it is and show the whole recorded transcript (a visitor started typing).
-  let io: IntersectionObserver | null = null;
   function finish() {
     run++;
-    io?.disconnect();
     root.classList.remove("armed");
     tool.classList.add("done");
     status.textContent = "";
@@ -166,20 +167,7 @@ export function mountChat(root: HTMLElement, reduce: boolean): ChatControl {
   const control: ChatControl = { finish, replay: () => void play(), onBeforePlay: (fn) => (beforePlay = fn) };
 
   replayBtn.addEventListener("click", play);
-  if (reduce) {
-    tool.classList.add("done"); // the full transcript is already on the page
-    return control;
-  }
-  reset();
-  io = new IntersectionObserver(
-    (entries, obs) => {
-      if (entries.some((e) => e.isIntersecting)) {
-        obs.disconnect();
-        play();
-      }
-    },
-    { threshold: 0.2 },
-  );
-  io.observe(root);
+  if (reduce) tool.classList.add("done"); // a played run shows its full transcript at once
+  else reset();
   return control;
 }
