@@ -66,19 +66,9 @@ ENS is the read path, not a badge on the site. It is also the discovery path, en
 
 Evidence: resolver deploy [tx `0x18d2e88f…`](https://sepolia.etherscan.io/tx/0x18d2e88f30ab281cc1996f34fda31b6f0beea7b7f5559bed457d8d901f01e0dd), three `setResolver` txs in [`docs/live-sepolia.md`](live-sepolia.md#hook-names-computed-live-no-keeper), and the trader refusing the planted hook by its ENS name — [swap tx `0x9e40821f…`](https://sepolia.etherscan.io/tx/0x9e40821f5aa94437e2eb62ed976051f7cd8abcff6c83e1fce2a7ede47333f3df).
 
-## Demo video script (2:42)
+## Demo video script (about 2:30)
 
-Record at 1080p or 1440p, 30 fps. Black background, lime `#a3ff4f` captions. No music under voiceover.
-
-| Time | Picture | Action / voiceover |
-|---|---|---|
-| 0:00–0:12 | Site hero, full screen. The headline lands word by word. | **VO:** "A Uniswap v4 hook can quote one price and pay another. Hook Radar proves which one happened." Cut to the lime Look up button. |
-| 0:12–0:38 | Lookup screen. Type `191339c561f3cd9e05e71c235859467f3d544044.hooks.hookwatch.eth`, press Check. Result: **FLAGGED**, proof #4, quoted vs paid bar. | **VO:** "This hook's own quote said one thing. The swap paid 82% of it. That is proof number four, written by the router in the same transaction." Click the proof tx link, let Etherscan show `ShortfallProof`. |
-| 0:38–1:06 | Claude Code terminal. The MCP server is already added. Prompt: "Swap 1 hwETH for hwUSD — find me the safest pool." Claude calls `find_route`. The answer lists the pools by ENS name, skips the planted quote-dodging hook as **flagged** (~18% short), and picks the no-hook pool. | **VO:** "No hook address, no pool id. Claude asks ENS which pools exist, reads each hook's own ENS name for its status, and refuses the one that pays eighteen percent less than its own quote. Then it picks the pool that pays the most of the safe ones." |
-| 1:06–1:14 | Hook Explorer: the registry list, two hooks, each with its name and ENS status. | **VO:** "The registry lists hooks and their pools. Anyone can list one. The proof record is what earns trust." |
-| 1:14–1:52 | Etherscan tabs, cursor-led. Proof #1 (`0xf1c07d97…`), then proof #4 (`0xd1343fd1…`), then the trader swap (`0x5b52a22b…`). Show `quoted`, `settled`, `gapBps` in the event. | **VO:** "Our canary trades in Report mode and files the proof. Our trader reads the name in Protect mode, refuses the hook, and settles a clean pool at the quoted amount." |
-| 1:52–2:18 | Site stat strip ("Base hooks that shorted"), then cut to `docs/base-scan.md` headline, then the per-hook table scrolling. | **VO:** "We also replayed 476 real Base swaps. Of 159 hooks with real trades, zero made the pool itself pay less than quoted. Seventy-two settled clean. Eighty-seven could not be checked. We put that number in the headline, because the scan is information, not proof." |
-| 2:18–2:42 | Black card: Hook Radar wordmark, `hookwatch-2fnt.onrender.com`, the MCP URL, `hookwatch.eth`. Then the repo map or a final shot of the site. | **VO:** "Hook Radar. See if a v4 hook paid what it quoted. Live on Sepolia, one MCP call away." |
+The full script, with each beat and the shot list, is in [VIDEO-SCRIPT.md](VIDEO-SCRIPT.md). It opens on "Hey Claude, find me the safest pool", holds back which pool pays 18% less, pays that off with proof #4 on chain, and ends on one line: *Hook Radar gives every Uniswap hook an ENS name your AI agent can ask before it swaps.*
 
 ## YouTube
 
