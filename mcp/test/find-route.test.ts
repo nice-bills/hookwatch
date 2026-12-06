@@ -2,6 +2,8 @@ import { describe, expect, test } from "bun:test";
 import type { Address } from "viem";
 import type { HookStatus } from "@hookwatch/sdk";
 import type { LiveVerdict, ProbeStepResult, V4Leg } from "../src/probe.js";
+import type { HookReputation } from "../src/reputation.js";
+import { ZERO_ADDRESS, type RegistrySnapshot } from "../src/registry.js";
 import { UserInputError } from "../src/tools.js";
 import { findRouteTool, parsePools, type RoutePool } from "../src/find-route.js";
 
@@ -94,12 +96,43 @@ function fakeProbe(outputs: Record<string, Output> = DEFAULT_OUTPUTS) {
 
 const swap = { tokenIn: HWETH, tokenOut: HWUSD, amount: "1000000" };
 
+// The HookRegistry is not deployed in these tests; find_route must stay offline.
+const EMPTY_REGISTRY: RegistrySnapshot = {
+  address: ZERO_ADDRESS,
+  deployed: false,
+  entries: [],
+  pools: new Map(),
+};
+const emptyRegistry = async () => EMPTY_REGISTRY;
+
+const NEW_HOOK = "0x0000000000000000000000000000000000000064" as Address;
+
+const CLEAN_RECORD: HookReputation = {
+  status: "clean",
+  cleanTrades: 3,
+  shortfalls: 0,
+  worstGapBps: 0,
+  lastProof: null,
+};
+const NO_RECORD: HookReputation = {
+  status: "unknown",
+  cleanTrades: 0,
+  shortfalls: 0,
+  worstGapBps: 0,
+  lastProof: null,
+};
+
+function reputationFor(map: Record<string, HookReputation>) {
+  return async (hook: Address): Promise<HookReputation | null> => map[hook.toLowerCase()] ?? null;
+}
+
 describe("find_route on Sepolia (offline)", () => {
   test("ranks the unflagged pools by simulated output and skips the flagged one", async () => {
     const { probe, seen } = fakeProbe();
     const { text, json } = await findRouteTool(swap, {
       readPools: async () => POOLS,
       checkHook: recordedVerdicts(),
+      registry: emptyRegistry,
       probe,
     });
 
@@ -136,6 +169,7 @@ describe("find_route on Sepolia (offline)", () => {
     const a = await findRouteTool(swap, {
       readPools: async () => POOLS,
       checkHook: recordedVerdicts(),
+      registry: emptyRegistry,
       probe: first.probe,
     });
     const aBest = a.json.best as { label: string };
@@ -150,6 +184,7 @@ describe("find_route on Sepolia (offline)", () => {
     const b = await findRouteTool(swap, {
       readPools: async () => POOLS,
       checkHook: recordedVerdicts({ [PLANTED.toLowerCase()]: "unknown" }),
+      registry: emptyRegistry,
       probe: second.probe,
     });
     const bBest = b.json.best as { label: string };
@@ -164,7 +199,7 @@ describe("find_route on Sepolia (offline)", () => {
 
   test("falls back to the bundled pool list when the ENS read fails or is missing", async () => {
     const { probe } = fakeProbe();
-    const deps = { checkHook: recordedVerdicts(), probe };
+    const deps = { checkHook: recordedVerdicts(), registry: emptyRegistry, probe };
 
     const thrown = await findRouteTool(swap, {
       ...deps,
@@ -193,7 +228,7 @@ describe("find_route on Sepolia (offline)", () => {
     };
     const { json } = await findRouteTool(
       { tokenIn: HWUSD, tokenOut: HWETH, amount: "1000000" },
-      { readPools: async () => [...POOLS, extra], checkHook: recordedVerdicts(), probe },
+      { readPools: async () => [...POOLS, extra], checkHook: recordedVerdicts(), registry: emptyRegistry, probe },
     );
     expect((json.candidates as unknown[]).length).toBe(3);
     expect(seen.every((s) => s.leg.tokenIn === HWUSD && s.leg.tokenOut === HWETH)).toBe(true);
@@ -210,6 +245,7 @@ describe("find_route on Sepolia (offline)", () => {
     const { text, json } = await findRouteTool(swap, {
       readPools: async () => POOLS,
       checkHook: recordedVerdicts(),
+      registry: emptyRegistry,
       probe,
     });
     expect(json.best).toBeNull();
@@ -224,6 +260,7 @@ describe("find_route on Sepolia (offline)", () => {
     const { json } = await findRouteTool(swap, {
       readPools: async () => POOLS,
       checkHook: recordedVerdicts({ [PLANTED.toLowerCase()]: "unknown" }),
+      registry: emptyRegistry,
       probe,
     });
     // No simulated output anywhere, so nothing can be ranked.
@@ -240,7 +277,12 @@ describe("find_route on Sepolia (offline)", () => {
   });
 
   test("rejects bad tokens, amounts, a self-swap, a bad chain and an unknown pair", async () => {
-    const deps = { readPools: async () => POOLS, checkHook: recordedVerdicts(), probe: fakeProbe().probe };
+    const deps = {
+      readPools: async () => POOLS,
+      checkHook: recordedVerdicts(),
+      registry: emptyRegistry,
+      probe: fakeProbe().probe,
+    };
     await expect(findRouteTool({ ...swap, tokenIn: "0x1234" }, deps)).rejects.toThrow(UserInputError);
     await expect(findRouteTool({ ...swap, amount: "1.5" }, deps)).rejects.toThrow(
       /whole number of raw token units/,
@@ -253,6 +295,186 @@ describe("find_route on Sepolia (offline)", () => {
     await expect(
       findRouteTool({ ...swap, tokenOut: UNRELATED_TOKEN }, deps),
     ).rejects.toThrow(/No known Sepolia pool/);
+  });
+
+  test("prefers a recorded-clean pool over a no-record pool that pays more", async () => {
+    const pools: RoutePool[] = [
+      { label: "honest hook", currency0: HWETH, currency1: HWUSD, fee: 3000, tickSpacing: 60, hooks: HONEST },
+      { label: "new hook", currency0: HWETH, currency1: HWUSD, fee: 3000, tickSpacing: 60, hooks: NEW_HOOK },
+    ];
+    const outputs: Record<string, Output> = {
+      [HONEST.toLowerCase()]: { sim: "900000", quoted: "900000", gapBps: 0, verdict: "clean" },
+      [NEW_HOOK.toLowerCase()]: { sim: "999000", quoted: "999000", gapBps: 0, verdict: "clean" },
+    };
+    const { json } = await findRouteTool(swap, {
+      readPools: async () => pools,
+      checkHook: recordedVerdicts({ [NEW_HOOK.toLowerCase()]: "unknown" }),
+      reputation: reputationFor({
+        [HONEST.toLowerCase()]: CLEAN_RECORD,
+        [NEW_HOOK.toLowerCase()]: NO_RECORD,
+      }),
+      registry: emptyRegistry,
+      probe: fakeProbe(outputs).probe,
+    });
+    const best = json.best as { label: string; tier: string; expectedOut: string; reputation: { cleanTrades: number } };
+    expect(best.label).toBe("honest hook");
+    expect(best.tier).toBe("recorded");
+    expect(best.expectedOut).toBe("900000");
+    expect(best.reputation.cleanTrades).toBe(3);
+    const candidates = json.candidates as Array<{ label: string; tier: string | null; reputation: unknown }>;
+    expect(candidates.find((c) => c.label === "new hook")!.tier).toBe("live-only");
+    expect(candidates.find((c) => c.label === "new hook")!.reputation).toMatchObject({ cleanTrades: 0 });
+  });
+
+  test("uses a live-only pool only when no recorded tier exists, and says so", async () => {
+    const pools: RoutePool[] = [
+      { label: "new hook", currency0: HWETH, currency1: HWUSD, fee: 3000, tickSpacing: 60, hooks: NEW_HOOK },
+    ];
+    const { text, json } = await findRouteTool(swap, {
+      readPools: async () => pools,
+      checkHook: recordedVerdicts({ [NEW_HOOK.toLowerCase()]: "unknown" }),
+      reputation: reputationFor({ [NEW_HOOK.toLowerCase()]: NO_RECORD }),
+      registry: emptyRegistry,
+      probe: fakeProbe({
+        [NEW_HOOK.toLowerCase()]: { sim: "999000", quoted: "999000", gapBps: 0, verdict: "clean" },
+      }).probe,
+    });
+    const best = json.best as { label: string; tier: string; expectedOut: string };
+    expect(best.label).toBe("new hook");
+    expect(best.tier).toBe("live-only");
+    expect(text).toContain("no Hook Radar record yet; passed one live check only");
+    expect(String(json.advice)).toContain("no Hook Radar record yet; passed one live check only");
+  });
+
+  test("never ranks a flagged pool, even when it pays the most", async () => {
+    const pools: RoutePool[] = [
+      { label: "planted", currency0: HWETH, currency1: HWUSD, fee: 3000, tickSpacing: 60, hooks: PLANTED },
+    ];
+    const { json } = await findRouteTool(swap, {
+      readPools: async () => pools,
+      checkHook: recordedVerdicts(),
+      registry: emptyRegistry,
+      probe: fakeProbe({
+        [PLANTED.toLowerCase()]: { sim: "2000000", quoted: "1000000", gapBps: 0, verdict: "clean" },
+      }).probe,
+    });
+    expect(json.best).toBeNull();
+    const candidate = (json.candidates as Array<{ tier: string | null; verdict: string }>)[0];
+    expect(candidate.verdict).toBe("flagged");
+    expect(candidate.tier).toBeNull();
+    expect(json.advice).toBe("Do not swap: every known pool for this pair is flagged.");
+  });
+
+  test("a clean record with no clean live check is not ranked", async () => {
+    const pools: RoutePool[] = [
+      { label: "honest hook", currency0: HWETH, currency1: HWUSD, fee: 3000, tickSpacing: 60, hooks: HONEST },
+    ];
+    const { json } = await findRouteTool(swap, {
+      readPools: async () => pools,
+      checkHook: recordedVerdicts(),
+      reputation: reputationFor({ [HONEST.toLowerCase()]: CLEAN_RECORD }),
+      registry: emptyRegistry,
+      probe: fakeProbe({
+        [HONEST.toLowerCase()]: { sim: "900000", verdict: "unknown", reason: "quoter failed" },
+      }).probe,
+    });
+    expect(json.best).toBeNull();
+    expect((json.candidates as Array<{ tier: string | null }>)[0].tier).toBeNull();
+  });
+
+  test("unions ENS and registry pools, dedupes by key and labels registry pools", async () => {
+    const registry: RegistrySnapshot = {
+      address: ZERO_ADDRESS,
+      deployed: true,
+      entries: [
+        { hook: HONEST, registrant: HWETH, registeredAt: 1n, name: "Honest Hook", description: "" },
+        { hook: NEW_HOOK, registrant: HWETH, registeredAt: 2n, name: "New Hook", description: "" },
+      ],
+      pools: new Map([
+        [HONEST.toLowerCase(), [{ currency0: HWETH, currency1: HWUSD, fee: 3000, tickSpacing: 60, hooks: HONEST }]],
+        [NEW_HOOK.toLowerCase(), [{ currency0: HWETH, currency1: HWUSD, fee: 500, tickSpacing: 10, hooks: NEW_HOOK }]],
+      ]),
+    };
+    const { text, json } = await findRouteTool(swap, {
+      readPools: async () => POOLS,
+      checkHook: recordedVerdicts({ [NEW_HOOK.toLowerCase()]: "unknown" }),
+      reputation: reputationFor({
+        [HONEST.toLowerCase()]: CLEAN_RECORD,
+        [NEW_HOOK.toLowerCase()]: NO_RECORD,
+      }),
+      registry: async () => registry,
+      probe: fakeProbe({
+        ...DEFAULT_OUTPUTS,
+        [NEW_HOOK.toLowerCase()]: { sim: "998000", quoted: "998000", gapBps: 0, verdict: "clean" },
+      }).probe,
+    });
+    const candidates = json.candidates as Array<{ label: string; hooks: string; fee: number }>;
+    expect(candidates).toHaveLength(4); // no hook, honest, planted, new
+    expect(candidates.map((c) => c.label)).toEqual([
+      "no hook",
+      "disclosed 0.30% fee hook",
+      "planted quote-dodging hook",
+      "New Hook",
+    ]);
+    expect(candidates.filter((c) => c.hooks === HONEST)).toHaveLength(1);
+    expect(json.poolsSource).toBe("ens+registry");
+    expect(json.poolsSources).toEqual(["ens", "registry"]);
+    expect(text).toContain("Pool list: hookwatch.pools on hookwatch.eth + the HookRegistry (2 hook(s)).");
+  });
+
+  test("registry pools can supply the pair when the ENS record is missing", async () => {
+    const registry: RegistrySnapshot = {
+      address: ZERO_ADDRESS,
+      deployed: true,
+      entries: [
+        { hook: NEW_HOOK, registrant: HWETH, registeredAt: 1n, name: "New Hook", description: "" },
+      ],
+      pools: new Map([
+        [NEW_HOOK.toLowerCase(), [{ currency0: HWETH, currency1: HWUSD, fee: 500, tickSpacing: 10, hooks: NEW_HOOK }]],
+      ]),
+    };
+    const { json } = await findRouteTool(swap, {
+      readPools: async () => null,
+      bundledPools: [],
+      checkHook: recordedVerdicts({ [NEW_HOOK.toLowerCase()]: "unknown" }),
+      reputation: reputationFor({ [NEW_HOOK.toLowerCase()]: NO_RECORD }),
+      registry: async () => registry,
+      probe: fakeProbe({
+        [NEW_HOOK.toLowerCase()]: { sim: "998000", quoted: "998000", gapBps: 0, verdict: "clean" },
+      }).probe,
+    });
+    expect(json.poolsSource).toBe("bundled+registry");
+    expect((json.candidates as Array<{ label: string }>)[0].label).toBe("New Hook");
+  });
+
+  test("a failed registry read keeps the ENS pools working", async () => {
+    const { json } = await findRouteTool(swap, {
+      readPools: async () => POOLS,
+      checkHook: recordedVerdicts(),
+      registry: async () => {
+        throw new Error("registry rpc down");
+      },
+      probe: fakeProbe().probe,
+    });
+    expect(json.poolsSource).toBe("ens");
+    expect((json.candidates as unknown[]).length).toBe(3);
+  });
+
+  test("shows the ENS reputation summary next to each hooked pool", async () => {
+    const { text, json } = await findRouteTool(swap, {
+      readPools: async () => POOLS,
+      checkHook: recordedVerdicts(),
+      reputation: reputationFor({
+        [HONEST.toLowerCase()]: { ...CLEAN_RECORD, cleanTrades: 4, shortfalls: 1, worstGapBps: 1800 },
+        [PLANTED.toLowerCase()]: { status: "flagged", cleanTrades: 0, shortfalls: 1, worstGapBps: 1800, lastProof: 3 },
+      }),
+      registry: emptyRegistry,
+      probe: fakeProbe().probe,
+    });
+    const candidates = json.candidates as Array<{ label: string; reputation: { cleanTrades: number } | null }>;
+    expect(candidates.find((c) => c.label === "disclosed 0.30% fee hook")!.reputation!.cleanTrades).toBe(4);
+    expect(text).toContain("Record (disclosed 0.30% fee hook): ENS record: 4 clean trades, 1 shortfall, worst gap 1800 bps.");
+    expect(text).toContain("Record (planted quote-dodging hook): ENS record: 0 clean trades, 1 shortfall, worst gap 1800 bps.");
   });
 });
 

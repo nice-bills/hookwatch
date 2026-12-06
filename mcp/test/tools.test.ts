@@ -80,6 +80,64 @@ describe("input validation (offline)", () => {
     expect(text).toContain("simulates the same swap");
     expect((json.safeQuote as { liveCheck?: string }).liveCheck).toContain("V4Quoter");
   });
+
+  test("about() mentions list_hooks and the safety tiers", () => {
+    const { text, json } = aboutTool();
+    expect(text).toContain("list_hooks");
+    expect(json.tools).toContain("list_hooks");
+    expect((json.listHooks as { tool?: string }).tool).toBe("list_hooks");
+    expect((json.findRoute as { does?: string }).does).toContain("safety tiers");
+  });
+});
+
+describe("check_hook Sepolia reputation (offline)", () => {
+  test("shows the five ENS records as reputation and a one-line summary", async () => {
+    const { text, json } = await checkHookTool(HONEST, {
+      chain: "sepolia",
+      deps: {
+        checkSepolia: async (hook) => ({
+          hook,
+          status: "clean",
+          cleanTrades: 4,
+          shortfalls: 1,
+          worstGapBps: 1800,
+          lastProof: 2,
+          source: "ens",
+          ensName: `${hook.slice(2).toLowerCase()}.hooks.hookwatch.eth`,
+        }),
+        readReputation: async () => ({
+          status: "clean",
+          cleanTrades: 4,
+          shortfalls: 1,
+          worstGapBps: 1800,
+          lastProof: 2,
+        }),
+      },
+    });
+    expect(json.reputation).toEqual({
+      status: "clean",
+      cleanTrades: 4,
+      shortfalls: 1,
+      worstGapBps: 1800,
+      lastProof: 2,
+    });
+    expect(text).toContain("ENS record: 4 clean trades, 1 shortfall, worst gap 1800 bps");
+  });
+
+  test("a failed ENS reputation read leaves the field null and the verdict intact", async () => {
+    const { text, json } = await checkHookTool(HONEST, {
+      chain: "sepolia",
+      deps: {
+        checkSepolia: async (hook) => unknownCheck(hook),
+        readReputation: async () => {
+          throw new Error("ens rpc down");
+        },
+      },
+    });
+    expect(json.reputation).toBeNull();
+    expect(json.verdict).toBe("unknown");
+    expect(text).not.toContain("ENS record:");
+  });
 });
 
 // Permission bits: 0x…0008 has beforeSwapReturnsDelta set; 0x…0100 has neither delta bit.

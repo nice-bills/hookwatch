@@ -50,6 +50,7 @@ describe("HTTP transport", () => {
     expect(names).toContain("check_hook");
     expect(names).toContain("get_proof");
     expect(names).toContain("recent_proofs");
+    expect(names).toContain("list_hooks");
     expect(names).toContain("about");
     for (const tool of tools) {
       expect(tool.description?.length ?? 0).toBeGreaterThan(40);

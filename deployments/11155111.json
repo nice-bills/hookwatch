@@ -3,16 +3,59 @@
   "deployBlock": 12275381,
   "deployer": "0xA9B480C2694aa3F16cd109FCD2C91aCbf3BC689F",
   "config": "config/sepolia.json",
-  "uniswap": { "poolManager": "0xE03A1074c86CFeDd5C142C4F04F1a1536e203543", "v4Quoter": "0x68aFa8b853cAa7a2D40B0F6AEE5C4DbC147C8244", "poolSwapTest": "0x9B6b46e2c869aa39918Db7f52f5557FE577B6eEe", "poolModifyLiquidityTest": "0x0C478023803a644c94c4CE1C1e7b9A087e411B0A", "create2Deployer": "0x4e59b44847b379578588920cA78FbF26c0B4956C" },
-  "tokens": { "hwUSD": "0xBFF633e3b4e1F0C9bD76F734062AeD0fa677ce8E", "hwETH": "0x7F6af2CFdB054DC2aEa53F080ea21E8af92251aB" },
+  "uniswap": {
+    "poolManager": "0xE03A1074c86CFeDd5C142C4F04F1a1536e203543",
+    "v4Quoter": "0x68aFa8b853cAa7a2D40B0F6AEE5C4DbC147C8244",
+    "poolSwapTest": "0x9B6b46e2c869aa39918Db7f52f5557FE577B6eEe",
+    "poolModifyLiquidityTest": "0x0C478023803a644c94c4CE1C1e7b9A087e411B0A",
+    "create2Deployer": "0x4e59b44847b379578588920cA78FbF26c0B4956C"
+  },
+  "tokens": {
+    "hwUSD": "0xBFF633e3b4e1F0C9bD76F734062AeD0fa677ce8E",
+    "hwETH": "0x7F6af2CFdB054DC2aEa53F080ea21E8af92251aB"
+  },
   "hookWatch": "0x4d8Cec2Cb392CcE18bb3322461e7F42102F7b732",
   "hooks": {
-    "disclosedFeeHook": { "address": "0xFe0f9f28128bFcbb1f4E3da46A68Faa510490044", "bps": 30, "salt": "0x0000000000000000000000000000000000000000000000000000000000001058" },
-    "quoteDodgingHook": { "address": "0x191339C561F3cd9e05e71C235859467F3d544044", "bps": 1800, "salt": "0x000000000000000000000000000000000000000000000000000000000000013e" }
+    "disclosedFeeHook": {
+      "address": "0xFe0f9f28128bFcbb1f4E3da46A68Faa510490044",
+      "bps": 30,
+      "salt": "0x0000000000000000000000000000000000000000000000000000000000001058"
+    },
+    "quoteDodgingHook": {
+      "address": "0x191339C561F3cd9e05e71C235859467F3d544044",
+      "bps": 1800,
+      "salt": "0x000000000000000000000000000000000000000000000000000000000000013e"
+    }
   },
   "pools": {
-    "noHook": { "currency0": "0x7F6af2CFdB054DC2aEa53F080ea21E8af92251aB", "currency1": "0xBFF633e3b4e1F0C9bD76F734062AeD0fa677ce8E", "fee": 3000, "tickSpacing": 60, "hooks": "0x0000000000000000000000000000000000000000", "poolId": "0x3eab5458aa3f1511f9a8d6cf14e0d301a6d68374ad0619cf6c5026a9b90837df", "sqrtPriceX96": "79228162514264337593543950336" },
-    "disclosedFee": { "currency0": "0x7F6af2CFdB054DC2aEa53F080ea21E8af92251aB", "currency1": "0xBFF633e3b4e1F0C9bD76F734062AeD0fa677ce8E", "fee": 3000, "tickSpacing": 60, "hooks": "0xFe0f9f28128bFcbb1f4E3da46A68Faa510490044", "poolId": "0xc992712e1ea65db146c58b11688bfd16e5abb9d6a8fc7b90abc3749c0053dbfe", "sqrtPriceX96": "79228162514264337593543950336" },
-    "quoteDodging": { "currency0": "0x7F6af2CFdB054DC2aEa53F080ea21E8af92251aB", "currency1": "0xBFF633e3b4e1F0C9bD76F734062AeD0fa677ce8E", "fee": 3000, "tickSpacing": 60, "hooks": "0x191339C561F3cd9e05e71C235859467F3d544044", "poolId": "0xb2408660198b469a871729793518a4ebc114882fd9b9cb906f4f31bc619dd641", "sqrtPriceX96": "79228162514264337593543950336" }
-  }
+    "noHook": {
+      "currency0": "0x7F6af2CFdB054DC2aEa53F080ea21E8af92251aB",
+      "currency1": "0xBFF633e3b4e1F0C9bD76F734062AeD0fa677ce8E",
+      "fee": 3000,
+      "tickSpacing": 60,
+      "hooks": "0x0000000000000000000000000000000000000000",
+      "poolId": "0x3eab5458aa3f1511f9a8d6cf14e0d301a6d68374ad0619cf6c5026a9b90837df",
+      "sqrtPriceX96": "79228162514264337593543950336"
+    },
+    "disclosedFee": {
+      "currency0": "0x7F6af2CFdB054DC2aEa53F080ea21E8af92251aB",
+      "currency1": "0xBFF633e3b4e1F0C9bD76F734062AeD0fa677ce8E",
+      "fee": 3000,
+      "tickSpacing": 60,
+      "hooks": "0xFe0f9f28128bFcbb1f4E3da46A68Faa510490044",
+      "poolId": "0xc992712e1ea65db146c58b11688bfd16e5abb9d6a8fc7b90abc3749c0053dbfe",
+      "sqrtPriceX96": "79228162514264337593543950336"
+    },
+    "quoteDodging": {
+      "currency0": "0x7F6af2CFdB054DC2aEa53F080ea21E8af92251aB",
+      "currency1": "0xBFF633e3b4e1F0C9bD76F734062AeD0fa677ce8E",
+      "fee": 3000,
+      "tickSpacing": 60,
+      "hooks": "0x191339C561F3cd9e05e71C235859467F3d544044",
+      "poolId": "0xb2408660198b469a871729793518a4ebc114882fd9b9cb906f4f31bc619dd641",
+      "sqrtPriceX96": "79228162514264337593543950336"
+    }
+  },
+  "hookRegistry": "0xc462Ba172F57e8A8a735a4e9DAD296E1C550Bd2d",
+  "hookRegistryDeployTx": "0x31a2bd569c387cfe156e4834dbf3e7d1bcd51d60bad64b7a8d1546c6559b3754"
 }

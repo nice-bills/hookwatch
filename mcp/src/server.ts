@@ -10,6 +10,7 @@ import {
   safeQuoteTool,
 } from "./tools.js";
 import { findRouteTool } from "./find-route.js";
+import { listHooksTool } from "./list-hooks.js";
 
 const SERVER_VERSION = "0.1.0";
 
@@ -48,7 +49,8 @@ export function createServer(): McpServer {
         "Ethereum Sepolia, and pool-level replay verdicts on Base (8453). Before routing a swap " +
         "through any v4 hook, call check_hook with the hook address or its " +
         "<hex>.hooks.hookwatch.eth name. Refuse hooks whose verdict is 'flagged'. Treat 'unknown' as " +
-        "unverified, not safe. safe_quote asks the Uniswap Trading API for a route and checks every " +
+        "unverified, not safe. list_hooks is the directory when you do not know which hooks exist. " +
+        "safe_quote asks the Uniswap Trading API for a route and checks every " +
         "hook on it, when the server has a Uniswap API key. The service is read-only; Base coverage " +
         "is information, not proof.",
     },
@@ -147,14 +149,18 @@ export function createServer(): McpServer {
       description:
         "Use this when the user wants to swap and has not named a hook/pool: Hook Radar finds the " +
         "safest pool, refusing flagged hooks. It takes the token pair and amount, lists the known " +
-        "Sepolia pools for that pair, checks each pool's hook against Hook Radar's record (ENS), then " +
-        "simulates an ordinary swap in every pool at one pinned block and compares it with the " +
-        "V4Quoter quote. Flagged pools are dropped and the rest are ranked by what the swap would " +
-        "actually pay out. Returns the best pool with its label and ENS name, the expected output, " +
-        "each candidate's recorded and live verdicts, and a plain advice line. chain=sepolia " +
-        "(default) needs no key; chain=base asks the Uniswap Trading API for a route and checks its " +
-        "hooks, so it needs UNISWAP_API_KEY. The live check is a simulation, not the on-chain " +
-        "ShortfallProof.",
+        "Sepolia pools for that pair (the hookwatch.pools record, HookRegistry poolsOf entries when " +
+        "the registry is deployed, and a bundled fallback), checks each pool's hook against its " +
+        "ENS reputation, then simulates an ordinary swap in every pool at one pinned block and " +
+        "compares it with the V4Quoter quote. Flagged pools are always dropped. The rest are ranked " +
+        "in safety tiers: no-hook pools and hooks with a clean recorded history plus a clean live " +
+        "check first, hooks with no record that only passed the live check second. Within the top " +
+        "tier the best payout wins; if that pick has no record the answer says 'no Hook Radar record " +
+        "yet; passed one live check only'. Returns the best pool with its tier and reputation, the " +
+        "expected output, each candidate's recorded and live verdicts, which pool sources answered, " +
+        "and a plain advice line. chain=sepolia (default) needs no key; chain=base asks the Uniswap " +
+        "Trading API for a route and checks its hooks, so it needs UNISWAP_API_KEY. The live check " +
+        "is a simulation, not the on-chain ShortfallProof.",
       inputSchema: {
         tokenIn: z.string().trim().min(1).describe("Input token: 0x-prefixed 20-byte address."),
         tokenOut: z.string().trim().min(1).describe("Output token: 0x-prefixed 20-byte address."),
@@ -171,6 +177,50 @@ export function createServer(): McpServer {
     async ({ tokenIn, tokenOut, amount, chain }) => {
       try {
         return respond(await findRouteTool({ tokenIn, tokenOut, amount, chain }));
+      } catch (error) {
+        return fail(error);
+      }
+    },
+  );
+
+  server.registerTool(
+    "list_hooks",
+    {
+      title: "List the hook directory",
+      description:
+        "The hook directory for agents, for when you do not know which hook or address to check. " +
+        "Sepolia rows come from the HookRegistry (ERC-8004-style identity: name, description, " +
+        "registrant, ENS name, pool count) with reputation read from the five hookwatch.* ENS text " +
+        "records (status, clean trades, shortfalls, worst gap, last proof). Base rows come from the " +
+        "committed replay scan, sorted by how many real swaps were checked, with pool-level status. " +
+        "Every row decodes the hook's 14 Uniswap v4 permission bits into flag names and plain-words " +
+        "capabilities, e.g. 'can change swap amounts' when a returns-delta bit is set. chain=all " +
+        "(default) returns both, up to limit rows per chain. query matches name, address or ENS name " +
+        "case-insensitively. Read-only; the Sepolia registry shows as not deployed until " +
+        "HOOK_REGISTRY_ADDRESS is set on the server.",
+      inputSchema: {
+        chain: z
+          .enum(["sepolia", "base", "all"])
+          .default("all")
+          .describe("Which directory to list: sepolia (registry), base (replay scan), or all (default)."),
+        query: z
+          .string()
+          .trim()
+          .optional()
+          .describe("Case-insensitive filter on name, hook address or ENS name."),
+        limit: z
+          .number()
+          .int()
+          .min(1)
+          .max(100)
+          .default(20)
+          .describe("Rows to return per chain. 1 to 100. Default 20."),
+      },
+      annotations: { readOnlyHint: true, openWorldHint: true },
+    },
+    async ({ chain, query, limit }) => {
+      try {
+        return respond(await listHooksTool({ chain, query, limit }));
       } catch (error) {
         return fail(error);
       }
@@ -287,6 +337,9 @@ export function createServer(): McpServer {
                 : "   If the user has not named a hook or pool yet, call `find_route` with tokenIn, " +
                   "tokenOut and amount first: it checks every known pool and refuses flagged hooks, " +
                   "so steps 2-5 are already done for the pool it picks.",
+              "   If you need to discover hooks, call `list_hooks` with chain (sepolia, base or all), " +
+                "an optional query (name, address or ENS name) and limit. It also decodes each " +
+                "hook's permission flags, so you can see what the hook can do.",
               "2. Call the `check_hook` tool once per hook, passing the address or its " +
                 "<hex>.hooks.hookwatch.eth name.",
               "3. Refuse the route if any verdict is `flagged`: do not swap through that hook, and " +
@@ -298,7 +351,8 @@ export function createServer(): McpServer {
                 "ordinary swap, so an unrecorded hook can come back flagged or clean instead of " +
                 "unknown. That live check is a simulation, not the on-chain ShortfallProof.",
               "6. `clean` means Hook Radar's observed trades were clean. It is not a guarantee. Say " +
-                "that once, briefly.",
+                "that once, briefly. A hook with no record that only passed the live check is not " +
+                "clean: say \"no Hook Radar record yet; passed one live check only\".",
               "",
               "Verdicts come from on-chain proofs on Ethereum Sepolia only; do not imply mainnet coverage.",
             ].join("\n"),

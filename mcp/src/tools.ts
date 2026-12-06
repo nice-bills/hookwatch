@@ -28,6 +28,11 @@ import {
 } from "./base-scan.js";
 import { canChangeSwapAmounts, probeRoute, type LiveProbe, type V4Leg } from "./probe.js";
 import {
+  readReputation,
+  reputationSummary,
+  type HookReputation,
+} from "./reputation.js";
+import {
   checkUniswapRoute,
   type RouteHookVerdict,
   type TradingApiRoute,
@@ -77,6 +82,8 @@ export type HookVerdict = {
   worstGapBps: number;
   source: HookCheck["source"];
   latestProof: LatestProof | null;
+  /** The five `hookwatch.*` ENS text records, when ENS answered. */
+  reputation: HookReputation | null;
   /** Present on `unknown` answers: whether the permission bits allow changing swap amounts. */
   canChangeSwapAmounts?: boolean;
   links: { ens: string; hook: string; router: string };
@@ -115,6 +122,8 @@ export type CheckHookDeps = {
   checkSepolia?: (hook: Address) => Promise<HookCheck>;
   /** Override the Base scan lookup (tests). */
   lookupBase?: (hook: Address) => BaseScanHook | null;
+  /** Override the five ENS `hookwatch.*` text records (tests). */
+  readReputation?: (hook: Address) => Promise<HookReputation | null>;
 };
 
 
@@ -295,6 +304,19 @@ async function sepoliaCheck(
     throw new Error(`Could not read the Hook Radar record for ${address}: ${firstLine(error)}`);
   }
 
+  // Injected Sepolia fixtures are complete: only read ENS when there is no fixture,
+  // or when the test supplies its own reputation reader.
+  const readRep =
+    deps.readReputation ?? (deps.checkSepolia ? null : readReputation);
+  let reputation: HookReputation | null = null;
+  if (readRep) {
+    try {
+      reputation = await withTimeout(`Reading ENS record for ${address}`, readRep(address));
+    } catch (error) {
+      console.warn(`[hookwatch-mcp] ENS record unreadable for ${address}: ${firstLine(error)}`);
+    }
+  }
+
   let latest: LatestProof | null = null;
   if (check.status === "flagged" && check.lastProof != null) {
     try {
@@ -321,6 +343,7 @@ async function sepoliaCheck(
     worstGapBps: check.worstGapBps,
     source: check.source,
     latestProof: latest,
+    reputation,
     ...(check.status === "unknown" ? { canChangeSwapAmounts: canChangeSwapAmounts(address) } : {}),
     links: {
       ens: `https://sepolia.app.ens.domains/${ensName}`,
@@ -349,6 +372,7 @@ async function sepoliaCheck(
       colorLine,
       proofLine,
       recordLine,
+      ...(reputation ? [reputationSummary(reputation)] : []),
       ...(check.status === "unknown" ? [canChangeLine(address)] : []),
       `Advice: ${ADVICE[check.status]}`,
     ].join("\n"),
@@ -843,10 +867,16 @@ export function aboutTool(): { text: string; json: Record<string, unknown> } {
     },
     findRoute: {
       tool: "find_route",
-      does: "Use this when the user wants to swap but has not named a hook or pool: Hook Radar lists the known pools for the token pair, checks each pool's hook against its record (ENS), and simulates an ordinary swap in every pool at one pinned block. Flagged pools are dropped; the rest are ranked by simulated output, so the safest pool that pays most wins.",
-      poolList: "Sepolia candidates come from the hookwatch.pools text record on hookwatch.eth, with a bundled Sepolia copy as fallback. Base asks the Uniswap Trading API for a route instead, so it needs UNISWAP_API_KEY.",
+      does: "Use this when the user wants to swap but has not named a hook or pool: Hook Radar lists the known pools for the token pair, checks each pool's hook against its ENS reputation, and simulates an ordinary swap in every pool at one pinned block. Flagged pools are always dropped. The rest are ranked in safety tiers: pools with no hook, or with a clean recorded history (cleanTrades > 0, no shortfalls) that also pass the live check, come first; pools whose hook has no record and only passed the live check come second. Within the highest non-empty tier, the best simulated output wins.",
+      poolList: "Sepolia candidates are the union of the hookwatch.pools text record on hookwatch.eth, every poolsOf(hook) in the HookRegistry (when HOOK_REGISTRY_ADDRESS is set), and a bundled Sepolia copy when the record is unreadable, deduped by pool key. poolsSource lists which sources answered. Base asks the Uniswap Trading API for a route instead, so it needs UNISWAP_API_KEY.",
       noKey: "find_route on Sepolia needs no API key; Base routing does.",
       liveCheck: "The same simulation as safe_quote: a simulation, not the on-chain ShortfallProof.",
+    },
+    listHooks: {
+      tool: "list_hooks",
+      does: "The hook directory for agents: Sepolia rows come from the HookRegistry (name, description, registrant, ENS name, pool count) with reputation from the five hookwatch.* ENS records; Base rows come from the committed replay scan sorted by swaps checked. Every row decodes the hook's 14 v4 permission bits into flag names and plain-words capabilities (e.g. can change swap amounts). Filter with query on name, address or ENS name.",
+      chains: "chain=all (default) lists both, up to limit rows per chain (default 20).",
+      noRegistry: "Until HOOK_REGISTRY_ADDRESS is set the HookRegistry is treated as not deployed: list_hooks still returns Base rows and says the Sepolia registry is empty.",
     },
     limits: [
       "Sepolia verdicts are on-chain proofs; Base coverage is replay evidence, not an on-chain ShortfallProof.",
@@ -856,7 +886,15 @@ export function aboutTool(): { text: string; json: Record<string, unknown> } {
       "Read-only: no chain writes, public Sepolia RPCs.",
       "safe_quote is disabled unless the server has UNISWAP_API_KEY; without it use check_hook.",
     ],
-    tools: ["check_hook", "safe_quote", "find_route", "get_proof", "recent_proofs", "about"],
+    tools: [
+      "check_hook",
+      "safe_quote",
+      "find_route",
+      "list_hooks",
+      "get_proof",
+      "recent_proofs",
+      "about",
+    ],
     prompts: ["before_swap"],
     links: {
       router: `${EXPLORER}/address/${defaultHookWatch()}`,
@@ -869,7 +907,8 @@ export function aboutTool(): { text: string; json: Record<string, unknown> } {
     "Chains: Ethereum Sepolia gives on-chain proof verdicts. Base (8453) coverage is a committed pool-level replay scan: information, not proof. check_hook defaults to chain=auto, which falls back to the Base scan when a hook is unknown on Sepolia.",
     "safe_quote asks the Uniswap Trading API for its best route and checks every hook on it. It is enabled only when the server has UNISWAP_API_KEY; otherwise it says so and the rest of the server keeps working.",
     "safe_quote also checks each hooked step live: it quotes with V4Quoter and simulates the same swap as an ordinary caller at one pinned block, then compares. A hook with no record is checked live instead of staying unknown. It is a simulation, not the on-chain ShortfallProof.",
-    "find_route is for when the user wants to swap but has not named a hook or pool: it finds the safest pool for the token pair. On Sepolia it lists the known pools (the hookwatch.pools record on hookwatch.eth, or a bundled copy), checks each pool's hook, simulates an ordinary swap in every pool at one pinned block, drops flagged pools and ranks the rest by simulated output. On Base it asks the Uniswap Trading API for a route and checks its hooks, so it needs UNISWAP_API_KEY; Sepolia find_route needs no key.",
+    "find_route is for when the user wants to swap but has not named a hook or pool: it finds the safest pool for the token pair. On Sepolia its candidate pools are the hookwatch.pools record on hookwatch.eth, every pool the HookRegistry reports for a registered hook when deployed, and a bundled copy when the record is unreadable, deduped by pool key. It checks each pool's ENS reputation, simulates an ordinary swap in every pool at one pinned block, always drops flagged pools, then ranks what is left in safety tiers: no-hook pools and hooks with a clean recorded history plus a clean live check come first, and hooks with no record that passed only the live check come second. Within the top non-empty tier the best payout wins; if the pick has no record, the answer says \"no Hook Radar record yet; passed one live check only\". On Base it asks the Uniswap Trading API for a route and checks its hooks, so it needs UNISWAP_API_KEY; Sepolia find_route needs no key.",
+    "list_hooks is the hook directory for agents: it lists Sepolia HookRegistry entries (name, description, registrant, ENS name, pool count, ENS reputation) and Base scan hooks sorted by real swaps checked, and decodes each hook's 14 v4 permission bits into names and plain-words capabilities such as can change swap amounts. Filter with query on name, address or ENS name.",
     "Limits: read-only, no chain writes. Pool ids cannot be resolved to hooks here, so pass the hook address.",
     `Router ${defaultHookWatch()}, ENS namespace ${hooksNamespace()}.`,
   ].join("\n");

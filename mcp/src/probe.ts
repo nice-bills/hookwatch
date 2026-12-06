@@ -10,6 +10,16 @@ import {
 } from "viem";
 import { HOOK_PROBE_RUNTIME } from "./probe-bytecode.js";
 
+export {
+  HOOK_FLAGS,
+  HOOK_FLAGS_ALL,
+  canChangeSwapAmounts,
+  decodeHookFlags,
+  hookCapabilities,
+  hookFlagBits,
+  hookPermissionFlags,
+} from "./flags.js";
+
 /**
  * Live hook check, run on demand when a route goes through a hook.
  *
@@ -125,20 +135,6 @@ const probeAbi = [
     ],
   },
 ] as const;
-
-/** Uniswap v4 hook permission flags live in the low 14 bits of the hook address. */
-export const HOOK_FLAGS = {
-  beforeSwap: 1 << 7,
-  afterSwap: 1 << 6,
-  beforeSwapReturnsDelta: 1 << 3,
-  afterSwapReturnsDelta: 1 << 2,
-} as const;
-
-/** True when the hook's address lets it change how much a swap pays. */
-export function canChangeSwapAmounts(hook: Address): boolean {
-  const bits = Number(BigInt(hook) & 0x3fffn);
-  return (bits & (HOOK_FLAGS.beforeSwapReturnsDelta | HOOK_FLAGS.afterSwapReturnsDelta)) !== 0;
-}
 
 export function sortKey(leg: V4Leg) {
   const a = getAddress(leg.tokenIn);

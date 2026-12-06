@@ -12,6 +12,13 @@ import {
 import { BASE_CHAIN_ID } from "./base-scan.js";
 import { probeStep, type LiveVerdict, type ProbeStepResult, type V4Leg } from "./probe.js";
 import {
+  defaultReputationReader,
+  readReputation,
+  reputationSummary,
+  type HookReputation,
+} from "./reputation.js";
+import { loadRegistry, type RegistrySnapshot } from "./registry.js";
+import {
   LIVE_CAVEAT,
   UserInputError,
   firstLine,
@@ -26,15 +33,18 @@ import {
 /**
  * `find_route`: pick the safest pool for a swap pair without knowing a hook address.
  *
- * Candidate pools come from the `hookwatch.pools` text record on `hookwatch.eth`
- * (Sepolia), or from the bundled `mcp/data/sepolia-pools.json` copy when the record
- * is missing or unreadable. Every candidate is checked twice: Hook Radar's recorded
- * verdict for its hook (via ENS), and a live quote-vs-ordinary-swap simulation at one
- * pinned block. A flagged pool is dropped; the rest are ranked by simulated output.
+ * Candidate pools are the union of the `hookwatch.pools` text record on `hookwatch.eth`
+ * (Sepolia), the HookRegistry's `poolsOf` list for every registered hook (when deployed),
+ * and the bundled `mcp/data/sepolia-pools.json` copy when the record is missing or
+ * unreadable. Every candidate is checked twice: Hook Radar's recorded reputation for its
+ * hook (via ENS), and a live quote-vs-ordinary-swap simulation at one pinned block.
+ * Flagged pools are always dropped. The rest are ranked in safety tiers: hooks with a
+ * clean recorded history (and a clean live check) beat hooks with no record that only
+ * passed the live check. Within the highest non-empty tier, the best payout wins.
  */
 
-/** Where the pool list came from. */
-export type PoolsSource = "ens" | "bundled";
+/** Which pool sources answered, joined with "+" (e.g. "ens+registry"). */
+export type PoolsSource = "ens" | "bundled" | "registry" | "ens+registry" | "bundled+registry";
 
 /** One candidate v4 pool and its label (e.g. "no hook"). */
 export type RoutePool = {
@@ -62,6 +72,10 @@ export type FindRouteDeps = {
   bundledPools?: RoutePool[];
   /** Tests only: replaces Hook Radar's recorded verdict for a hook. */
   checkHook?: (hook: Address) => Promise<{ status: HookStatus; ensName: string }>;
+  /** Tests only: replaces the ENS reputation read (the five hookwatch.* records). */
+  reputation?: (hook: Address) => Promise<HookReputation | null>;
+  /** Tests only: replaces the HookRegistry read. */
+  registry?: () => Promise<RegistrySnapshot>;
   /** Tests only: replaces the live quote-and-simulate step for one pool. */
   probe?: (
     chainId: number,
@@ -145,14 +159,18 @@ function asAddress(value: unknown): Address | null {
   return getAddress(value);
 }
 
+type Tier = "recorded" | "live-only";
+
 type Candidate = {
   label: string;
   hooks: Address;
   ensName: string | null;
   recorded: HookStatus;
+  reputation: HookReputation | null;
   live: ProbeStepResult | null;
   verdict: LiveVerdict;
   expectedOut: bigint | null;
+  tier: Tier | null;
 };
 
 /** Record and live verdicts combined like safe_quote: any flag wins, then any clean. */
@@ -162,21 +180,48 @@ function combineVerdicts(recorded: HookStatus, live?: LiveVerdict): LiveVerdict 
   return "unknown";
 }
 
+/**
+ * Safety tier for one measured pool. Flagged pools are always excluded.
+ *
+ * - `recorded`: no hook at all, or a hook with a clean recorded history
+ *   (cleanTrades > 0, no shortfalls) that also passed the live check.
+ * - `live-only`: a hook with no record (0 clean trades, 0 shortfalls) that passed
+ *   one live check. It is promising, not proven.
+ * - `null`: cannot be ranked safely (recorded history but no clean live check).
+ */
+function candidateTier(candidate: Candidate): Tier | null {
+  if (candidate.verdict === "flagged" || candidate.expectedOut === null) return null;
+  if (candidate.live?.verdict !== "clean") return null;
+  if (candidate.hooks.toLowerCase() === ZERO) return "recorded";
+  const reputation = candidate.reputation;
+  if (reputation && reputation.cleanTrades > 0 && reputation.shortfalls === 0) return "recorded";
+  if (
+    reputation
+      ? reputation.cleanTrades === 0 && reputation.shortfalls === 0
+      : candidate.recorded === "unknown"
+  ) {
+    return "live-only";
+  }
+  return null;
+}
+
+const LIVE_ONLY_CAVEAT = "no Hook Radar record yet; passed one live check only";
+
 function findRouteAdvice(best: Candidate | null, candidates: Candidate[]): string {
   if (!best) {
     const flagged = candidates.filter((c) => c.verdict === "flagged");
     if (flagged.length > 0) {
-      return "Do not swap: every known pool for this pair is flagged.";
+      if (flagged.length === candidates.length) {
+        return "Do not swap: every known pool for this pair is flagged.";
+      }
+      return "No pool could be ranked safely just now, so Hook Radar cannot pick one.";
     }
     return "No pool could be measured just now, so Hook Radar cannot pick one.";
   }
-  if (best.verdict === "clean") {
-    return `Swap through the ${best.label} pool: nothing in Hook Radar flags it and it pays the most of the known pools.`;
+  if (best.tier === "live-only") {
+    return `Swap through the ${best.label} pool: ${LIVE_ONLY_CAVEAT}. It pays the most of the live-clean pools.`;
   }
-  return (
-    `The ${best.label} pool pays the most of the unflagged pools, but it is unverified: ` +
-    "treat it as unknown, not safe."
-  );
+  return `Swap through the ${best.label} pool: nothing in Hook Radar flags it and it pays the most of the known pools.`;
 }
 
 type QuoteJson = Record<string, unknown>;
@@ -254,6 +299,86 @@ async function baseRoute(
   return { text, json };
 }
 
+/** Canonical identity of a v4 pool key, for deduping the ENS and registry lists. */
+function poolKeyId(pool: RoutePool): string {
+  return (
+    [pool.currency0, pool.currency1, pool.hooks].map((value) => value.toLowerCase()).join(":") +
+    `:${pool.fee}:${pool.tickSpacing}`
+  );
+}
+
+/** First pool for each key wins; later duplicates keep their own label but are dropped. */
+export function dedupePools(pools: RoutePool[]): RoutePool[] {
+  const seen = new Set<string>();
+  return pools.filter((pool) => {
+    const key = poolKeyId(pool);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+/** Every `poolsOf(hook)` entry, labelled with the registry name of its hook. */
+export function registryRoutePools(snapshot: RegistrySnapshot): RoutePool[] {
+  const pools: RoutePool[] = [];
+  for (const entry of snapshot.entries) {
+    for (const key of snapshot.pools.get(entry.hook.toLowerCase()) ?? []) {
+      pools.push({ label: entry.name || `hook ${short(entry.hook)}`, ...key });
+    }
+  }
+  return pools;
+}
+
+type RecordedHook = {
+  status: HookStatus;
+  ensName: string;
+  reputation: HookReputation | null;
+};
+
+/**
+ * Recorded verdict plus the five ENS reputation records for one hook.
+ *
+ * Injected deps win (tests). By default the ENS reputation is authoritative; when
+ * it cannot be read, the SDK's ENS+on-chain check fills in so a failed name lookup
+ * never turns a known shortfall into "unknown".
+ */
+async function recordedHook(
+  hook: Address,
+  deps: FindRouteDeps,
+  reader: ReturnType<typeof defaultReputationReader> | null,
+): Promise<RecordedHook> {
+  const injectedReputation = Boolean(deps.reputation);
+  let reputation: HookReputation | null = null;
+  try {
+    if (deps.reputation) reputation = await deps.reputation(hook);
+    else if (reader) reputation = await readReputation(hook, reader);
+  } catch {
+    reputation = null;
+  }
+
+  let status: HookStatus = reputation?.status ?? "unknown";
+  let ensName = hookEnsName(hook);
+
+  if (deps.checkHook) {
+    const check = await deps.checkHook(hook);
+    status = combineVerdicts(status, check.status);
+    ensName = check.ensName || ensName;
+  } else if (!reputation && !injectedReputation) {
+    const check = await checkHook(hook, { namespace: hooksNamespace() });
+    status = check.status;
+    ensName = check.ensName || ensName;
+    reputation = {
+      status: check.status,
+      cleanTrades: check.cleanTrades,
+      shortfalls: check.shortfalls,
+      worstGapBps: check.worstGapBps,
+      lastProof: check.lastProof,
+    };
+  }
+
+  return { status, ensName, reputation };
+}
+
 /** Find the safest pool for a swap pair, without needing a hook address. */
 export async function findRouteTool(
   input: FindRouteInput,
@@ -279,8 +404,31 @@ export async function findRouteTool(
     ensPools = null;
   }
   const fromEns = ensPools != null && ensPools.length > 0;
-  const pools = fromEns ? (ensPools as RoutePool[]) : (deps.bundledPools ?? bundledPools());
-  const poolsSource: PoolsSource = fromEns ? "ens" : "bundled";
+
+  const sources: string[] = [];
+  const allPools: RoutePool[] = [];
+  if (fromEns) {
+    allPools.push(...(ensPools as RoutePool[]));
+    sources.push("ens");
+  } else {
+    allPools.push(...(deps.bundledPools ?? bundledPools()));
+    sources.push("bundled");
+  }
+
+  let snapshot: RegistrySnapshot | null = null;
+  try {
+    snapshot = await (deps.registry ?? loadRegistry)();
+  } catch {
+    snapshot = null;
+  }
+  if (snapshot?.deployed && !snapshot.error) {
+    allPools.push(...registryRoutePools(snapshot));
+    sources.push("registry");
+  }
+  const registryHooks = snapshot?.deployed ? snapshot.entries.length : 0;
+  const pools = dedupePools(allPools);
+  const poolsSource = sources.join("+") as PoolsSource;
+  const poolsSources = [...sources];
 
   const pair = new Set([tokenIn.toLowerCase(), tokenOut.toLowerCase()]);
   const matched = pools.filter(
@@ -289,17 +437,21 @@ export async function findRouteTool(
   if (matched.length === 0) {
     throw new UserInputError(
       `No known Sepolia pool trades ${tokenIn} for ${tokenOut}. ` +
-        (poolsSource === "ens"
+        (fromEns
           ? `Add it to the ${POOLS_TEXT_KEY} record on ${POOLS_NAME}.`
-          : "Hook Radar's bundled pool list has no pool for that pair."),
+          : sources.includes("registry")
+            ? "Neither Hook Radar's bundled list nor the HookRegistry has a pool for that pair."
+            : "Hook Radar's bundled pool list has no pool for that pair."),
     );
   }
 
-  const record = deps.checkHook ?? ((hook: Address) => checkHook(hook, { namespace: hooksNamespace() }));
   const probe =
     deps.probe ??
     ((chainId: number, leg: V4Leg, amount: bigint, block?: bigint) =>
       probeStep(chainId, leg, amount, { block }));
+  // One shared ENS reader for every candidate: five text reads per hook.
+  const reputationReader =
+    deps.reputation || deps.checkHook ? null : defaultReputationReader();
 
   const candidates: Candidate[] = [];
   // Pin every candidate to the same block so the ranking compares like with like.
@@ -308,14 +460,16 @@ export async function findRouteTool(
     const hooked = pool.hooks.toLowerCase() !== ZERO;
     let recorded: HookStatus = "clean";
     let ensName: string | null = hooked ? hookEnsName(pool.hooks) : null;
+    let reputation: HookReputation | null = null;
     if (hooked) {
       try {
-        const check = await withTimeout(
+        const record = await withTimeout(
           `Reading Hook Radar record for ${pool.hooks}`,
-          record(pool.hooks),
+          recordedHook(pool.hooks, deps, reputationReader),
         );
-        recorded = check.status;
-        ensName = check.ensName || ensName;
+        recorded = record.status;
+        ensName = record.ensName || ensName;
+        reputation = record.reputation;
       } catch (error) {
         recorded = "unknown";
         console.warn(
@@ -344,21 +498,26 @@ export async function findRouteTool(
       };
     }
 
-    candidates.push({
+    const candidate: Candidate = {
       label: pool.label,
       hooks: pool.hooks,
       ensName,
       recorded,
+      reputation,
       live,
       verdict: combineVerdicts(recorded, live.verdict),
       expectedOut: live.simulated !== undefined ? BigInt(live.simulated) : null,
-    });
+      tier: null,
+    };
+    candidate.tier = candidateTier(candidate);
+    candidates.push(candidate);
   }
 
-  const safe = candidates
-    .filter((c) => c.verdict !== "flagged" && c.expectedOut !== null)
-    .sort((a, b) => (b.expectedOut! > a.expectedOut! ? 1 : b.expectedOut! < a.expectedOut! ? -1 : 0));
-  const best = safe[0] ?? null;
+  const byTier = (tier: Tier) =>
+    candidates
+      .filter((c) => c.tier === tier && c.expectedOut !== null)
+      .sort((a, b) => (b.expectedOut! > a.expectedOut! ? 1 : b.expectedOut! < a.expectedOut! ? -1 : 0));
+  const best = byTier("recorded")[0] ?? byTier("live-only")[0] ?? null;
   const skipped = candidates.filter((c) => c.verdict === "flagged");
   const advice = findRouteAdvice(best, candidates);
 
@@ -369,6 +528,7 @@ export async function findRouteTool(
     tokenOut,
     amountIn: amountIn.toString(),
     poolsSource,
+    poolsSources,
     best: best
       ? {
           label: best.label,
@@ -376,6 +536,8 @@ export async function findRouteTool(
           ensName: best.ensName,
           expectedOut: best.expectedOut!.toString(),
           verdict: best.verdict,
+          tier: best.tier,
+          reputation: best.reputation,
           gapBps: best.live?.gapBps ?? null,
         }
       : null,
@@ -384,6 +546,8 @@ export async function findRouteTool(
       hooks: c.hooks,
       ensName: c.ensName,
       recorded: c.recorded,
+      reputation: c.reputation,
+      tier: c.tier,
       live: c.live
         ? {
             verdict: c.live.verdict,
@@ -404,13 +568,23 @@ export async function findRouteTool(
   const bestLine = best
     ? `Best pool: ${best.label}${best.ensName ? ` (${best.ensName})` : ""}, expected out ${best.expectedOut}.`
     : "Best pool: none (no pool could be measured).";
-  const sourceLine =
-    poolsSource === "ens"
-      ? `Pool list: ${POOLS_TEXT_KEY} on ${POOLS_NAME}.`
-      : "Pool list: Hook Radar's bundled Sepolia copy.";
+  const sourceParts: string[] = [
+    sources.includes("ens")
+      ? `${POOLS_TEXT_KEY} on ${POOLS_NAME}`
+      : "Hook Radar's bundled Sepolia copy",
+  ];
+  if (sources.includes("registry")) {
+    sourceParts.push(`the HookRegistry (${registryHooks} hook(s))`);
+  }
+  const sourceLine = `Pool list: ${sourceParts.join(" + ")}.`;
+  const reputationLines = candidates
+    .filter((c) => c.reputation !== null && c.hooks.toLowerCase() !== ZERO)
+    .map((c) => `Record (${c.label}): ${reputationSummary(c.reputation!)}.`);
   const text = [
     bestLine,
     sourceLine,
+    ...reputationLines,
+    ...(best?.tier === "live-only" ? [`Note: ${LIVE_ONLY_CAVEAT}.`] : []),
     ...skipped.map(
       (c) =>
         `Skipped: ${c.label} — flagged (` +
