@@ -1,6 +1,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { getAddress, isAddress } from "viem";
 import { findRouteTool } from "./find-route.js";
+import { governedStatusTool } from "./governed.js";
 import { listHooksTool } from "./list-hooks.js";
 import { prepareSwapTool, type PrepareSwapDeps } from "./prepare-swap.js";
 import {
@@ -34,8 +35,9 @@ export const SYSTEM_PROMPT = [
   "Call a tool before making any factual claim about a hook, pool, quote or proof. If no tool result supports a claim, say you do not know.",
   "Keep every answer short: a few sentences, with the verdict and the advice. Never write code or a fenced code block.",
   "Known Sepolia demo tokens (both 18 decimals): hwETH = 0x7F6af2CFdB054DC2aEa53F080ea21E8af92251aB, hwUSD = 0xBFF633e3b4e1F0C9bD76F734062AeD0fa677ce8E. Amounts for tools are raw units, so 1 hwETH = 1000000000000000000.",
-  "For 'safest pool' or 'best route' requests, call find_route (chainId 11155111 for Sepolia) instead of asking the user for addresses.",
-  "When the user asks you to make a swap on Sepolia, call prepare_swap with the token pair, the amount in whole tokens (at most 5) and their wallet address if you have it. It returns unsigned transactions and never signs or sends: say the visitor will approve each step in their own wallet, and never say the swap is done.",
+  "For 'safest pool' or 'best route' requests, call find_route (chainId 11155111 for Sepolia) instead of asking the user for addresses. Token symbols are accepted: hwETH and hwUSD, case-insensitive.",
+  "When the user asks you to make a swap on Sepolia, call prepare_swap with the token pair (address or hwETH/hwUSD), the amount in whole tokens (at most 5) and their wallet address if you have it. It returns unsigned transactions and never signs or sends: say the visitor will approve each step in their own wallet, and never say the swap is done.",
+  "For the governed demo account's rules, balances, pending time-locked requests or recent allowed, held and rejected transactions, call governed_status.",
 ].join(" ");
 
 export const REFUSAL =
@@ -103,6 +105,7 @@ export type AgentToolset = {
   check_hook: (args: Record<string, unknown>) => Promise<ToolPayload>;
   safe_quote: (args: Record<string, unknown>) => Promise<ToolPayload>;
   list_hooks: (args: Record<string, unknown>) => Promise<ToolPayload>;
+  governed_status: (args: Record<string, unknown>) => Promise<ToolPayload>;
   recent_proofs: (args: Record<string, unknown>) => Promise<ToolPayload>;
   get_proof: (args: Record<string, unknown>) => Promise<ToolPayload>;
   about: (args: Record<string, unknown>) => Promise<ToolPayload>;
@@ -312,13 +315,16 @@ const TOOL_SCHEMAS = [
     function: {
       name: "find_route",
       description:
-        "Find the safest Uniswap v4 pool for a token pair and amount. Use this when the user wants to swap but has not named a hook or pool.",
+        "Find the safest Uniswap v4 pool for a token pair and amount. Use this when the user wants to swap but has not named a hook or pool. Sepolia demo tokens hwETH (0x7F6af2CFdB054DC2aEa53F080ea21E8af92251aB) and hwUSD (0xBFF633e3b4e1F0C9bD76F734062AeD0fa677ce8E), both 18 decimals, are accepted as symbols in place of addresses, case-insensitive. With a symbol, a small amount like \"1\" or \"0.5\" is whole tokens (×1e18); a large integer is raw units.",
       parameters: {
         type: "object",
         properties: {
-          tokenIn: { type: "string", description: "Input token, 0x-prefixed 20-byte address." },
-          tokenOut: { type: "string", description: "Output token, 0x-prefixed 20-byte address." },
-          amount: { type: "string", description: "Exact-input amount in raw token units (whole number)." },
+          tokenIn: { type: "string", description: "Input token address, or hwETH / hwUSD." },
+          tokenOut: { type: "string", description: "Output token address, or hwETH / hwUSD." },
+          amount: {
+            type: "string",
+            description: 'Exact-input amount. With a symbol, "1" or "0.5" means whole tokens (×1e18); a large integer is raw units.',
+          },
           chain: { type: "string", enum: ["sepolia", "base"], description: "Default sepolia." },
         },
         required: ["tokenIn", "tokenOut", "amount"],
@@ -335,8 +341,8 @@ const TOOL_SCHEMAS = [
       parameters: {
         type: "object",
         properties: {
-          tokenIn: { type: "string", description: "Input demo token, 0x-prefixed 20-byte address." },
-          tokenOut: { type: "string", description: "Output demo token, 0x-prefixed 20-byte address." },
+          tokenIn: { type: "string", description: "Input demo token: 0x address or hwETH / hwUSD." },
+          tokenOut: { type: "string", description: "Output demo token: 0x address or hwETH / hwUSD." },
           amount: { type: "string", description: 'Whole demo tokens, e.g. "1". At most 5.' },
           wallet: {
             type: "string",
@@ -378,8 +384,8 @@ const TOOL_SCHEMAS = [
       parameters: {
         type: "object",
         properties: {
-          tokenIn: { type: "string", description: "Input token address." },
-          tokenOut: { type: "string", description: "Output token address." },
+          tokenIn: { type: "string", description: "Input token address, or hwETH / hwUSD on Sepolia." },
+          tokenOut: { type: "string", description: "Output token address, or hwETH / hwUSD on Sepolia." },
           amount: { type: "string", description: "Exact-input amount in raw token units." },
           chainId: { type: "number", description: "11155111 (Sepolia, default) or 8453 (Base)." },
           swapper: { type: "string", description: "Optional address the quote is for." },
@@ -404,6 +410,15 @@ const TOOL_SCHEMAS = [
         },
         additionalProperties: false,
       },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "governed_status",
+      description:
+        "Read the live Bloxchain governed demo account on Sepolia: plain-words rules, owner/agent/broadcaster, hwETH and hwUSD balances, pending time-locked requests with release times, and the last allowed, held and rejected demo transactions with Etherscan links. Read-only.",
+      parameters: { type: "object", properties: {}, additionalProperties: false },
     },
   },
   {
@@ -493,6 +508,7 @@ const defaultTools: AgentToolset = {
       ...(limit !== undefined ? { limit } : {}),
     });
   },
+  governed_status: () => governedStatusTool(),
   recent_proofs: (args) => recentProofsTool(numberArg(args.limit) ?? 5),
   get_proof: (args) => getProofTool(numberArg(args.id) ?? -1),
   about: () => Promise.resolve(aboutTool()),

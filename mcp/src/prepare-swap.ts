@@ -16,7 +16,10 @@ import {
   type PoolKey,
 } from "@hookwatch/sdk";
 import { findRouteTool, type FindRouteDeps } from "./find-route.js";
+import { DEMO_DECIMALS, resolveDemoToken, type DemoSymbol } from "./tokens.js";
 import { UserInputError } from "./tools.js";
+
+export { DEMO_DECIMALS, DEMO_TOKENS } from "./tokens.js";
 
 /**
  * `prepare_swap`: turn "swap 1 hwETH for hwUSD" into unsigned Sepolia transactions.
@@ -36,19 +39,6 @@ export const PROTECT_MODE = 1;
 /** minOut is the quote minus this many basis points (1%). */
 export const SLIPPAGE_BPS = 100n;
 export const MAX_WHOLE_TOKENS = 5n;
-
-export type DemoTokens = {
-  hwETH: Address;
-  hwUSD: Address;
-};
-
-export const DEMO_TOKENS: DemoTokens = {
-  hwETH: "0x7F6af2CFdB054DC2aEa53F080ea21E8af92251aB",
-  hwUSD: "0xBFF633e3b4e1F0C9bD76F734062AeD0fa677ce8E",
-};
-
-/** Both demo tokens use 18 decimals. */
-export const DEMO_DECIMALS = 18;
 
 /** Minimal faucet ABI: the only call prepare_swap builds is `claim()`. */
 export const faucetAbi = [
@@ -97,29 +87,11 @@ export type PrepareSwapResult = {
   json: Record<string, unknown>;
 };
 
-type TokenInfo = { address: Address; symbol: string };
+type TokenInfo = { address: Address; symbol: DemoSymbol };
 
-function demoSymbol(address: string): string | null {
-  const lower = address.toLowerCase();
-  if (lower === DEMO_TOKENS.hwETH.toLowerCase()) return "hwETH";
-  if (lower === DEMO_TOKENS.hwUSD.toLowerCase()) return "hwUSD";
-  return null;
-}
-
-/** Resolve one side of the pair, refusing anything that is not a Sepolia demo token. */
+/** Resolve one side of the pair: an address or hwETH / hwUSD, refusing anything else. */
 function demoToken(value: unknown, field: string): TokenInfo {
-  const raw = String(value ?? "").trim();
-  if (!/^0x[0-9a-fA-F]{40}$/.test(raw)) {
-    throw new UserInputError(`${field} must be a 0x-prefixed 20-byte address.`);
-  }
-  const address = getAddress(raw.toLowerCase());
-  const symbol = demoSymbol(address);
-  if (!symbol) {
-    throw new UserInputError(
-      `prepare_swap only handles the Sepolia demo tokens: hwETH ${DEMO_TOKENS.hwETH} and hwUSD ${DEMO_TOKENS.hwUSD}.`,
-    );
-  }
-  return { address, symbol };
+  return resolveDemoToken(value, field);
 }
 
 /**

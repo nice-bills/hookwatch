@@ -1,0 +1,86 @@
+{
+  "account": "0xA726caF21387932a3Fe6BDdbFBD8Ff5cB9E4663A",
+  "owner": "0xA9B480C2694aa3F16cd109FCD2C91aCbf3BC689F",
+  "agent": "0xaD13dAD9C54f392629B25A16b68C784970524459",
+  "broadcaster": "0xdddbC56D23aC6F95F7360E5484517f7aCA82C819",
+  "policy": "0x222B4428A21f55616589A92c5061D34e3EF7DbCD",
+  "tokens": {
+    "hwETH": "0x7F6af2CFdB054DC2aEa53F080ea21E8af92251aB",
+    "hwUSD": "0xBFF633e3b4e1F0C9bD76F734062AeD0fa677ce8E"
+  },
+  "transactions": [
+    {
+      "id": "guardConfig",
+      "label": "guarded config installed",
+      "txHash": "0x65f062966e292a41c51177ec13edf7ec89948bf91ae6e62bf1d9cff11b9b0395"
+    },
+    {
+      "id": "roleConfig",
+      "label": "roles configured",
+      "txHash": "0xeb8b000348cbb11eb441a22da03909976caa491f694813431f6da94a017b7108"
+    },
+    {
+      "id": "approveHwETH",
+      "label": "approve hwETH to the policy",
+      "txHash": "0xe07ff293a34e4cd98d9cba306940addc5d6146a6b27cda2184cc1b0475220635"
+    },
+    {
+      "id": "approveHwUSD",
+      "label": "approve hwUSD to the policy",
+      "txHash": "0x83c41946d6fa99180f24db9ed46c22413dc221788c153aea7fc546de30cc4033"
+    },
+    {
+      "id": "fund",
+      "label": "fund the account",
+      "txHash": "0x9ea2a83294ff71712bb05af07c13d31c180043796dcdff5de3a1a0b6f330a908"
+    },
+    {
+      "id": "routineSwap",
+      "label": "routine swap allowed at once",
+      "txHash": "0xd189cec0dc8db7bee80cb5b312204dec3f78c876f6353d305957c4749a2b4894"
+    },
+    {
+      "id": "heldSwap",
+      "label": "held for the owner: swapReviewed 3 hwETH -> hwUSD",
+      "txHash": "0xd4f3fb49a6f0e2b8a90859900297448fac1078129403784a2b66141b1c42ce11"
+    },
+    {
+      "id": "heldSwap",
+      "label": "held for the owner: swapReviewed 3 hwETH -> hwUSD",
+      "txHash": "0x1121465bc8e0f4fc20456906a0eb40cfa17c757bd22181b3f24f3af84a2bf603"
+    },
+    {
+      "id": "approveHeld",
+      "label": "held swap approved by the owner",
+      "txHash": "0xb5171ff01dcf40e9f5dd7bb05cf992623106229368eebf4deb56e6ea090e0afa"
+    },
+    {
+      "id": "rejection",
+      "label": "rejected on chain",
+      "txHash": "0x7156e5554fa9b617be0f85d972d4c8754da786a4aaae277f0ca1454d7923e319"
+    },
+    {
+      "id": "rejection",
+      "label": "rejected on chain",
+      "txHash": "0x9784bf1eb17e9095405caf026da55f004a7f4a27ab712ab2ae772d5b7c5f6290"
+    },
+    {
+      "id": "rejection",
+      "label": "rejected on chain",
+      "txHash": "0x841f352aac51e7660ea9562299eaad15923e6e585144a68a17b48c985095ff2e"
+    }
+  ],
+  "heldRequests": [
+    {
+      "txId": "7",
+      "txHash": "0xd4f3fb49a6f0e2b8a90859900297448fac1078129403784a2b66141b1c42ce11",
+      "purpose": "swapReviewed 3 hwETH -> hwUSD",
+      "resolved": "approved"
+    },
+    {
+      "txId": "10",
+      "txHash": "0x1121465bc8e0f4fc20456906a0eb40cfa17c757bd22181b3f24f3af84a2bf603",
+      "purpose": "swapReviewed 3 hwETH -> hwUSD"
+    }
+  ]
+}

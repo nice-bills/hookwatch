@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { getAddress, isAddress, type Address } from "viem";
+import { getAddress, isAddress, parseUnits, type Address } from "viem";
 import {
   SEPOLIA_CHAIN_ID,
   SEPOLIA_DEFAULTS,
@@ -27,7 +27,6 @@ import {
   LIVE_CAVEAT,
   UserInputError,
   firstLine,
-  parseAddress,
   parseAmount,
   safeQuoteTool,
   short,
@@ -35,6 +34,7 @@ import {
   withTimeoutMs,
   type SafeQuoteDeps,
 } from "./tools.js";
+import { DEMO_DECIMALS, resolveToken } from "./tokens.js";
 
 /**
  * `find_route`: pick the safest pool for a swap pair without knowing a hook address.
@@ -99,6 +99,26 @@ export type FindRouteDeps = {
 export const POOLS_NAME = "hookwatch.eth";
 export const POOLS_TEXT_KEY = "hookwatch.pools";
 const ZERO = "0x0000000000000000000000000000000000000000";
+/** Above this a symbol amount is already raw units, not a whole-token count. */
+const WHOLE_TOKEN_LIMIT = 1_000_000_000n;
+
+/**
+ * `find_route` amount with a token symbol: "1" and "0.5" are whole tokens (×1e18), while a
+ * large integer is already raw units. Without a symbol the amount is always raw, as before.
+ */
+export function parseSymbolAmount(value: string | number, symbolsUsed: boolean): bigint {
+  if (!symbolsUsed) return parseAmount(value);
+  const raw = typeof value === "number" ? String(value) : String(value ?? "").trim();
+  if (/^\d+(\.\d{1,18})?$/.test(raw)) {
+    const whole = raw.split(".")[0] ?? "0";
+    if (BigInt(whole) < WHOLE_TOKEN_LIMIT) {
+      const amount = parseUnits(raw, DEMO_DECIMALS);
+      if (amount <= 0n) throw new UserInputError("amount must be greater than 0.");
+      return amount;
+    }
+  }
+  return parseAmount(value);
+}
 /** One overall time budget for the Sepolia checks, so registry spam cannot stall it. */
 const FIND_ROUTE_BUDGET_MS = (() => {
   const value = Number(process.env.MCP_FIND_ROUTE_MS);
@@ -470,16 +490,20 @@ export async function findRouteTool(
   input: FindRouteInput,
   deps: FindRouteDeps = {},
 ): Promise<{ text: string; json: QuoteJson }> {
-  const tokenIn = parseAddress(input.tokenIn, "tokenIn");
-  const tokenOut = parseAddress(input.tokenOut, "tokenOut");
-  if (tokenIn.toLowerCase() === tokenOut.toLowerCase()) {
-    throw new UserInputError("tokenIn and tokenOut must be different tokens.");
-  }
-  const amountIn = parseAmount(input.amount);
   const chain = input.chain ?? "sepolia";
   if (chain !== "sepolia" && chain !== "base") {
     throw new UserInputError('chain must be "sepolia" or "base".');
   }
+  // The demo tokens live on Sepolia, so its tools accept hwETH / hwUSD as well as addresses.
+  const allowSymbols = chain === "sepolia";
+  const inSide = resolveToken(input.tokenIn, "tokenIn", allowSymbols);
+  const outSide = resolveToken(input.tokenOut, "tokenOut", allowSymbols);
+  const tokenIn = inSide.address;
+  const tokenOut = outSide.address;
+  if (tokenIn.toLowerCase() === tokenOut.toLowerCase()) {
+    throw new UserInputError("tokenIn and tokenOut must be different tokens.");
+  }
+  const amountIn = parseSymbolAmount(input.amount, inSide.fromSymbol || outSide.fromSymbol);
   if (chain === "base") return baseRoute(tokenIn, tokenOut, amountIn, deps);
 
   const deadline = Date.now() + (deps.budgetMs ?? FIND_ROUTE_BUDGET_MS);

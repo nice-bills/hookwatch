@@ -221,6 +221,7 @@ describe("POST /ask agent", () => {
       "check_hook",
       "safe_quote",
       "list_hooks",
+      "governed_status",
       "recent_proofs",
       "get_proof",
       "about",

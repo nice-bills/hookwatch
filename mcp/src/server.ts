@@ -10,6 +10,7 @@ import {
   safeQuoteTool,
 } from "./tools.js";
 import { findRouteTool } from "./find-route.js";
+import { governedStatusTool } from "./governed.js";
 import { listHooksTool } from "./list-hooks.js";
 import { prepareSwapTool } from "./prepare-swap.js";
 
@@ -116,8 +117,16 @@ export function createServer(): McpServer {
         "the pool-level replay scan (information, not proof). Requires UNISWAP_API_KEY on the " +
         "server; without it the tool returns a disabled message and the rest of the server works.",
       inputSchema: {
-        tokenIn: z.string().trim().min(1).describe("Input token: 0x-prefixed 20-byte address."),
-        tokenOut: z.string().trim().min(1).describe("Output token: 0x-prefixed 20-byte address."),
+        tokenIn: z
+          .string()
+          .trim()
+          .min(1)
+          .describe("Input token: 0x address, or hwETH / hwUSD (case-insensitive) on Sepolia."),
+        tokenOut: z
+          .string()
+          .trim()
+          .min(1)
+          .describe("Output token: 0x address, or hwETH / hwUSD (case-insensitive) on Sepolia."),
         amount: z
           .union([z.string(), z.number()])
           .describe("Exact-input amount in raw token units (whole number, no decimals)."),
@@ -161,15 +170,31 @@ export function createServer(): McpServer {
         "tier the best payout wins; if that pick has no record the answer says 'no Hook Radar record " +
         "yet; passed one live check only'. Returns the best pool with its tier and reputation, the " +
         "expected output, each candidate's recorded and live verdicts, which pool sources answered, " +
-        "and a plain advice line. chain=sepolia (default) needs no key; chain=base asks the Uniswap " +
+        "and a plain advice line. Sepolia demo tokens: hwETH " +
+        "0x7F6af2CFdB054DC2aEa53F080ea21E8af92251aB, hwUSD " +
+        "0xBFF633e3b4e1F0C9bD76F734062AeD0fa677ce8E (both 18 decimals), accepted " +
+        "as symbols in place of addresses, case-insensitive. When a symbol is used, a small amount " +
+        "like \"1\" or \"0.5\" is read as whole tokens (×1e18); a large integer is raw units. " +
+        "chain=sepolia (default) needs no key; chain=base asks the Uniswap " +
         "Trading API for a route and checks its hooks, so it needs UNISWAP_API_KEY. The live check " +
         "is a simulation, not the on-chain ShortfallProof.",
       inputSchema: {
-        tokenIn: z.string().trim().min(1).describe("Input token: 0x-prefixed 20-byte address."),
-        tokenOut: z.string().trim().min(1).describe("Output token: 0x-prefixed 20-byte address."),
+        tokenIn: z
+          .string()
+          .trim()
+          .min(1)
+          .describe("Input token: 0x-prefixed 20-byte address on Sepolia, or hwETH / hwUSD (case-insensitive)."),
+        tokenOut: z
+          .string()
+          .trim()
+          .min(1)
+          .describe("Output token: 0x-prefixed 20-byte address on Sepolia, or hwETH / hwUSD (case-insensitive)."),
         amount: z
           .union([z.string(), z.number()])
-          .describe("Exact-input amount in raw token units (whole number, no decimals)."),
+          .describe(
+            "Exact-input amount. With a symbol, a small decimal like \"1\" or \"0.5\" is whole " +
+              "tokens (×1e18); a large integer is raw units.",
+          ),
         chain: z
           .enum(["sepolia", "base"])
           .default("sepolia")
@@ -198,12 +223,22 @@ export function createServer(): McpServer {
         "the amount, then guardedSwap in Protect mode (the router reverts if the hook pays less than " +
         "the quote) with minOut set to the quote minus 1%. When a wallet is supplied and its token " +
         "balance is short, a first step claims 5 hwETH + 5 hwUSD from the Sepolia demo faucet (once " +
-        "per day). Demo tokens only (hwETH, hwUSD; 18 decimals), amount in whole tokens, at most 5. " +
+        "per day). Demo tokens only: hwETH 0x7F6af2CFdB054DC2aEa53F080ea21E8af92251aB and hwUSD " +
+        "0xBFF633e3b4e1F0C9bD76F734062AeD0fa677ce8E (18 decimals), given as an address or as the " +
+        "symbol (case-insensitive); amount in whole tokens, at most 5. " +
         "Read-only: it never signs or sends anything; the visitor approves each step in their own " +
         "wallet. Needs no key.",
       inputSchema: {
-        tokenIn: z.string().trim().min(1).describe("Input demo token: 0x-prefixed 20-byte address."),
-        tokenOut: z.string().trim().min(1).describe("Output demo token: 0x-prefixed 20-byte address."),
+        tokenIn: z
+          .string()
+          .trim()
+          .min(1)
+          .describe("Input demo token: 0x address or hwETH / hwUSD (case-insensitive)."),
+        tokenOut: z
+          .string()
+          .trim()
+          .min(1)
+          .describe("Output demo token: 0x address or hwETH / hwUSD (case-insensitive)."),
         amount: z
           .union([z.string(), z.number()])
           .describe('Amount in whole demo tokens, e.g. "1" or "0.5". At most 5.'),
@@ -220,6 +255,31 @@ export function createServer(): McpServer {
     async ({ tokenIn, tokenOut, amount, wallet }) => {
       try {
         return respond(await prepareSwapTool({ tokenIn, tokenOut, amount, wallet }));
+      } catch (error) {
+        return fail(error);
+      }
+    },
+  );
+
+  server.registerTool(
+    "governed_status",
+    {
+      title: "Read the governed demo account",
+      description:
+        "Read the live Bloxchain governed demo account on Ethereum Sepolia, read-only and with no " +
+        "arguments. Returns the rules in plain words (a routine swap up to the cap through a hook " +
+        "Hook Radar recorded clean runs at once; bigger or unrecorded swaps are held for the owner; " +
+        "flagged hooks and token transfers out are rejected on chain), the account, policy, owner, " +
+        "agent and broadcaster addresses, the account's hwETH and hwUSD balances, every pending " +
+        "time-locked request with its release time, and the last allowed, held and rejected demo " +
+        "transactions with Etherscan links. Uses one 10 s budget: whatever answered comes back and " +
+        "failed reads are listed in errors.",
+      inputSchema: {},
+      annotations: { readOnlyHint: true, openWorldHint: true },
+    },
+    async () => {
+      try {
+        return respond(await governedStatusTool());
       } catch (error) {
         return fail(error);
       }

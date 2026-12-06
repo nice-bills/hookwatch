@@ -20,8 +20,8 @@ the server keeps working. `find_route` needs no key on Sepolia; on Base it uses 
 route and so needs the key too. The same server definition is served over Streamable HTTP at `/mcp`
 (stateless) and stdio.
 
-Tools: `list_hooks`, `find_route`, `prepare_swap`, `check_hook`, `safe_quote`, `get_proof`,
-`recent_proofs`, `about`. Prompt:
+Tools: `list_hooks`, `find_route`, `prepare_swap`, `governed_status`, `check_hook`, `safe_quote`,
+`get_proof`, `recent_proofs`, `about`. Prompt:
 `before_swap`. There is no `check_pool`: no tool takes a pool id. `list_hooks` shows each listed hook's
 pool count; pass the hook address to `check_hook`, or the token pair to `find_route` and let ENS
 supply the pools.
@@ -91,6 +91,11 @@ find_route({ tokenIn, tokenOut, amount, chain? })
 (Uniswap's Trading API route, needs `UNISWAP_API_KEY`). This is the tool to reach for when the user
 says "swap X for Y" and has not named a hook or a pool.
 
+`tokenIn` and `tokenOut` also accept the Sepolia demo token symbols `hwETH` and `hwUSD`
+(case-insensitive). With a symbol, a small amount like `"1"` or `"0.5"` is read as **whole tokens**
+(×1e18); a large integer such as `"1000000000000000000"` stays raw units, so callers that already
+converted are unaffected. On `chain=base` give addresses: the demo symbols are Sepolia-only.
+
 **Sepolia.** The candidate pools come from the `hookwatch.pools` text record on `hookwatch.eth` and
 from the Hook Registry. Each pool's hook is checked twice:
 
@@ -130,6 +135,21 @@ simulation could still pass it; only the router's in-transaction comparison rule
 `hookwatch.pools` record cannot be read, the server falls back to the committed
 `mcp/data/sepolia-pools.json` copy and says so in `poolsSource`.
 
+## Demo token symbols (`hwETH`, `hwUSD`)
+
+`find_route`, `prepare_swap` and `safe_quote` (Sepolia) accept these two symbols in place of
+addresses, case-insensitively:
+
+| Symbol | Address | Decimals |
+| --- | --- | --- |
+| `hwETH` | `0x7F6af2CFdB054DC2aEa53F080ea21E8af92251aB` | 18 |
+| `hwUSD` | `0xBFF633e3b4e1F0C9bD76F734062AeD0fa677ce8E` | 18 |
+
+So an MCP client can route "Swap 1 hwETH for hwUSD" without being told addresses first. `find_route`
+reads a symbol amount like `"1"` or `"0.5"` as whole tokens (×1e18) and a large integer as raw units.
+`prepare_swap` already takes whole tokens. `safe_quote` takes raw units and only accepts the symbols
+on Sepolia (chainId 11155111); `about` lists both tokens with their addresses and decimals.
+
 ## `prepare_swap` — unsigned Sepolia demo swap
 
 ```
@@ -138,7 +158,8 @@ prepare_swap({ tokenIn, tokenOut, amount, wallet? })
 
 Turns "swap 1 hwETH for hwUSD" into transactions the visitor signs, and nothing more. It never
 signs or sends, needs no key, and refuses anything but Sepolia. `amount` is in whole demo tokens
-(18 decimals), at most 5. Demo tokens only: hwETH `0x7F6a…51aB`, hwUSD `0xBFF6…ce8E`.
+(18 decimals), at most 5. Demo tokens only: hwETH `0x7F6a…51aB`, hwUSD `0xBFF6…ce8E`, given as an
+address or as the symbol (case-insensitive).
 
 The pool comes from `find_route`: the pool is refused when the best candidate is flagged or nothing
 is clean. The chosen pool is quoted with Uniswap's `V4Quoter`, and the result is:
@@ -195,6 +216,53 @@ Sepolia hooks are also checked on-chain (same record as `check_hook`); Base hook
 pool-level scan below. Without `UNISWAP_API_KEY`, the tool returns
 `safe_quote is disabled on this server (no Uniswap API key)` and the server still starts. The key is
 never logged or included in any output.
+
+## `governed_status` — the live governed demo account
+
+```
+governed_status()
+```
+
+Reads the Bloxchain governed account on Ethereum Sepolia (`0xA726…663A`) and its policy
+(`0x222B…DbCD`), read-only and with no arguments. It uses plain ABIs — `routineCap()`, the
+`GovernedSwap` event, `getPendingTransactions()` / `getTransaction(id)` sent from the owner, and
+ERC-20 `balanceOf` — with no `@bloxchain` dependency. Role-gated views are sent from the owner
+because a call from `0x0` reverts `NoPermission(0x0)`.
+
+It returns:
+
+- the rules in plain words: a routine swap up to the live `routineCap()` (1 hwETH) through a hook
+  Hook Radar recorded clean runs at once; bigger or unrecorded swaps are held for the owner; flagged
+  hooks and token transfers out are rejected on chain;
+- the account, policy, owner, agent and broadcaster addresses with Etherscan links;
+- the account's live `hwETH` and `hwUSD` balances;
+- every pending time-locked request with its status and release time (ISO), plus the recorded demo
+  request's purpose;
+- the last allowed (`routineSwap`), held (`heldSwap`) and rejected demo transactions, each with a
+  `https://sepolia.etherscan.io/tx/…` link, plus any recent `GovernedSwap` events in a bounded log
+  window.
+
+The recorded demo transactions come from the committed `mcp/data/governed.sepolia.json` copy of
+`governed/deployment.sepolia.json`, trimmed to addresses, transaction hashes, ids and labels. Live
+reads share one 10 s budget (`MCP_GOVERNED_STATUS_MS` overrides it); each read fails on its own, so a
+slow or broken RPC still returns the rules and recorded links, with every failure named in `errors`
+and summarised in the text.
+
+```text
+Governed account 0xA726…663A on Sepolia (…).
+Policy 0x222B…DbCD (…).
+Rules:
+- Routine: up to 1 hwETH through a hook Hook Radar has recorded clean → runs at once.
+- Bigger or unrecorded → held for the owner.
+- Flagged hooks, token transfers out → rejected on chain.
+Owner: …  Agent: …  Broadcaster: …
+Balances: 10 hwETH, 3 hwUSD.
+Pending 1 time-locked request(s):
+- #10 swapReviewed 3 hwETH -> hwUSD, releases 2026-12-07T13:07:27.777Z (still held).
+Last allowed: 0xd189…4894 (https://sepolia.etherscan.io/tx/0xd189…4894)
+Last held: 0x1121…f603 (https://sepolia.etherscan.io/tx/0x1121…f603)
+Last rejected: 0x841f…ff2e (https://sepolia.etherscan.io/tx/0x841f…ff2e)
+```
 
 ## Base coverage (chainId 8453)
 

@@ -26,25 +26,21 @@ import {
   type BaseScanHook,
   type PoolStatus,
 } from "./base-scan.js";
+import { UserInputError } from "./errors.js";
 import { canChangeSwapAmounts, probeRoute, type LiveProbe, type V4Leg } from "./probe.js";
 import {
   readReputation,
   reputationSummary,
   type HookReputation,
 } from "./reputation.js";
+import { DEMO_TOKEN_LIST, resolveToken } from "./tokens.js";
 import {
   checkUniswapRoute,
   type RouteHookVerdict,
   type TradingApiRoute,
 } from "./uniswap.js";
 
-/** Error caused by bad user input, not by the RPC. Rendered without a stack. */
-export class UserInputError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = "UserInputError";
-  }
-}
+export { UserInputError } from "./errors.js";
 
 const EXPLORER = "https://sepolia.etherscan.io";
 const RPC_TIMEOUT_MS = Number(process.env.MCP_RPC_TIMEOUT_MS ?? 20_000);
@@ -562,7 +558,9 @@ export async function recentProofsTool(limit: number): Promise<{
 }
 
 export type SafeQuoteInput = {
+  /** 0x address, or hwETH / hwUSD (case-insensitive) on Sepolia. */
   tokenIn: string;
+  /** 0x address, or hwETH / hwUSD (case-insensitive) on Sepolia. */
   tokenOut: string;
   /** Exact-input amount in raw token units (decimal string or whole number). */
   amount: string | number;
@@ -721,8 +719,10 @@ export async function safeQuoteTool(
   if (!Number.isInteger(chainId) || chainId <= 0) {
     throw new UserInputError("chainId must be a positive whole number (11155111 Sepolia, 8453 Base).");
   }
-  const tokenIn = parseAddress(input.tokenIn, "tokenIn");
-  const tokenOut = parseAddress(input.tokenOut, "tokenOut");
+  // The two demo tokens live on Sepolia, so only that chain accepts their symbols.
+  const allowSymbols = chainId === SEPOLIA_CHAIN_ID;
+  const tokenIn = resolveToken(input.tokenIn, "tokenIn", allowSymbols).address;
+  const tokenOut = resolveToken(input.tokenOut, "tokenOut", allowSymbols).address;
   if (tokenIn.toLowerCase() === tokenOut.toLowerCase()) {
     throw new UserInputError("tokenIn and tokenOut must be different tokens.");
   }
@@ -907,11 +907,23 @@ export function aboutTool(): { text: string; json: Record<string, unknown> } {
       "Read-only: no chain writes, public Sepolia RPCs.",
       "safe_quote is disabled unless the server has UNISWAP_API_KEY; without it use check_hook.",
     ],
+    demoTokens: DEMO_TOKEN_LIST.map((token) => ({
+      symbol: token.symbol,
+      address: token.address,
+      decimals: token.decimals,
+      link: `${EXPLORER}/address/${token.address}`,
+    })),
+    governedStatus: {
+      tool: "governed_status",
+      does: "Reads the live Bloxchain governed demo account on Sepolia: the routine cap, the owner, agent and broadcaster, the hwETH and hwUSD balances, pending time-locked requests with release times, and the last allowed, held and rejected demo transactions with Etherscan links. Read-only, no arguments.",
+    },
     tools: [
       "check_hook",
       "safe_quote",
       "find_route",
+      "prepare_swap",
       "list_hooks",
+      "governed_status",
       "get_proof",
       "recent_proofs",
       "about",
@@ -930,6 +942,8 @@ export function aboutTool(): { text: string; json: Record<string, unknown> } {
     "safe_quote also checks each hooked step live: it quotes with V4Quoter and simulates the same swap as an ordinary caller at one pinned block, then compares. A hook with no record is reported as live-clean (passed one live check, still unverified), never clean. It is a simulation, not the on-chain ShortfallProof.",
     "find_route is for when the user wants to swap but has not named a hook or pool: it finds the safest pool for the token pair. On Sepolia its candidate pools are the hookwatch.pools record on hookwatch.eth, every pool the HookRegistry reports for a registered hook, and a bundled copy when the record is unreadable, deduped by pool key. It checks each pool's ENS reputation, simulates an ordinary swap in every pool at one pinned block, always drops flagged pools, then ranks what is left in safety tiers: no-hook pools and hooks with a clean recorded history plus a clean live check come first, and hooks with no record that passed only the live check come second and are reported as live-clean, never clean. Within the top non-empty tier the best payout wins; if the pick has no record, the answer says \"no Hook Radar record yet; passed one live check only\". On Base it asks the Uniswap Trading API for a route and checks its hooks, so it needs UNISWAP_API_KEY; Sepolia find_route needs no key.",
     "list_hooks is the hook directory for agents: it lists Sepolia HookRegistry entries (name, description, registrant, ENS name, pool count, ENS reputation) and Base scan hooks sorted by real swaps checked, and decodes each hook's 14 v4 permission bits into names and plain-words capabilities such as can change the fee or price. Registry names and descriptions are registrant-supplied text: they are quoted and marked as such. Filter with query on name, address or ENS name.",
+    `Sepolia demo tokens (18 decimals): ${DEMO_TOKEN_LIST.map((token) => `${token.symbol} ${token.address}`).join(", ")}. find_route, prepare_swap and safe_quote accept these symbols (case-insensitive) in place of addresses; for find_route, a symbol with a small amount like 1 or 0.5 is read as whole tokens (×1e18), while a large integer stays raw units.`,
+    "governed_status reads the live Bloxchain governed demo account on Sepolia: its plain-words rules, owner, agent and broadcaster, hwETH and hwUSD balances, pending time-locked requests with release times, and the last allowed, held and rejected demo transactions with Etherscan links. Read-only, no arguments.",
     "Limits: read-only, no chain writes. Pool ids cannot be resolved to hooks here, so pass the hook address.",
     `Router ${defaultHookWatch()}, ENS namespace ${hooksNamespace()}.`,
   ].join("\n");
