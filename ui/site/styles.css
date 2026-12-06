@@ -574,6 +574,8 @@ a.tn { text-decoration: none; }
 .chat.armed .route.shown .rt-best { opacity: 1; transition: opacity 300ms ease 1000ms; }
 @media (max-width: 560px) {
   .route { padding: 12px; font-size: 11.5px; }
-  .rt-row { grid-template-columns: minmax(0, 1fr) auto; }
-  .rt-out { grid-row: 2; }
+  .rt-row { grid-template-columns: auto 1fr; }
+  .rt-name { grid-column: 1 / -1; }
+  .rt-name > span { white-space: nowrap; }
+  .rt-v { justify-self: end; }
 }
