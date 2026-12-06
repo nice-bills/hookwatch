@@ -17,7 +17,12 @@ export function mountChat(root: HTMLElement, reduce: boolean) {
   const composer = root.querySelector<HTMLElement>(".composer")!;
   const input = composer.querySelector<HTMLElement>(".cmp-in")!;
   const typedEl = composer.querySelector<HTMLElement>(".cmp-text")!;
-  const question = root.querySelector<HTMLElement>(".msg.user p")!.textContent!.trim();
+  const bubble = root.querySelector<HTMLElement>(".msg.user p")!;
+  const question = bubble.textContent!.trim();
+  // Phones hide the composer (it sits a screen below the thread); the question types in its bubble.
+  const inBubble = () => composer.offsetParent === null;
+  let bOn: HTMLElement | null = null;
+  let bOff: HTMLElement | null = null;
   const replayBtn = root.querySelector<HTMLButtonElement>("[data-replay]")!;
 
   // Split each streamed paragraph into word units once. Chips count as one word.
@@ -58,17 +63,30 @@ export function mountChat(root: HTMLElement, reduce: boolean) {
     typedEl.textContent = "";
     composer.classList.remove("typing", "sent");
     input.scrollLeft = 0;
+    bubble.textContent = question;
+    bubble.parentElement!.classList.remove("drafting");
   }
 
   async function typeQuestion(id: number) {
-    composer.classList.add("typing");
+    const bubbleMode = inBubble();
+    if (bubbleMode) {
+      bubble.innerHTML = '<span class="t-on"></span><i class="caret"></i><span class="t-off"></span>';
+      [bOn, bOff] = [bubble.querySelector(".t-on"), bubble.querySelector(".t-off")];
+      bOff!.textContent = question;
+      bubble.parentElement!.classList.add("drafting", "shown");
+    } else composer.classList.add("typing");
     for (let i = 1; i <= question.length; i++) {
       if (id !== run) return;
-      typedEl.textContent = question.slice(0, i);
-      input.scrollLeft = input.scrollWidth;
+      if (bubbleMode) {
+        bOn!.textContent = question.slice(0, i);
+        bOff!.textContent = question.slice(i);
+      } else {
+        typedEl.textContent = question.slice(0, i);
+        input.scrollLeft = input.scrollWidth;
+      }
       const ch = question[i - 1];
       // A person's rhythm: quick letters, a beat after words, a longer one after a sentence.
-      await wait(ch === "." ? jitter(240, 120) : ch === " " ? jitter(40, 70) : jitter(22, 34));
+      await wait(ch === "." ? jitter(200, 100) : ch === " " ? jitter(30, 60) : jitter(16, 26));
     }
   }
 
@@ -87,7 +105,7 @@ export function mountChat(root: HTMLElement, reduce: boolean) {
     const show = (n: number) => parts[n]!.classList.add("shown");
     const alive = () => id === run;
 
-    await wait(450); // caret blinks in the empty box first
+    await wait(350); // caret blinks in the empty box first
     if (!alive()) return;
     await typeQuestion(id);
     await wait(320);
@@ -97,6 +115,8 @@ export function mountChat(root: HTMLElement, reduce: boolean) {
     if (!alive()) return;
     typedEl.textContent = "";
     composer.classList.remove("typing");
+    bubble.textContent = question;
+    bubble.parentElement!.classList.remove("drafting");
     show(0);
     await wait(420);
     if (!alive()) return;
@@ -110,13 +130,13 @@ export function mountChat(root: HTMLElement, reduce: boolean) {
       status.classList.remove("in");
       void status.offsetWidth; // restart the line's entrance
       status.classList.add("in");
-      await wait(640);
+      await wait(560);
       if (!alive()) return;
     }
     tool.classList.add("done");
     status.textContent = "";
     show(3);
-    await wait(1250); // the three pools land one by one
+    await wait(1150); // the three pools land one by one
     if (!alive()) return;
     show(4);
     await stream(streams[1]!, id);
