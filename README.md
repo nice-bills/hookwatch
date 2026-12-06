@@ -4,7 +4,7 @@
 
 [Live site](https://hookwatch-2fnt.onrender.com) · [MCP endpoint](https://hookradar-mcp.onrender.com/mcp) · Ethereum Sepolia only
 
-![Hook Radar site: hook lookup and live proof](ui/mockups/shots/site-desktop.png)
+![Hook Radar: live radar of Uniswap v4 hooks](ui/mockups/shots/live-hero-1440.png)
 
 ## The problem
 
