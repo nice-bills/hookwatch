@@ -634,7 +634,7 @@ a.tn { text-decoration: none; }
 @media (max-width: 420px) { .nav-link { padding: 0 8px; } .nav .nb { display: none; } }
 .ex-miss[hidden] { display: none; }
 
-.ex .eyebrow { margin: 0 0 14px; color: var(--lime); font-size: 12px; letter-spacing: .12em; text-transform: uppercase; }
+.ex .eyebrow, .gv .eyebrow { margin: 0 0 14px; color: var(--lime); font-size: 12px; letter-spacing: .12em; text-transform: uppercase; }
 .ex-head { padding: clamp(120px, 14vw, 168px) 0 clamp(24px, 3vw, 36px); }
 .ex-head .big { margin-bottom: 18px; max-width: none; }
 .ex-frame { max-width: 62ch; margin: 0 0 28px; color: var(--text-2); font-size: clamp(15px, 1.3vw, 18px); line-height: 1.5; }
@@ -795,8 +795,63 @@ a.tn { text-decoration: none; }
   .hero-chat .ask-sugg { margin: 0 14px 8px; gap: 6px; }
   .nav-wallet { padding: 0 12px; }
 }
-@media (max-width: 380px) { .nav .brand span { display: none; } }
+@media (max-width: 440px) { .nav .brand span { display: none; } .nav-end { gap: 4px; } }
 .chat-top [data-chat-label] { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chat-top .wallet-btn, .chat-top .replay { flex: none; white-space: nowrap; }
 .ex-result { margin-top: 16px; min-height: 0; }
 .ex-result[hidden] { display: none; }
+
+/* ── v15: governed agent (Bloxchain) ── */
+.gv-head { padding: clamp(40px, 7vw, 96px) 0 clamp(24px, 3vw, 40px); }
+.gv-acct { margin: 18px 0 0; color: var(--text-3); font-size: 12.5px; display: flex; flex-wrap: wrap; gap: 4px 8px; }
+.gv-acct a, .gv-a a { color: var(--text-2); } 
+.gv-sec { padding: clamp(28px, 4vw, 56px) 0; }
+.gv-h2 { margin: 0 0 18px; font: 800 clamp(22px, 2.4vw, 30px)/1.1 var(--mono); letter-spacing: -.01em; text-transform: uppercase; }
+.gv-h2b { margin-top: clamp(32px, 4vw, 48px); }
+.gv-roles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+.gv-role { padding: 20px; border: 1px solid var(--line-2); border-radius: 14px; background: var(--panel); }
+.gv-role h3 { margin: 10px 0 6px; font-size: 18px; font-weight: 600; }
+.gv-role p { margin: 0; color: var(--text-2); font-size: 14.5px; line-height: 1.5; }
+.gv-k { color: var(--lime); font-size: 11.5px; letter-spacing: .08em; text-transform: uppercase; }
+.gv-role .gv-a { margin-top: 12px; font-size: 12px; color: var(--text-3); }
+.gv-flow { display: grid; gap: 0; }
+.gv-start { justify-self: start; padding: 10px 14px; border: 1px solid var(--line-2); border-radius: 10px; background: var(--panel); font-size: 13px; }
+.gv-paths { position: relative; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin-top: 28px; }
+.gv-paths::before { content: ""; position: absolute; left: 24px; top: -28px; width: 1px; height: 14px; background: var(--line-2); }
+.gv-paths::after { content: ""; position: absolute; left: 24px; right: calc(33.33% - 24px); top: -14px; height: 1px; background: var(--line-2); }
+.gv-path { position: relative; padding: 16px; border: 1px solid var(--line-2); border-radius: 12px; background: #050505; }
+.gv-path::before { content: ""; position: absolute; left: 24px; top: -15px; width: 1px; height: 14px; background: var(--line-2); }
+.gv-path b { display: block; margin: 10px 0 4px; font-weight: 600; }
+.gv-path p { margin: 0; color: var(--text-2); font-size: 14px; line-height: 1.5; }
+.gv-path.allowed { border-color: rgba(163,255,79,.3); } .gv-path.held { border-color: rgba(255,193,77,.3); } .gv-path.rejected { border-color: rgba(255,90,79,.3); }
+.gv-badge { display: inline-block; padding: 2px 8px; border-radius: 6px; font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; white-space: nowrap; }
+.gv-badge.allowed { background: var(--lime-dim); color: var(--lime); }
+.gv-badge.held { background: rgba(255,193,77,.12); color: var(--amber); }
+.gv-badge.approved { background: rgba(120,190,255,.12); color: #8cc8ff; }
+.gv-badge.rejected { background: var(--red-dim); color: var(--red); }
+.gv-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; min-height: 420px; }
+.gv-item { display: grid; grid-template-columns: 130px minmax(0, 1fr) auto; align-items: start; gap: 14px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }
+.gv-body b { font-weight: 600; } .gv-body p { margin: 3px 0 0; color: var(--text-2); font-size: 14px; line-height: 1.5; }
+.gv-tx { color: var(--text-2); font-size: 12px; white-space: nowrap; }
+@media (hover: hover) and (pointer: fine) { .gv-tx:hover, .gv-acct a:hover, .gv-a a:hover { color: var(--lime); } }
+.gv-queue { display: grid; gap: 8px; min-height: 56px; }
+.gv-pend { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 14px 16px; border: 1px dashed rgba(255,193,77,.4); border-radius: 12px; }
+.gv-wait { margin-left: auto; color: var(--amber); font-size: 12px; }
+.gv-empty { margin: 0; color: var(--text-3); font-size: 13px; }
+.gv-src { margin: 14px 0 0; color: var(--text-3); font-size: 11.5px; }
+.gv-credit { margin: 28px 0 0; padding-top: 20px; border-top: 1px solid var(--line); color: var(--text-2); }
+.gv-credit a, .gv-more .mono a { color: #fff; text-decoration: underline; text-underline-offset: 3px; }
+.gv-teaser { padding: clamp(72px, 10vw, 128px) 0; border-top: 1px solid var(--line); }
+.gv-teaser .big { margin-bottom: 16px; }
+.gv-mini { display: flex; flex-wrap: wrap; gap: 10px 24px; margin: 0 0 28px; color: var(--text-2); font-size: 15px; }
+.gv-mini > span { display: inline-flex; align-items: center; gap: 10px; }
+.gv-more { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; margin: 0; color: var(--text-3); font-size: 12.5px; }
+.gv-go { border: 1px solid var(--line-2); color: #fff; background: none; }
+@media (hover: hover) and (pointer: fine) { .gv-go:hover { border-color: rgba(163,255,79,.5); color: var(--lime); } }
+@media (max-width: 860px) {
+  .gv-roles, .gv-paths { grid-template-columns: minmax(0, 1fr); }
+  .gv-paths::after { display: none; } .gv-paths { gap: 14px; } .gv-path::before { display: none; }
+  .gv-item { grid-template-columns: minmax(0, 1fr); gap: 8px; } .gv-item .gv-badge { justify-self: start; }
+  .gv-wait { margin-left: 0; }
+}
+@media (max-width: 560px) { .nav-link { padding: 0 8px; } }
