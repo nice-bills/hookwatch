@@ -66,7 +66,7 @@ ENS is the read path, not a badge on the site. It is also the discovery path, en
 
 Evidence: resolver deploy [tx `0x18d2e88f…`](https://sepolia.etherscan.io/tx/0x18d2e88f30ab281cc1996f34fda31b6f0beea7b7f5559bed457d8d901f01e0dd), three `setResolver` txs in [`docs/live-sepolia.md`](live-sepolia.md#hook-names-computed-live-no-keeper), and the trader refusing the planted hook by its ENS name — [swap tx `0x9e40821f…`](https://sepolia.etherscan.io/tx/0x9e40821f5aa94437e2eb62ed976051f7cd8abcff6c83e1fce2a7ede47333f3df).
 
-## Demo video script (about 3:00)
+## Demo video script (about 3:40)
 
 The full script, with each beat and the shot list, is in [VIDEO-SCRIPT.md](VIDEO-SCRIPT.md). It opens on "Swap 1 hwETH for hwUSD. Find me the safest pool", holds back which pool pays 18% less, pays that off with proof #4 on chain, and ends on one line: *Hook Radar gives every Uniswap hook an ENS name your AI agent can ask before it swaps.*
 
@@ -92,8 +92,9 @@ Chapters
 0:12 Quote vs settled: proof #4's 18% gap
 0:35 One line to connect Claude; it asks ENS and skips the flagged hook
 1:10 No Claude? The site agent swaps from your own wallet
-1:50 Proof #4 on chain, the registry, and Base
-2:40 What Hook Radar is, and one line to connect
+1:50 Bloxchain: the agent's wallet has on-chain rules (allowed, held, rejected)
+2:25 Proof #4 on chain, the registry, and Base
+3:15 What Hook Radar is, and one line to connect
 
 Built for ETHGlobal Agentic Markets with Uniswap v4 (hooks, V4Quoter, Trading API route cross-check, Hook Registry) and ENS (ENSv2, HookStatusResolver wildcard names, ENSIP-26 agent seats with ERC-8004 links). Testnet only: Ethereum Sepolia. "Clean" means clean on trades through Hook Radar, not a guarantee. The Base scan is information, not proof.
 
@@ -108,4 +109,4 @@ Black `#000000` background. One giant lime `#a3ff4f` line: **DID IT PAY?** (3 wo
 
 - [ ] Add the public GitHub repo URL to the YouTube description and the ETHGlobal form.
 - [ ] Add the uploaded YouTube URL to the form.
-- [ ] Confirm the demo video is 2:50–3:10 (rule: 2:00–4:00) and that every number on screen matches this file.
+- [ ] Confirm the demo video is 3:30–3:45 (rule: 2:00–4:00) and that every number on screen matches this file.

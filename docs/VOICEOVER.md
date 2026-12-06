@@ -1,6 +1,6 @@
-# Voiceover (read this, about 3:00)
+# Voiceover (read this, about 3:40)
 
-Read calmly. Leave a 1-second pause at each blank line. Record it as one file (WAV or MP3), or one file per section named 1.wav … 6.wav.
+Read calmly. Leave a 1-second pause at each blank line. One file per section: 1.wav, 2.wav, 3.wav, 4.wav, 4b.wav, 5.wav, 6.wav.
 
 ## 1. STOP + STAY (0:00–0:12): the question
 
@@ -28,7 +28,15 @@ The agent never holds your keys. It prepares the swap, and you approve every ste
 
 And it only talks about hooks and swaps, with a hard daily budget.
 
-## 5. FINISH (1:50–2:40): pay off the 18%
+## 4b. GOVERNED (1:50–2:25): the agent's own wallet has rules, on chain
+
+But an agent that trades on its own shouldn't hold a key with unlimited power. So our trading agent's funds live in a Bloxchain account, with three keys: the agent can only ask, a relayer only submits, and I approve.
+
+Small swaps through hooks Hook Radar has recorded clean go through at once. Anything bigger waits on chain until I approve it.
+
+And if the agent tries to send tokens out, or swap through the flagged hook, the chain itself says no.
+
+## 5. FINISH (2:25–3:15): pay off the 18%
 
 But why trust that status? Because nobody types it in. A resolver with no owner and no storage computes it from on-chain proofs every time it's read.
 
@@ -38,7 +46,7 @@ And it's not just our two hooks. Any hook developer can list theirs in the Hook 
 
 On Base mainnet it answers from a replay of real swaps. That's information, not proof, and it says so.
 
-## 6. SEND (2:40–3:05): the one-sentence retell
+## 6. SEND (3:15–3:40): the one-sentence retell
 
 Claude, the site, or your own agent framework: it's the same one question before every swap.
 
