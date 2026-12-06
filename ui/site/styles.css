@@ -260,7 +260,7 @@ main > section:not(.hero) { position: relative; z-index: 1; background: var(--bg
 
 /* Radar. Sweep and pings are CSS animations on transform/opacity: they run on the compositor. */
 .radar { --sweep: 4800ms; margin: 0; width: 100%; max-width: 560px; justify-self: end; }
-.scope {
+.scope { isolation: isolate;
   position: relative; aspect-ratio: 1; border-radius: 50%; border: 1px solid var(--line-2); isolation: isolate;
   background: radial-gradient(circle, rgba(163,255,79,.07), rgba(163,255,79,0) 64%), #030303;
 }
@@ -426,4 +426,37 @@ main > section:not(.hero) { position: relative; z-index: 1; background: var(--bg
 @media (max-width: 560px) {
   /* On a phone the card sits centred inside the scope, never off screen. */
   .blip-card, .blip-card.flip-x { left: 50% !important; top: auto !important; bottom: 7%; translate: -50% 0; transform-origin: 50% 100%; }
+}
+
+/* ── v7: live field. Every screen sits on a faint lime dot grid that drifts one cell every 24 s,
+   and a blip pings now and then on the screen in view. Both are transform/opacity animations
+   on pseudo-elements, so they run on the compositor; sections out of view pause theirs. ── */
+main > section { isolation: isolate; overflow: clip; }
+main > section::before {
+  content: ""; position: absolute; z-index: -1; pointer-events: none;
+  inset: -28px 0 0 -28px; /* one cell spare on two sides, so the loop is seamless */
+  background: radial-gradient(circle, rgba(163,255,79,.16) 0 1px, transparent 1.6px) 0 0 / 28px 28px;
+  animation: field-drift 24s linear infinite paused;
+  will-change: transform;
+}
+main > section::after {
+  content: ""; position: absolute; z-index: -1; pointer-events: none;
+  left: var(--px, 50%); top: var(--py, 50%); width: 56px; height: 56px; margin: -28px 0 0 -28px; border-radius: 50%;
+  border: 1px solid rgba(163,255,79,.55);
+  background: radial-gradient(circle, rgba(163,255,79,.9) 0 2px, rgba(163,255,79,.18) 3px, transparent 10px);
+  opacity: 0; transform: scale(.2);
+  animation: field-ping var(--ping, 5.2s) var(--ease-out) var(--ping-d, 0s) infinite paused;
+}
+main > section.field-on::before, main > section.field-on::after { animation-play-state: running; }
+html.field-off main > section::before, html.field-off main > section::after { animation-play-state: paused; }
+@keyframes field-drift { to { transform: translate(28px, 28px); } }
+@keyframes field-ping {
+  0% { opacity: 0; transform: scale(.2); }
+  4% { opacity: .9; transform: scale(.3); }
+  32% { opacity: 0; transform: scale(2.4); }
+  100% { opacity: 0; transform: scale(2.4); }
+}
+@media (prefers-reduced-motion: reduce) {
+  main > section::before { animation: none; inset: 0; }
+  main > section::after { display: none; }
 }

@@ -19,6 +19,7 @@ import Lenis from "lenis";
 import { mountRadar, type SepoliaBlip } from "./radar.ts";
 import { mountStory } from "./story.ts";
 import { mountChat } from "./chat.ts";
+import { mountField } from "./field.ts";
 
 const $ = <T extends Element = HTMLElement>(sel: string, root: ParentNode = document) =>
   root.querySelector(sel) as T | null;
@@ -297,6 +298,9 @@ const story = mountStory($(".story")!, reduce.matches);
     /* leave the dashes: showing nothing beats showing a guess */
   }
 })();
+
+/* ── Live field behind every screen ── */
+mountField(reduce.matches);
 
 /* ── AI replay ── */
 mountChat($("[data-chat]")!, reduce.matches);
