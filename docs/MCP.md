@@ -8,7 +8,9 @@ shortfall proof and Etherscan links; `get_proof` and `recent_proofs` expose the 
 explains the method and limits. Sepolia (11155111) verdicts are on-chain proofs. `check_hook` also
 covers Base (8453) from a committed pool-level replay scan — information, not proof — and falls back
 to it automatically when a hook is unknown on Sepolia. `safe_quote` asks the Uniswap Trading API for
-its best route, then runs the same verdict on every v4 hook on that route before anything is signed.
+its best route, then checks every v4 hook on that route before anything is signed; it also checks
+each hooked step live, by comparing Uniswap's `V4Quoter` quote with a simulated ordinary swap at one
+pinned block, so a hook with no record gets an answer instead of "unknown".
 
 The core is testnet-only and needs no keys, and the server never writes to chain. `safe_quote` needs
 `UNISWAP_API_KEY` on the server; without it the tool is disabled with a clear message and the rest of
@@ -49,7 +51,25 @@ on every v4 hook in the response. It returns the route summary, `amountOut`, one
 - `Do not take this route: hook 0x… is flagged.`
 - `No hook in this route has a shortfall on record.`
 
-Sepolia hooks are checked on-chain (same record as `check_hook`); Base hooks use the committed
+### Live check
+
+Every hooked step is also checked live, at one pinned block:
+
+1. Ask Uniswap's `V4Quoter` what that step pays (the quote).
+2. Swap the same amount through the same pool as an ordinary caller. A tiny probe contract is
+   injected at a throwaway address with an `eth_call` state override, and the swap reverts with its
+   result, so nothing settles and no funds or keys are needed.
+3. Compare the two. Paid less than the quote by more than 0.1 bps is `flagged`; equal is `clean`;
+   could not run is `unknown`, with the reason.
+
+Each hook's final verdict combines the recorded verdict with the live one: any flag wins, then any
+clean. So a hook with no record is now checked live instead of staying `unknown`.
+
+The live check is a simulation, not the on-chain `ShortfallProof`. A hook that detects simulation
+itself (gas, coinbase, and so on) could still pass it; only the on-chain router rules that out.
+When the check cannot run, the route stays `unverified` and the answer says why.
+
+Sepolia hooks are also checked on-chain (same record as `check_hook`); Base hooks use the committed
 pool-level scan below. Without `UNISWAP_API_KEY`, the tool returns
 `safe_quote is disabled on this server (no Uniswap API key)` and the server still starts. The key is
 never logged or included in any output.

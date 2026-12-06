@@ -26,7 +26,7 @@ import {
   type BaseScanHook,
   type PoolStatus,
 } from "./base-scan.js";
-import { probeRoute, type LiveProbe, type V4Leg } from "./probe.js";
+import { canChangeSwapAmounts, probeRoute, type LiveProbe, type V4Leg } from "./probe.js";
 import {
   checkUniswapRoute,
   type RouteHookVerdict,
@@ -77,6 +77,8 @@ export type HookVerdict = {
   worstGapBps: number;
   source: HookCheck["source"];
   latestProof: LatestProof | null;
+  /** Present on `unknown` answers: whether the permission bits allow changing swap amounts. */
+  canChangeSwapAmounts?: boolean;
   links: { ens: string; hook: string; router: string };
 };
 
@@ -95,6 +97,8 @@ export type BaseHookVerdict = {
   advice: string;
   swapsChecked: number;
   caveat: string;
+  /** Present on `unknown` answers: whether the permission bits allow changing swap amounts. */
+  canChangeSwapAmounts?: boolean;
   scan: {
     blockRange: { from: number; to: number; blocks: number };
     generatedAt: string;
@@ -233,6 +237,13 @@ const ADVICE: Record<HookCheck["status"], string> = {
     "No evidence either way. Treat it as unverified and prefer a hook with a record, or avoid it.",
 };
 
+/** One line for an `unknown` answer: can this hook change what a swap pays? */
+function canChangeLine(hook: Address): string {
+  return canChangeSwapAmounts(hook)
+    ? "This hook's permission bits let it change swap amounts; run safe_quote on a route through it for a live check."
+    : "This hook's permission bits do not let it change swap amounts.";
+}
+
 /** Tool 1: verdict for one hook (Sepolia on-chain proof, or Base replay data). */
 export function checkHookTool(hookInput: string): Promise<{ text: string; json: HookVerdict }>;
 export function checkHookTool(
@@ -310,6 +321,7 @@ async function sepoliaCheck(
     worstGapBps: check.worstGapBps,
     source: check.source,
     latestProof: latest,
+    ...(check.status === "unknown" ? { canChangeSwapAmounts: canChangeSwapAmounts(address) } : {}),
     links: {
       ens: `https://sepolia.app.ens.domains/${ensName}`,
       hook: `${EXPLORER}/address/${address}`,
@@ -332,7 +344,14 @@ async function sepoliaCheck(
       : "No shortfall proof on record.";
 
   return {
-    text: [heading, colorLine, proofLine, recordLine, `Advice: ${ADVICE[check.status]}`].join("\n"),
+    text: [
+      heading,
+      colorLine,
+      proofLine,
+      recordLine,
+      ...(check.status === "unknown" ? [canChangeLine(address)] : []),
+      `Advice: ${ADVICE[check.status]}`,
+    ].join("\n"),
     json,
   };
 }
@@ -395,6 +414,7 @@ function baseCheck(
     advice: BASE_ADVICE[poolStatus],
     swapsChecked: entry?.swapsChecked ?? 0,
     caveat: BASE_CAVEAT,
+    ...(verdict === "unknown" ? { canChangeSwapAmounts: canChangeSwapAmounts(address) } : {}),
     scan: {
       blockRange: meta.blockRange,
       generatedAt: meta.generatedAt,
@@ -411,9 +431,13 @@ function baseCheck(
     : `This hook is not in the Base scan (blocks ${meta.blockRange.from}..${meta.blockRange.to}), ` +
       `so there is no replay evidence for it.`;
   return {
-    text: [heading, recordLine, `Caveat: ${BASE_CAVEAT}`, `Advice: ${BASE_ADVICE[poolStatus]}`].join(
-      "\n",
-    ),
+    text: [
+      heading,
+      recordLine,
+      ...(verdict === "unknown" ? [canChangeLine(address)] : []),
+      `Caveat: ${BASE_CAVEAT}`,
+      `Advice: ${BASE_ADVICE[poolStatus]}`,
+    ].join("\n"),
     json,
   };
 }
@@ -814,6 +838,8 @@ export function aboutTool(): { text: string; json: Record<string, unknown> } {
       enabledBy: "UNISWAP_API_KEY on the server",
       disabled: "Returns a clear disabled message and the server still starts; the key is never logged.",
       does: "Asks the Uniswap Trading API for its best route, then runs check_hook's verdict on every v4 hook on that route.",
+      liveCheck:
+        "For each hooked step it also asks Uniswap's V4Quoter for a quote and simulates the same swap as an ordinary caller at one pinned block, then compares. Paid less than the quote by more than 0.1 bps is flagged; equal is clean; could not run is unknown with the reason. A hook with no record is checked live instead of staying unknown. It is a simulation, not the on-chain ShortfallProof.",
     },
     limits: [
       "Sepolia verdicts are on-chain proofs; Base coverage is replay evidence, not an on-chain ShortfallProof.",
@@ -835,6 +861,7 @@ export function aboutTool(): { text: string; json: Record<string, unknown> } {
     "Verdicts: flagged = at least one proven shortfall (do not swap through it); clean = guarded trades were clean (history, not a guarantee); unknown = no evidence either way.",
     "Chains: Ethereum Sepolia gives on-chain proof verdicts. Base (8453) coverage is a committed pool-level replay scan: information, not proof. check_hook defaults to chain=auto, which falls back to the Base scan when a hook is unknown on Sepolia.",
     "safe_quote asks the Uniswap Trading API for its best route and checks every hook on it. It is enabled only when the server has UNISWAP_API_KEY; otherwise it says so and the rest of the server keeps working.",
+    "safe_quote also checks each hooked step live: it quotes with V4Quoter and simulates the same swap as an ordinary caller at one pinned block, then compares. A hook with no record is checked live instead of staying unknown. It is a simulation, not the on-chain ShortfallProof.",
     "Limits: read-only, no chain writes. Pool ids cannot be resolved to hooks here, so pass the hook address.",
     `Router ${defaultHookWatch()}, ENS namespace ${hooksNamespace()}.`,
   ].join("\n");

@@ -22,7 +22,7 @@ A v4 hook can quote one price and pay another. The trader sees a quote, signs, a
 claude mcp add --transport http hookradar https://hookradar-mcp.onrender.com/mcp
 ```
 
-Then ask: *"Check 191339c561f3cd9e05e71c235859467f3d544044.hooks.hookwatch.eth before I swap."* The server has four read-only tools (`check_hook`, `get_proof`, `recent_proofs`, `about`) and a `before_swap` prompt. Claude.ai, ChatGPT, Cursor and local stdio setup: [docs/MCP.md](docs/MCP.md).
+Then ask: *"Check 191339c561f3cd9e05e71c235859467f3d544044.hooks.hookwatch.eth before I swap."* The server has five read-only tools (`check_hook`, `safe_quote`, `get_proof`, `recent_proofs`, `about`) and a `before_swap` prompt. `safe_quote` also checks each hook on a real route live: Uniswap's `V4Quoter` quote vs a simulated ordinary swap at one block, flagged if the swap is paid more than 0.1 bps less. It is a simulation, not the on-chain proof. Claude.ai, ChatGPT, Cursor and local stdio setup: [docs/MCP.md](docs/MCP.md).
 
 ## Live proof on Sepolia
 
@@ -88,7 +88,7 @@ forge test                    # 38 passed
 (cd ens && bun test)          # 49 passed (needs the Sepolia fork RPC in config/sepolia.json)
 (cd sdk && bun test)          # 19 passed, 2 skipped
 (cd forensics && bun test)    # 71 passed
-(cd mcp && bun test)          # 20 passed
+(cd mcp && bun test)          # 56 passed
 ./scripts/e2e.sh              # full local run: deploy -> agents -> ENS -> lookup
 ```
 

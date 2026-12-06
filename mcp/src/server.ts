@@ -99,12 +99,16 @@ export function createServer(): McpServer {
     {
       title: "Quote a swap and check every hook on the route",
       description:
-        "Ask the Uniswap Trading API for its best exact-input route, then run Hook Radar's verdict " +
-        "on every v4 hook the route passes through, before anything is signed. Returns the route " +
-        "summary, amountOut, per-hook verdicts, an overall verdict (flagged | unverified | clean) " +
-        "and a plain advice line ('Do not take this route: hook X is flagged' / 'No hook in this " +
-        "route has a shortfall on record'). Sepolia hooks are checked on-chain; Base (8453) hooks " +
-        "use the pool-level replay scan (information, not proof). Requires UNISWAP_API_KEY on the " +
+        "Ask the Uniswap Trading API for its best exact-input route, then check every v4 hook on it " +
+        "before anything is signed. Each hook gets its recorded verdict, and every hooked step is " +
+        "also checked live at one pinned block: Hook Radar asks Uniswap's V4Quoter for a quote, " +
+        "simulates the same swap as an ordinary caller, and compares. A swap paid less than the " +
+        "quote by more than 0.1 bps is flagged; equal is clean; could not run is unknown with the " +
+        "reason. A hook with no record is checked live instead of staying unknown. Returns the route " +
+        "summary, amountOut, per-hook verdicts with the live result, an overall verdict (flagged | " +
+        "unverified | clean) and a plain advice line. The live check is a simulation, not the " +
+        "on-chain ShortfallProof. Sepolia hooks also use the on-chain record; Base (8453) hooks use " +
+        "the pool-level replay scan (information, not proof). Requires UNISWAP_API_KEY on the " +
         "server; without it the tool returns a disabled message and the rest of the server works.",
       inputSchema: {
         tokenIn: z.string().trim().min(1).describe("Input token: 0x-prefixed 20-byte address."),
@@ -245,8 +249,12 @@ export function createServer(): McpServer {
               "3. Refuse the route if any verdict is `flagged`: do not swap through that hook, and " +
                 "explain which hook was flagged and the proven gap.",
               "4. Treat `unknown` as unverified: say so plainly and prefer a route whose hooks are " +
-                "`clean`, or ask the user before proceeding through an unverified hook.",
-              "5. `clean` means Hook Radar's observed trades were clean. It is not a guarantee. Say " +
+                "`clean`.",
+              "5. If a hook is `unknown`, run `safe_quote` on the route: it checks each hooked step " +
+                "live at one pinned block by comparing Uniswap's V4Quoter quote with a simulated " +
+                "ordinary swap, so an unrecorded hook can come back flagged or clean instead of " +
+                "unknown. That live check is a simulation, not the on-chain ShortfallProof.",
+              "6. `clean` means Hook Radar's observed trades were clean. It is not a guarantee. Say " +
                 "that once, briefly.",
               "",
               "Verdicts come from on-chain proofs on Ethereum Sepolia only; do not imply mainnet coverage.",

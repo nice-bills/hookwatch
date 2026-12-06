@@ -1,4 +1,6 @@
 import { describe, expect, test } from "bun:test";
+import type { Address } from "viem";
+import type { HookCheck } from "@hookwatch/sdk";
 import {
   UserInputError,
   aboutTool,
@@ -71,6 +73,71 @@ describe("input validation (offline)", () => {
     expect(text).toContain("flagged");
     expect(text).toContain("Sepolia");
     expect(json.tools).toContain("check_hook");
+  });
+
+  test("about() mentions the live check in safe_quote", () => {
+    const { text, json } = aboutTool();
+    expect(text).toContain("simulates the same swap");
+    expect((json.safeQuote as { liveCheck?: string }).liveCheck).toContain("V4Quoter");
+  });
+});
+
+// Permission bits: 0x…0008 has beforeSwapReturnsDelta set; 0x…0100 has neither delta bit.
+const CAN_CHANGE = "0x0000000000000000000000000000000000000008";
+const CANNOT_CHANGE = "0x0000000000000000000000000000000000000100";
+
+const unknownCheck = (hook: Address): HookCheck => ({
+  hook,
+  status: "unknown",
+  cleanTrades: 0,
+  shortfalls: 0,
+  worstGapBps: 0,
+  lastProof: null,
+  source: "onchain",
+  ensName: `${hook.slice(2).toLowerCase()}.hooks.hookwatch.eth`,
+});
+
+describe("check_hook unknown answers add the permission-bit line (offline)", () => {
+  test("Sepolia: a hook with no delta bits cannot change swap amounts", async () => {
+    const { text, json } = await checkHookTool(CANNOT_CHANGE, {
+      chain: "sepolia",
+      deps: { checkSepolia: async (hook) => unknownCheck(hook) },
+    });
+    expect(json.verdict).toBe("unknown");
+    expect(json.canChangeSwapAmounts).toBe(false);
+    expect(text).toContain("do not let it change swap amounts");
+    expect(text).not.toContain("run safe_quote");
+  });
+
+  test("Sepolia: a hook with a delta bit can change swap amounts, points to safe_quote", async () => {
+    const { text, json } = await checkHookTool(CAN_CHANGE, {
+      chain: "sepolia",
+      deps: { checkSepolia: async (hook) => unknownCheck(hook) },
+    });
+    expect(json.verdict).toBe("unknown");
+    expect(json.canChangeSwapAmounts).toBe(true);
+    expect(text).toContain("let it change swap amounts");
+    expect(text).toContain("run safe_quote on a route through it for a live check");
+  });
+
+  test("Base: an unscanned hook gets the same permission-bit line", async () => {
+    const { text, json } = await checkHookTool(CAN_CHANGE, {
+      chain: "base",
+      deps: { lookupBase: () => null },
+    });
+    expect(json.verdict).toBe("unknown");
+    expect(json.canChangeSwapAmounts).toBe(true);
+    expect(text).toContain("run safe_quote on a route through it for a live check");
+  });
+
+  test("Base: no delta bits means it cannot change swap amounts", async () => {
+    const { text, json } = await checkHookTool(CANNOT_CHANGE, {
+      chain: "base",
+      deps: { lookupBase: () => null },
+    });
+    expect(json.verdict).toBe("unknown");
+    expect(json.canChangeSwapAmounts).toBe(false);
+    expect(text).toContain("do not let it change swap amounts");
   });
 });
 
