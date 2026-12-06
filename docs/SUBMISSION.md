@@ -66,7 +66,7 @@ ENS is the read path, not a badge on the site. It is also the discovery path, en
 
 Evidence: resolver deploy [tx `0x18d2e88f…`](https://sepolia.etherscan.io/tx/0x18d2e88f30ab281cc1996f34fda31b6f0beea7b7f5559bed457d8d901f01e0dd), three `setResolver` txs in [`docs/live-sepolia.md`](live-sepolia.md#hook-names-computed-live-no-keeper), and the trader refusing the planted hook by its ENS name — [swap tx `0x9e40821f…`](https://sepolia.etherscan.io/tx/0x9e40821f5aa94437e2eb62ed976051f7cd8abcff6c83e1fce2a7ede47333f3df).
 
-## Demo video script (about 2:30)
+## Demo video script (about 3:00)
 
 The full script, with each beat and the shot list, is in [VIDEO-SCRIPT.md](VIDEO-SCRIPT.md). It opens on "Swap 1 hwETH for hwUSD. Find me the safest pool", holds back which pool pays 18% less, pays that off with proof #4 on chain, and ends on one line: *Hook Radar gives every Uniswap hook an ENS name your AI agent can ask before it swaps.*
 
@@ -108,4 +108,4 @@ Black `#000000` background. One giant lime `#a3ff4f` line: **DID IT PAY?** (3 wo
 
 - [ ] Add the public GitHub repo URL to the YouTube description and the ETHGlobal form.
 - [ ] Add the uploaded YouTube URL to the form.
-- [ ] Confirm the demo video is 2:30–3:00 and that every number on screen matches this file.
+- [ ] Confirm the demo video is 2:50–3:10 (rule: 2:00–4:00) and that every number on screen matches this file.
