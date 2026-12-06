@@ -727,3 +727,6 @@ a.tn { text-decoration: none; }
 .ask-note { margin: 0; padding: 10px 12px; border: 1px dashed var(--line-2); border-radius: 10px; color: var(--text-2); font-size: 14px; }
 .ask-note.amber { border-color: rgba(255,193,77,.4); color: var(--amber); }
 @media (prefers-reduced-motion: reduce) { .live-msg, .ask-answer .lw { animation: none; } .tool.pending .tool-name { animation: none; } }
+.ex-q { quotes: "\201C" "\201D"; }
+.ex-by { display: block; margin-top: 3px; color: var(--text-3); font-size: 10.5px; font-weight: 400; letter-spacing: .04em; text-transform: uppercase; }
+.ex-desc q { quotes: "\201C" "\201D"; }

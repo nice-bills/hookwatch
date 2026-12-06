@@ -24,7 +24,7 @@ const FALLBACK: Entry[] = [
   { hook: KNOWN.planted, registrant: DEPLOYER, name: "Planted quote-dodging hook", description: "A test hook built to cheat: it pays the quote when simulated but takes about 18% from a real swap.", pools: 1 },
 ];
 
-type Entry = { hook: Address; registrant: Address; name: string; description: string; pools: number };
+type Entry = { hook: Address; registrant: Address; name: string; description: string; pools: number; listed?: boolean };
 type Status = "clean" | "flagged" | "none" | "unreachable" | "loading";
 type Row = {
   chain: "sepolia" | "base";
@@ -33,6 +33,7 @@ type Row = {
   name: string;
   description: string;
   registrant?: Address;
+  listed?: boolean; // name and description were written by whoever listed the hook
   pools?: number;
   status: Status;
   rep?: { clean: string | null; shortfalls: string | null; worst: string | null; lastProof: string | null };
@@ -54,6 +55,8 @@ export function permissions(hook: string) {
 
 const $ = <T extends Element = HTMLElement>(s: string, r: ParentNode = document) => r.querySelector<T>(s);
 const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+/** Registry text is untrusted: drop control characters and newlines, cap the length. */
+const clean = (s: string, max: number) => s.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069]+/g, " ").trim().slice(0, max);
 const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`;
 
 async function readDirectory(): Promise<{ entries: Entry[]; fromRegistry: boolean }> {
@@ -64,7 +67,7 @@ async function readDirectory(): Promise<{ entries: Entry[]; fromRegistry: boolea
   for (let i = 0; i < n; i++) {
     const e = await client.readContract({ ...r, functionName: "entryAt", args: [BigInt(i)] });
     const pools = await client.readContract({ ...r, functionName: "poolsOf", args: [e.hook] }).catch(() => []);
-    entries.push({ hook: getAddress(e.hook), registrant: getAddress(e.registrant), name: e.name, description: e.description, pools: pools.length });
+    entries.push({ hook: getAddress(e.hook), registrant: getAddress(e.registrant), name: e.name, description: e.description, pools: pools.length, listed: true });
   }
   return { entries, fromRegistry: true };
 }
@@ -94,7 +97,9 @@ const STATUS_TEXT: Record<Status, string> = { clean: "clean", flagged: "flagged"
 
 function statusPill(row: Row) {
   const replay = row.chain === "base";
-  const text = replay ? (row.status === "clean" ? "clean in replay" : "no record") : STATUS_TEXT[row.status];
+  const text = replay
+    ? row.status === "clean" ? "clean in replay" : row.status === "flagged" ? "shortfall in replay" : "no record"
+    : STATUS_TEXT[row.status];
   return el("span", `ex-st ${row.status}`, text);
 }
 
@@ -112,7 +117,12 @@ function card(row: Row) {
   const c = el("article", `ex-card ${row.chain}`);
   c.dataset.status = row.status;
   const top = el("div", "ex-top");
-  top.append(el("h3", "ex-name", row.name), statusPill(row));
+  // A registry name is whatever the lister typed: quote it, mark it as theirs, never style it as a verdict.
+  const title = el("h3", "ex-name");
+  if (row.listed) {
+    title.append(el("q", "ex-q", clean(row.name, 32)), el("span", "ex-by mono", "name given by lister"));
+  } else title.textContent = row.name;
+  top.append(title, statusPill(row));
   const ens = el("p", "ex-ens mono");
   ens.innerHTML = '<svg class="ens-ic" aria-hidden="true"><use href="#lg-ens"/></svg>';
   const label = el("span");
@@ -124,7 +134,12 @@ function card(row: Row) {
   addr.target = "_blank";
   addr.rel = "noopener";
   c.append(top, ens);
-  if (row.description) c.append(el("p", "ex-desc", row.description));
+  if (row.description) {
+    const d = el("p", "ex-desc");
+    if (row.listed) d.append(el("q", "", clean(row.description, 280)));
+    else d.textContent = row.description;
+    c.append(d);
+  }
   c.append(permChips(row.hook));
   const facts = el("dl", "ex-facts mono");
   const fact = (k: string, v: string) => facts.append(el("dt", "", k), el("dd", "", v));
@@ -220,7 +235,7 @@ async function boot() {
           name: `Base hook ${h.hook.slice(0, 8)}`,
           description: "",
           // Same field the main page's legend uses: the pool-level replay verdict.
-          status: h.pool === "clean" ? ("clean" as const) : ("none" as const),
+          status: h.pool === "clean" ? ("clean" as const) : h.pool === "shortfall" ? ("flagged" as const) : ("none" as const),
           swaps: h.swaps,
         }));
       $("[data-base-meta]")!.textContent = `${scan.pool.hooks} hooks · ${scan.blockRange.blocks.toLocaleString("en-US")} blocks replayed`;
@@ -238,7 +253,7 @@ async function boot() {
   }
   $("[data-src]")!.textContent = dir.fromRegistry
     ? `${dir.entries.length} listed in the HookRegistry`
-    : "Registry deploys today · showing the two hooks Hook Radar deployed";
+    : "Couldn't read the registry · showing the two hooks Hook Radar deployed";
   sepolia = dir.entries.map((e) => ({
     chain: "sepolia",
     hook: e.hook,
@@ -246,6 +261,7 @@ async function boot() {
     name: e.name,
     description: e.description,
     registrant: e.registrant,
+    listed: e.listed,
     pools: e.pools,
     status: "loading",
   }));

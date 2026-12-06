@@ -4,11 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Hook Radar · Uniswap v4 hook checker</title>
-<meta name="description" content="Hook Radar checks every Uniswap v4 swap against its quote, writes a proof on chain when a hook pays less, and publishes each hook's record at its ENS name. Live on Sepolia.">
+<meta name="description" content="Hook Radar checks Uniswap v4 swaps made through its router against their quote, writes a proof on chain when a hook pays less, and publishes each hook's record at its ENS name. Live on Sepolia.">
 <meta name="theme-color" content="#000000">
 <meta property="og:title" content="Hook Radar">
 <meta property="og:url" content="https://hookradar.onrender.com/">
-<meta property="og:description" content="No guesswork. Just live proof for every Uniswap v4 hook. Look up any hook by address or ENS name.">
+<meta property="og:description" content="Live proof for Uniswap v4 hooks: every swap through the Hook Radar router is checked against its quote. Look up any hook by address or ENS name.">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -188,7 +188,7 @@
   <section class="ens" id="ens" aria-labelledby="h-ens">
     <div class="wrap">
       <h2 id="h-ens" class="big" data-reveal>Ask <span class="l">ENS</span>, not&nbsp;us</h2>
-      <p class="sub" data-reveal>Each hook’s <code class="mono">hookwatch.status</code> is computed live from on-chain proofs by a resolver with no owner and no storage. Nobody can edit it.</p>
+      <p class="sub" data-reveal>Each hook’s <code class="mono">hookwatch.status</code> is computed on chain from Hook Radar’s proofs by a resolver with no owner and no storage. We control hookwatch.eth, which points to that resolver.</p>
       <div class="ens-grid">
         <div class="tree-card" data-tree data-reveal data-glow>
           <p class="tree-top mono"><span>Live on Sepolia · ENSv2</span><a href="https://sepolia.etherscan.io/address/0xb8fc194b3912744c5fe21f10e61cf23d114aa996" target="_blank" rel="noopener">Resolver 0xb8fc…a996 ↗</a></p>
