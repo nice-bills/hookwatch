@@ -34,7 +34,7 @@ writeFileSync(join(dist, "base-scan.json"), JSON.stringify(slim));
 // Every viem import (the SDK's included) resolves to this package's single copy.
 const viemRoot = join(here, "node_modules");
 const result = await Bun.build({
-  entrypoints: [join(here, "src/main.ts"), join(here, "src/explorer.ts"), join(here, "src/lookup.ts")],
+  entrypoints: [join(here, "src/main.ts"), join(here, "src/explorer.ts")],
   outdir: dist,
   target: "browser",
   minify: true,

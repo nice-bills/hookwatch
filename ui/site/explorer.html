@@ -31,8 +31,7 @@
     </a>
     <div class="nav-end">
       <a class="nav-link" href="explorer.html" aria-current="page">Explorer</a>
-      <button class="wallet-btn nav-wallet mono" type="button" data-wallet data-short="Connect">Connect wallet</button>
-      <a class="btn lime sm" href="lookup.html">Look up<span class="nb"> a hook</span></a>
+      <button class="btn lime sm nav-wallet" type="button" data-wallet data-short="Connect">Connect wallet</button>
     </div>
   </nav>
 </header>
@@ -46,7 +45,7 @@
       <div class="ex-bar">
         <label class="ex-search"><span class="sr">Search hooks</span>
           <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5L14 14"/></svg>
-          <input data-q type="search" autocomplete="off" spellcheck="false" placeholder="Address, ENS name or hook name"></label>
+          <input data-q type="search" autocomplete="off" spellcheck="false" placeholder="Search a hook by name, contract address or ENS name"></label>
         <div class="seg mono" data-filter role="group" aria-label="Status">
           <button type="button" data-v="all" aria-pressed="true">All</button><button type="button" data-v="clean" aria-pressed="false">Clean</button><button type="button" data-v="flagged" aria-pressed="false">Flagged</button><button type="button" data-v="none" aria-pressed="false">No record</button>
         </div>
@@ -54,7 +53,7 @@
           <button type="button" data-v="all" aria-pressed="true">Both</button><button type="button" data-v="sepolia" aria-pressed="false">Sepolia</button><button type="button" data-v="base" aria-pressed="false">Base</button>
         </div>
       </div>
-      <a class="ex-miss mono" data-miss hidden href="lookup.html">Not in the directory. Check it in the lookup →</a>
+      <output class="result ex-result" data-result hidden aria-live="polite"></output>
     </div>
   </section>
 

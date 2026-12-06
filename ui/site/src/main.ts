@@ -138,10 +138,10 @@ runsP
   })
   .catch(() => $(".leg-src")!.textContent = "Sepolia unreachable");
 
-/* ── Lookup lives on its own page now; the radar's blips open it there ── */
+/* ── Lookup lives in the Explorer; the radar's blips open it there ── */
 let scrollToEl: (el: HTMLElement) => void = (el) => el.scrollIntoView({ behavior: reduce.matches ? "auto" : "smooth" });
 function lookupFromElsewhere(name: string) {
-  location.href = `lookup.html?hook=${encodeURIComponent(name)}`;
+  location.href = `explorer.html?hook=${encodeURIComponent(name)}`;
 }
 
 /* ── Swap story: proof #4, the same proof the AI replay shows ── */

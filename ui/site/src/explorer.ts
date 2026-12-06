@@ -8,6 +8,7 @@ import { TEXT_KEYS, hookEnsName } from "../../../sdk/src/ens.ts";
 import { client, ETHERSCAN, KNOWN, NAMESPACE, UNIVERSAL_RESOLVER, readBaseScan } from "./chain.ts";
 import { mountField } from "./field.ts";
 import { mountWalletButton } from "./wallet.ts";
+import { looksLikeHook, mountVerdict } from "./verdict.ts";
 
 document.querySelectorAll<HTMLButtonElement>("[data-wallet]").forEach(mountWalletButton);
 
@@ -208,12 +209,6 @@ function render() {
   more.textContent = `Show ${Math.min(24, bRows.length - state.baseShown)} more`;
   $("[data-count-sepolia]")!.textContent = String(sRows.length);
   $("[data-count-base]")!.textContent = String(bRows.length);
-  // A full address or hook name that is not listed: send it to the lookup.
-  const q = state.q.trim();
-  const miss = $<HTMLAnchorElement>("[data-miss]")!;
-  const looksExact = /^(0x)?[0-9a-fA-F]{40}$/.test(q) || q.endsWith(".eth");
-  miss.hidden = !(looksExact && !sRows.length && !bRows.length);
-  miss.href = `lookup.html?hook=${encodeURIComponent(q)}`;
 }
 
 function segmented(attr: string, key: "filter" | "chain") {
@@ -232,10 +227,40 @@ async function boot() {
   segmented("data-filter", "filter");
   segmented("data-chain", "chain");
   const input = $<HTMLInputElement>("[data-q]")!;
+  // A full hook address or ENS name also gets the live verdict card, read from ENS and the router.
+  const verdict = mountVerdict($("[data-result]")!, reduce);
+  let last = "";
+  let t = 0;
+  const check = (now: boolean) => {
+    clearTimeout(t);
+    const q = input.value.trim();
+    if (!looksLikeHook(q)) {
+      if (last) verdict.clear();
+      last = "";
+      return;
+    }
+    if (q.toLowerCase() === last) return;
+    const go = () => {
+      last = q.toLowerCase();
+      void verdict.run(q);
+    };
+    if (now) go();
+    else t = window.setTimeout(go, 350);
+  };
   input.addEventListener("input", () => {
     state.q = input.value;
     render();
+    check(false);
   });
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") check(true);
+  });
+  const fromLink = new URL(location.href).searchParams.get("hook");
+  if (fromLink) {
+    input.value = fromLink;
+    state.q = fromLink;
+    check(true);
+  }
   $("[data-more]")!.addEventListener("click", () => {
     state.baseShown += 24;
     render();

@@ -782,10 +782,8 @@ a.tn { text-decoration: none; }
 .connect-sec .big { margin-bottom: 16px; }
 .lk-page { padding: clamp(28px, 5vw, 72px) 0 clamp(80px, 10vw, 140px); }
 .lk-page h1.big { margin: 0 0 14px; }
-.nav-wallet { min-height: 40px; padding: 0 14px; border: 1px solid var(--line-2); border-radius: 10px; background: none; color: #fff; font-size: 12.5px; white-space: nowrap; cursor: pointer; transition: border-color 160ms ease, color 160ms ease, transform 140ms var(--ease-out); }
-.nav-wallet.on { border-color: rgba(163,255,79,.45); color: var(--lime); }
-.nav-wallet:active { transform: scale(.97); }
-@media (hover: hover) and (pointer: fine) { .nav-wallet:hover { border-color: rgba(255,255,255,.3); } }
+.nav-wallet { white-space: nowrap; cursor: pointer; border: 1px solid transparent; }
+.nav-wallet.on { background: transparent; border-color: rgba(163,255,79,.45); color: var(--lime); font-family: var(--mono); font-size: 13px; }
 @media (max-width: 1023px) { .hero-grid .radar { display: none; } }
 @media (max-width: 560px) {
   .hero { padding-top: 14px; }
@@ -795,8 +793,10 @@ a.tn { text-decoration: none; }
   .hero-chat.is-live .chat-body { max-height: 46vh; padding: 12px 14px; }
   .hero-chat .chat-top { min-height: 44px; }
   .hero-chat .ask-sugg { margin: 0 14px 8px; gap: 6px; }
-  .nav-wallet { min-height: 36px; padding: 0 10px; font-size: 12px; }
+  .nav-wallet { padding: 0 12px; }
 }
-@media (max-width: 420px) { .nav .brand span { display: none; } .nav-end { gap: 6px; } }
+@media (max-width: 380px) { .nav .brand span { display: none; } }
 .chat-top [data-chat-label] { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chat-top .wallet-btn, .chat-top .replay { flex: none; white-space: nowrap; }
+.ex-result { margin-top: 16px; min-height: 0; }
+.ex-result[hidden] { display: none; }
