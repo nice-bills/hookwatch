@@ -23,7 +23,7 @@ import { ERC8004, ETHERSCAN_TX, HOOKRADAR_MCP_URL, HOOKWATCH_URL, RECORD_KEYS } 
 import { permissionedRegistryAbi } from './abis'
 import { registerLabel, readText, setRecordsIfChanged, setResolver, type TxContext } from './ensv2'
 import { ensureIdentity, type IdentityResult } from './erc8004'
-import { rootAgentContext } from './records'
+import { loadPoolsDeployment, poolsRecord, rootAgentContext, type PoolsDeployment } from './records'
 
 export interface SeatDefinition {
   label: 'canary' | 'trader'
@@ -150,7 +150,7 @@ export function seatRecords(input: SeatRecordInput): Record<string, string> {
   return records
 }
 
-/** Root-name records that describe the router and how to read the watchlist. */
+/** Root-name records that describe the router, the pools and how to read the watchlist. */
 export function rootRecords(opts: {
   rootName: string
   hooksNamespace: string
@@ -158,10 +158,13 @@ export function rootRecords(opts: {
   url?: string
   description?: string
   endpoint?: string
+  /** Pools to publish (default: the deploy lane's deployments/11155111.json). */
+  pools?: PoolsDeployment
 }): Record<string, string> {
   return {
     [RECORD_KEYS.router]: getAddress(opts.hookwatch),
     [RECORD_KEYS.chain]: String(ERC8004.chainId),
+    [RECORD_KEYS.pools]: poolsRecord(opts.pools ?? loadPoolsDeployment()),
     [RECORD_KEYS.url]: opts.url ?? HOOKWATCH_URL,
     [RECORD_KEYS.description]:
       opts.description ??

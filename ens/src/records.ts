@@ -1,7 +1,55 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { RECORD_KEYS } from './config'
 
 /** The on-chain Hook Radar record mirrored into ENS text records. */
 export const TEXT_KEYS = RECORD_KEYS
+
+/** One Uniswap v4 pool from the deploy lane's machine-readable record. */
+export interface PoolDeployment {
+  currency0: string
+  currency1: string
+  fee: number
+  tickSpacing: number
+  hooks: string
+}
+
+export interface PoolsDeployment {
+  pools?: Record<string, PoolDeployment>
+}
+
+/** Human labels for the pools the deploy lane knows, keyed by deployment key. */
+export const POOL_LABELS: Record<string, string> = {
+  noHook: 'no hook',
+  disclosedFee: 'disclosed 0.30% fee hook',
+  quoteDodging: 'planted quote-dodging hook',
+}
+
+const LANE_ROOT = resolve(import.meta.dir, '..')
+/** Machine-readable deployment the `deploy` lane writes at the repo root. */
+export const REPO_DEPLOYMENT_FILE = resolve(LANE_ROOT, '../deployments/11155111.json')
+
+/** Read the deploy lane's deployment file (pools only; other fields are ignored). */
+export function loadPoolsDeployment(file = REPO_DEPLOYMENT_FILE): PoolsDeployment {
+  return JSON.parse(readFileSync(file, 'utf8')) as PoolsDeployment
+}
+
+/**
+ * ENS `hookwatch.pools`: a compact JSON array of {label, currency0, currency1,
+ * fee, tickSpacing, hooks} for every pool in the deployment, so any agent can
+ * find candidate pools from ENS alone. No whitespace: it is one text record.
+ */
+export function poolsRecord(deployment: PoolsDeployment): string {
+  const pools = Object.entries(deployment.pools ?? {}).map(([key, pool]) => ({
+    label: POOL_LABELS[key] ?? key,
+    currency0: pool.currency0,
+    currency1: pool.currency1,
+    fee: pool.fee,
+    tickSpacing: pool.tickSpacing,
+    hooks: pool.hooks,
+  }))
+  return JSON.stringify(pools)
+}
 
 export const AGENT_CONTEXT_KEY = RECORD_KEYS.agentContext
 
@@ -88,6 +136,8 @@ export function rootAgentContext(rootName: string, hooksNamespace: string): stri
     '           hookwatch.worst-gap-bps, hookwatch.last-proof',
     '  rule:    refuse to route through a hook whose hookwatch.status is "flagged".',
     '  read:    hookwatch.router (the Hook Radar router) and hookwatch.chain (11155111).',
+    '',
+    "hookwatch.pools lists the v4 pools Hook Radar watches; ask the agent-endpoint's find_route tool for the safest one.",
     '',
     'Agent seats live directly under this name (canary, trader) and publish ENSIP-26 agent-context,',
     'agent-endpoint, url, description and an ENSIP-25 agent-registration record linking each seat',

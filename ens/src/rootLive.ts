@@ -1,12 +1,12 @@
 /**
- * Live (Sepolia) refresh of the root name's records only: router, chain, url,
- * description, ENSIP-26 agent-context and agent-endpoint (the MCP server).
+ * Live (Sepolia) refresh of the root name's records only: router, chain, pools,
+ * url, description, ENSIP-26 agent-context and agent-endpoint (the MCP server).
  * Writes only keys that changed, in one multicall.
  *
  *   RPC_URL=https://ethereum-sepolia-rpc.publicnode.com \
  *   HOOKWATCH_KEY_FILE=/secure/path/sepolia.key bun src/rootLive.ts
  */
-import { LIVE_DEPLOYMENTS_FILE } from './config'
+import { LIVE_DEPLOYMENTS_FILE, RECORD_KEYS } from './config'
 import { createEnsPublicClient, createEnsWalletClient } from './client'
 import { readText, setRecordsIfChanged, type TxContext } from './ensv2'
 import { readPrivateKeyFile } from './live'
@@ -34,3 +34,4 @@ console.log(`[root] ${hash ? `updated https://sepolia.etherscan.io/tx/${hash}` :
 for (const key of ['agent-endpoint', 'url']) {
   console.log(`[root] ${key} = ${await readText(client, deployment.rootName, key)}`)
 }
+console.log(`[root] ${RECORD_KEYS.pools} = ${await readText(client, deployment.rootName, RECORD_KEYS.pools)}`)

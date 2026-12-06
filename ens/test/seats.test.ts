@@ -102,6 +102,23 @@ describe('seat naming + records (pure)', () => {
     expect(records[RECORD_KEYS.url]).toBe('https://example.test')
     expect(records[RECORD_KEYS.agentContext]).toContain(HOOKS_NAMESPACE)
     expect(records[RECORD_KEYS.agentContext]).toContain('hookwatch.status')
+    // Pools come from deployments/11155111.json by default.
+    const pools = JSON.parse(records[RECORD_KEYS.pools]!) as { label: string }[]
+    expect(pools.map((p) => p.label)).toEqual([
+      'no hook',
+      'disclosed 0.30% fee hook',
+      'planted quote-dodging hook',
+    ])
+  })
+
+  test('root records accept an explicit pools deployment', () => {
+    const records = rootRecords({
+      rootName: ROOT_NAME,
+      hooksNamespace: HOOKS_NAMESPACE,
+      hookwatch: SEED_HOOKS.honest,
+      pools: { pools: {} },
+    })
+    expect(records[RECORD_KEYS.pools]).toBe('[]')
   })
 })
 

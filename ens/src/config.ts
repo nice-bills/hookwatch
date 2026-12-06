@@ -105,6 +105,8 @@ export const RECORD_KEYS = {
   // Root-name records.
   router: 'hookwatch.router',
   chain: 'hookwatch.chain',
+  // Discovery layer: the v4 pools Hook Radar watches (compact JSON array).
+  pools: 'hookwatch.pools',
   url: 'url',
   description: 'description',
 } as const
