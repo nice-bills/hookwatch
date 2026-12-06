@@ -8,6 +8,16 @@ Addresses: [deployments/11155111.json](../deployments/11155111.json).
 | Hook Radar router (Sourcify exact match) | [0x4d8Cec2Cb392CcE18bb3322461e7F42102F7b732](https://sepolia.etherscan.io/address/0x4d8Cec2Cb392CcE18bb3322461e7F42102F7b732) |
 | Disclosed-fee hook (honest, 0.30%) | [0xFe0f9f28128bFcbb1f4E3da46A68Faa510490044](https://sepolia.etherscan.io/address/0xFe0f9f28128bFcbb1f4E3da46A68Faa510490044) |
 | Planted quote-dodging hook (18% hidden take) | [0x191339C561F3cd9e05e71C235859467F3d544044](https://sepolia.etherscan.io/address/0x191339C561F3cd9e05e71C235859467F3d544044) |
+| Hook Registry (Sourcify exact match) | [0xc462Ba172F57e8A8a735a4e9DAD296E1C550Bd2d](https://sepolia.etherscan.io/address/0xc462Ba172F57e8A8a735a4e9DAD296E1C550Bd2d) |
+
+## Hook Registry
+
+"ERC-8004, but for Uniswap v4 hooks": a permissionless directory of hooks and their pools. No admin, no owner, no delete; the registrant can only add pools (max 16, each initialized and owned by the hook). Source: [`contracts/src/registry/HookRegistry.sol`](../contracts/src/registry/HookRegistry.sol), 31 tests in [`contracts/test/HookRegistry.t.sol`](../contracts/test/HookRegistry.t.sol). Full guide: [docs/REGISTRY.md](REGISTRY.md).
+
+- Deploy: [tx `0x31a2bd56…`](https://sepolia.etherscan.io/tx/0x31a2bd569c387cfe156e4834dbf3e7d1bcd51d60bad64b7a8d1546c6559b3754).
+- Listing "Disclosed 0.30% fee" for [`0xFe0f9f28…0044`](https://sepolia.etherscan.io/address/0xFe0f9f28128bFcbb1f4E3da46A68Faa510490044): [tx `0x7b50976f…`](https://sepolia.etherscan.io/tx/0x7b50976f6da24ac2beb150b08a9ea141ebecac7240344705531492add10471a3).
+- Listing "Planted quote-dodger" for [`0x191339C5…0044`](https://sepolia.etherscan.io/address/0x191339C561F3cd9e05e71C235859467F3d544044): [tx `0xef23a072…`](https://sepolia.etherscan.io/tx/0xef23a0727849f89f45f763a0f25ac9ff006f903aafca8e6942b3d0369c55e84f).
+- Agents read it with `list_hooks`; `find_route` pulls candidate pools from it as well as from ENS. A listing says a hook exists, not that it is safe. Only the proof record says that.
 
 ## Agent run (`cd agents && HOOKWATCH_KEY_FILE=… bun src/demo.ts --live`)
 

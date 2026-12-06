@@ -40,7 +40,7 @@ Pool list: hookwatch.pools on hookwatch.eth.
 Skipped: planted quote-dodging hook — flagged (a normal swap was paid 1799.99 bps less than the quote).
 ```
 
-The server has six read-only tools (`find_route`, `check_hook`, `safe_quote`, `get_proof`, `recent_proofs`, `about`) and a `before_swap` prompt. `check_hook` reads one hook by address or ENS name. `safe_quote` and `find_route` also check each pool live: Uniswap's `V4Quoter` quote vs a simulated ordinary swap at one block, flagged if the swap is paid more than 0.1 bps less. It is a simulation, not the on-chain proof. `find_route` on `chain=base` takes its route from Uniswap's Trading API and needs `UNISWAP_API_KEY`. Claude.ai, ChatGPT, Cursor and local stdio setup: [docs/MCP.md](docs/MCP.md).
+The server has seven read-only tools (`list_hooks`, `find_route`, `check_hook`, `safe_quote`, `get_proof`, `recent_proofs`, `about`) and a `before_swap` prompt. `list_hooks` is the hook directory, built from the Hook Registry below. `check_hook` reads one hook by address or ENS name. `safe_quote` and `find_route` also check each pool live: Uniswap's `V4Quoter` quote vs a simulated ordinary swap at one block, flagged if the swap is paid more than 0.1 bps less. It is a simulation, not the on-chain proof. `find_route` on `chain=base` takes its route from Uniswap's Trading API and needs `UNISWAP_API_KEY`. Claude.ai, ChatGPT, Cursor and local stdio setup: [docs/MCP.md](docs/MCP.md).
 
 ## Live proof on Sepolia
 
@@ -83,9 +83,15 @@ This is a replay of 476 real swaps against `V4Quoter`, not an on-chain proof. It
 - **The name changes what an agent does.** The trader refuses flagged hooks by ENS name, and the SDK merges the ENS answer with the on-chain record ([`sdk/src/check.ts`](sdk/src/check.ts)). A plain ENS client can read the same records with no Hook Radar code ([docs/INTEGRATE.md](docs/INTEGRATE.md)).
 - **The pool list is a record too.** `hookwatch.pools` on `hookwatch.eth` holds the candidate pools as compact JSON (`label`, `currency0`, `currency1`, `fee`, `tickSpacing`, `hooks`), so `find_route` needs nothing but ENS to know what to check ([`ens/src/records.ts`](ens/src/records.ts)).
 
+## Hook Registry
+
+Anyone can list a v4 hook in the [Hook Registry](docs/REGISTRY.md), live on Sepolia at [`0xc462Ba172F57e8A8a735a4e9DAD296E1C550Bd2d`](https://sepolia.etherscan.io/address/0xc462Ba172F57e8A8a735a4e9DAD296E1C550Bd2d). It is "ERC-8004, but for hooks": an entry is the hook's identity, its ENS name is the same identity, and its proof record is its reputation. No admin, no delete, no curation.
+
+Listing earns no trust. Anyone can list any hook; trust comes only from the on-chain `ShortfallProof` record. Agents browse the registry with `list_hooks`, and `find_route` ranks hooks with a clean record above hooks that only passed a live check.
+
 ## Repo map
 
-- [`contracts/`](contracts/) — `HookWatch` router, `HookStatusResolver`, test hooks, red-team hooks (Solidity).
+- [`contracts/`](contracts/) — `HookWatch` router, `HookStatusResolver`, `HookRegistry`, test hooks, red-team hooks (Solidity).
 - [`agents/`](agents/) — canary and trader demo agents (TypeScript, viem).
 - [`ens/`](ens/) — ENSv2 setup, live resolver wiring, hook names, agent seats.
 - [`forensics/`](forensics/) — Base replay scanner: `V4Quoter` vs real settlement.
@@ -93,7 +99,7 @@ This is a replay of 476 real swaps against `V4Quoter`, not an on-chain proof. It
 - [`mcp/`](mcp/) — read-only MCP server, HTTP and stdio.
 - [`ui/`](ui/) — marketing site and screenshots in `ui/mockups/shots/`.
 - [`scripts/`](scripts/) — `e2e.sh`, the full local fork run.
-- [`docs/`](docs/) — architecture, live deploys, Base scan, integration, MCP.
+- [`docs/`](docs/) — architecture, live deploys, registry, Base scan, integration, MCP.
 - [`deployments/`](deployments/) and [`config/`](config/) — Sepolia addresses and chain config.
 
 Build outputs (`out*/`, `cache*/`, `broadcast/`, `logs/`, `lib/`) are generated or vendored.
@@ -102,7 +108,7 @@ Build outputs (`out*/`, `cache*/`, `broadcast/`, `logs/`, `lib/`) are generated 
 
 ```bash
 export PATH="$HOME/.foundry/bin:$PATH"
-forge test                    # 38 passed
+forge test                    # 69 passed
 (cd agents && bun test)       # 56 passed
 (cd ens && bun test)          # 49 passed (needs the Sepolia fork RPC in config/sepolia.json)
 (cd sdk && bun test)          # 19 passed, 2 skipped
