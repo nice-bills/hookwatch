@@ -219,3 +219,8 @@ export function gapPercent(quoted: bigint, settled: bigint): number {
 }
 
 export const short = (s: string, a = 6, b = 4) => (s.length <= a + b + 1 ? s : `${s.slice(0, a)}…${s.slice(-b)}`);
+
+/** One ENS text record, read through the Universal Resolver (null when unset or unreachable). */
+export function readText(name: string, key: string): Promise<string | null> {
+  return getEnsText(client, { name, key, universalResolverAddress: UNIVERSAL_RESOLVER }).catch(() => null);
+}

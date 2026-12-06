@@ -10,6 +10,7 @@ import {
   readHead,
   readProof,
   readRuns,
+  readText,
   short,
   type Lookup,
   type Run,
@@ -66,9 +67,12 @@ function rollText(el: HTMLElement, next: string) {
 }
 const live = $(".live")!;
 const headEl = $("[data-head]")!;
+const footHead = $("[data-foot-head]")!;
 async function tickHead() {
   try {
-    rollText(headEl, `#${nf.format(Number(await readHead()))}`);
+    const head = `#${nf.format(Number(await readHead()))}`;
+    rollText(headEl, head);
+    footHead.textContent = head;
     live.classList.add("on");
     live.classList.remove("off");
   } catch {
@@ -124,6 +128,10 @@ runsP
     }
     const list = [...by.values()];
     radar.setSepolia(list);
+    const hooked = runs.filter((r) => r.kind !== "no-hook");
+    $("[data-f-swaps]")!.textContent = String(hooked.length);
+    $("[data-f-proofs]")!.textContent = String(hooked.filter((r) => !r.clean).length);
+    $("[data-f-hooks]")!.textContent = String(list.length);
     $("[data-leg-flagged]")!.textContent = String(list.filter((b) => b.status === "flagged").length);
     $("[data-leg-clean]")!.textContent = String(list.filter((b) => b.status === "clean").length);
   })
@@ -192,11 +200,16 @@ function renderPath(labels: string[] | null) {
 
 function renderResult(r: Lookup) {
   const body = $(".rbody", out)!;
+  const label = r.ensName.split(".")[0]!;
+  const rec = r.ensStatus
+    ? `<span class="tv ${esc(r.ensStatus)}">"${esc(r.ensStatus)}"</span><span class="dim">read from ENS just now</span>`
+    : `<span class="dim">ENS did not answer. Verdict from the router alone.</span>`;
   body.innerHTML = `
     <div class="land">
+      <p class="ens-line mono"><svg class="ens-ic" aria-hidden="true"><use href="#lg-ens"/></svg><span>${r.resolvedFrom ? `${esc(r.resolvedFrom)} → ` : ""}<b>${esc(label)}</b>.hooks.hookwatch.eth</span></p>
       <span class="verdict-word ${r.status}" data-word>${r.status}</span>
       <p class="verdict-note">${NOTES[r.status]}</p>
-      <p class="ensname mono">${r.resolvedFrom ? `${esc(r.resolvedFrom)} → ` : ""}${esc(r.ensName)}</p>
+      <p class="rec-line mono"><span class="tk">hookwatch.status</span>${rec}</p>
       <ul class="recs mono">
         <li><span>Shortfalls</span><b>${r.shortfalls}</b></li>
         <li><span>Clean swaps</span><b>${r.cleanTrades}</b></li>
@@ -208,10 +221,10 @@ function renderResult(r: Lookup) {
       </div>
     </div>`;
   $$(".land > *", body).forEach((el, i) => el.style.setProperty("--i", String(i)));
-  const rec = $(".rn.rec", out);
-  if (rec) {
-    rec.textContent = r.status;
-    rec.classList.add(r.status);
+  const node = $(".rn.rec", out);
+  if (node) {
+    node.textContent = r.status;
+    node.classList.add(r.status);
   }
   scramble($("[data-word]", body)!, r.status);
 }
@@ -298,6 +311,32 @@ const story = mountStory($(".story")!, reduce.matches);
     /* leave the dashes: showing nothing beats showing a guess */
   }
 })();
+
+/* ── ENS screen: re-read the records live when the tree comes into view ── */
+const tree = $("[data-tree]");
+if (tree) {
+  whenSeen(tree, async () => {
+    tree.classList.add("seen");
+    const reads: [string, string, string][] = [
+      ["endpoint", "hookwatch.eth", "agent-endpoint"],
+      ["status", hookEnsName(KNOWN.planted, NAMESPACE), "hookwatch.status"],
+    ];
+    await Promise.all(
+      reads.map(async ([id, name, key]) => {
+        const el = $(`[data-live="${id}"]`, tree)!;
+        el.classList.add("resolving");
+        const v = await readText(name, key);
+        el.classList.remove("resolving");
+        if (v) {
+          scramble(el, v);
+          el.classList.add("live");
+          if (id === "status") el.classList.toggle("clean", v === "clean");
+        }
+      }),
+    );
+  }, 0.3);
+}
+whenSeen($("[data-foot-word]")!, () => $("[data-foot-word]")!.classList.add("seen"), 0.4);
 
 /* ── Live field behind every screen ── */
 mountField(reduce.matches);
