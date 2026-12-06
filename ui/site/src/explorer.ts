@@ -1,0 +1,270 @@
+// Hook Explorer: a directory of the hooks Hook Radar tracks.
+// Sepolia rows come from the HookRegistry (or, until it is deployed, the two hooks in
+// deployments/11155111.json) with each hook's live ENS record. Base rows are the bundled
+// off-chain replay (base-scan.json): information, not proof, and no ENS reads.
+import { getAddress, parseAbi, type Address } from "viem";
+import { getEnsText } from "viem/ens";
+import { TEXT_KEYS, hookEnsName } from "../../../sdk/src/ens.ts";
+import { client, ETHERSCAN, KNOWN, NAMESPACE, UNIVERSAL_RESOLVER, readBaseScan } from "./chain.ts";
+import { mountField } from "./field.ts";
+
+/** HookRegistry on Sepolia. Set the address when it is deployed; the ABI matches contracts/src/registry/HookRegistry.sol. */
+export const REGISTRY = {
+  address: null as Address | null,
+  abi: parseAbi([
+    "function count() view returns (uint256)",
+    "function entryAt(uint256 index) view returns ((address hook, address registrant, uint64 registeredAt, string name, string description))",
+    "function poolsOf(address hook) view returns ((address currency0, address currency1, uint24 fee, int24 tickSpacing, address hooks)[])",
+  ]),
+};
+
+const DEPLOYER = "0xA9B480C2694aa3F16cd109FCD2C91aCbf3BC689F" as Address;
+const FALLBACK: Entry[] = [
+  { hook: KNOWN.honest, registrant: DEPLOYER, name: "Disclosed 0.30% fee hook", description: "Takes a 0.30% fee it states up front. The quote already includes it, so traders get what they were quoted.", pools: 1 },
+  { hook: KNOWN.planted, registrant: DEPLOYER, name: "Planted quote-dodging hook", description: "A test hook built to cheat: it pays the quote when simulated but takes about 18% from a real swap.", pools: 1 },
+];
+
+type Entry = { hook: Address; registrant: Address; name: string; description: string; pools: number };
+type Status = "clean" | "flagged" | "none" | "unreachable" | "loading";
+type Row = {
+  chain: "sepolia" | "base";
+  hook: Address;
+  ens: string;
+  name: string;
+  description: string;
+  registrant?: Address;
+  pools?: number;
+  status: Status;
+  rep?: { clean: string | null; shortfalls: string | null; worst: string | null; lastProof: string | null };
+  swaps?: number;
+};
+
+// Uniswap v4 permission flags live in the low 14 bits of the hook address.
+const FLAGS: [string, number][] = [
+  ["beforeInitialize", 13], ["afterInitialize", 12], ["beforeAddLiquidity", 11], ["afterAddLiquidity", 10],
+  ["beforeRemoveLiquidity", 9], ["afterRemoveLiquidity", 8], ["beforeSwap", 7], ["afterSwap", 6],
+  ["beforeDonate", 5], ["afterDonate", 4], ["beforeSwapReturnsDelta", 3], ["afterSwapReturnsDelta", 2],
+  ["afterAddLiquidityReturnsDelta", 1], ["afterRemoveLiquidityReturnsDelta", 0],
+];
+export function permissions(hook: string) {
+  const v = Number(BigInt(hook) & 0x3fffn);
+  const on = FLAGS.filter(([, b]) => (v >> b) & 1).map(([n]) => n);
+  return { on, changesSwap: on.includes("beforeSwapReturnsDelta") || on.includes("afterSwapReturnsDelta") };
+}
+
+const $ = <T extends Element = HTMLElement>(s: string, r: ParentNode = document) => r.querySelector<T>(s);
+const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`;
+
+async function readDirectory(): Promise<{ entries: Entry[]; fromRegistry: boolean }> {
+  if (!REGISTRY.address) return { entries: FALLBACK, fromRegistry: false };
+  const r = { address: REGISTRY.address, abi: REGISTRY.abi } as const;
+  const n = Number(await client.readContract({ ...r, functionName: "count" }));
+  const entries: Entry[] = [];
+  for (let i = 0; i < n; i++) {
+    const e = await client.readContract({ ...r, functionName: "entryAt", args: [BigInt(i)] });
+    const pools = await client.readContract({ ...r, functionName: "poolsOf", args: [e.hook] }).catch(() => []);
+    entries.push({ hook: getAddress(e.hook), registrant: getAddress(e.registrant), name: e.name, description: e.description, pools: pools.length });
+  }
+  return { entries, fromRegistry: true };
+}
+
+/** The five reputation records. A thrown read means the RPC failed, which is not the same as "no record". */
+async function readRep(row: Row) {
+  const keys = [TEXT_KEYS.status, TEXT_KEYS.clean, TEXT_KEYS.shortfalls, TEXT_KEYS.worstGapBps, TEXT_KEYS.lastProof];
+  try {
+    const [status, clean, shortfalls, worst, lastProof] = await Promise.all(
+      keys.map((key) => getEnsText(client, { name: row.ens, key, universalResolverAddress: UNIVERSAL_RESOLVER })),
+    );
+    row.rep = { clean: clean ?? null, shortfalls: shortfalls ?? null, worst: worst ?? null, lastProof: lastProof ?? null };
+    row.status = status === "clean" ? "clean" : status === "flagged" ? "flagged" : "none";
+  } catch {
+    row.status = "unreachable";
+  }
+}
+
+// ── render ─────────────────────────────────────────────────────────────
+const el = (tag: string, cls?: string, text?: string) => {
+  const n = document.createElement(tag);
+  if (cls) n.className = cls;
+  if (text != null) n.textContent = text; // registry strings are untrusted: text only, never HTML
+  return n;
+};
+const STATUS_TEXT: Record<Status, string> = { clean: "clean", flagged: "flagged", none: "no record", unreachable: "couldn't reach", loading: "reading ENS…" };
+
+function statusPill(row: Row) {
+  const replay = row.chain === "base";
+  const text = replay ? (row.status === "clean" ? "clean in replay" : "no record") : STATUS_TEXT[row.status];
+  return el("span", `ex-st ${row.status}`, text);
+}
+
+function permChips(hook: string) {
+  const { on, changesSwap } = permissions(hook);
+  const box = el("div", "ex-perms");
+  if (changesSwap) box.append(el("span", "ex-warn", "can change swap amounts"));
+  for (const n of on) box.append(el("span", `ex-perm${n.includes("ReturnsDelta") ? " delta" : ""}`, n));
+  if (!on.length) box.append(el("span", "ex-perm", "no permissions"));
+  box.title = `${on.length} of 14 Uniswap v4 permissions, read from the address's low 14 bits`;
+  return box;
+}
+
+function card(row: Row) {
+  const c = el("article", `ex-card ${row.chain}`);
+  c.dataset.status = row.status;
+  const top = el("div", "ex-top");
+  top.append(el("h3", "ex-name", row.name), statusPill(row));
+  const ens = el("p", "ex-ens mono");
+  ens.innerHTML = '<svg class="ens-ic" aria-hidden="true"><use href="#lg-ens"/></svg>';
+  const label = el("span");
+  label.append(el("b", "", row.hook.slice(2, 10).toLowerCase() + "…"), document.createTextNode(".hooks.hookwatch.eth"));
+  ens.append(label);
+  if (row.chain === "base") ens.replaceChildren(el("span", "", "Base mainnet · no ENS name"));
+  const addr = el("a", "ex-addr mono", short(row.hook)) as HTMLAnchorElement;
+  addr.href = `${row.chain === "base" ? "https://basescan.org" : ETHERSCAN}/address/${row.hook}`;
+  addr.target = "_blank";
+  addr.rel = "noopener";
+  c.append(top, ens);
+  if (row.description) c.append(el("p", "ex-desc", row.description));
+  c.append(permChips(row.hook));
+  const facts = el("dl", "ex-facts mono");
+  const fact = (k: string, v: string) => facts.append(el("dt", "", k), el("dd", "", v));
+  if (row.chain === "sepolia") {
+    const r = row.rep;
+    fact("clean trades", r?.clean ?? "–");
+    fact("shortfalls", r?.shortfalls ?? "–");
+    fact("worst gap", r?.worst != null ? `${(Number(r.worst) / 100).toFixed(2)}%` : "–");
+    fact("last proof", r?.lastProof ? `#${r.lastProof}` : "–");
+  } else fact("swaps replayed", String(row.swaps ?? 0));
+  c.append(facts);
+  const foot = el("p", "ex-foot mono");
+  foot.append(addr);
+  if (row.registrant) foot.append(el("span", "", ` · listed by ${short(row.registrant)}`));
+  if (row.pools != null) foot.append(el("span", "", ` · ${row.pools} pool${row.pools === 1 ? "" : "s"}`));
+  c.append(foot);
+  return c;
+}
+
+// ── state ──────────────────────────────────────────────────────────────
+const state = { q: "", filter: "all", chain: "all", baseShown: 24 };
+let sepolia: Row[] = [];
+let base: Row[] = [];
+
+function matches(r: Row) {
+  const f = state.filter;
+  if (f === "clean" && r.status !== "clean") return false;
+  if (f === "flagged" && r.status !== "flagged") return false;
+  if (f === "none" && (r.status === "clean" || r.status === "flagged")) return false;
+  const q = state.q.trim().toLowerCase().replace(/^0x/, "");
+  if (!q) return true;
+  return [r.hook.toLowerCase().slice(2), r.ens.toLowerCase(), r.name.toLowerCase()].some((s) => s.includes(q));
+}
+
+function render() {
+  const sGrid = $("[data-sepolia]")!;
+  const bList = $("[data-base]")!;
+  const sRows = sepolia.filter(matches);
+  const bRows = base.filter(matches);
+  $("[data-sec-sepolia]")!.hidden = state.chain === "base";
+  $("[data-sec-base]")!.hidden = state.chain === "sepolia";
+  sGrid.replaceChildren(...sRows.map(card));
+  if (!sRows.length) sGrid.append(el("p", "ex-empty", sepolia.length ? "No Sepolia hook matches." : "Reading the registry…"));
+  bList.replaceChildren(...bRows.slice(0, state.baseShown).map(card));
+  if (!bRows.length) bList.append(el("p", "ex-empty", base.length ? "No Base hook matches." : "Loading the Base replay…"));
+  const more = $<HTMLButtonElement>("[data-more]")!;
+  more.hidden = bRows.length <= state.baseShown;
+  more.textContent = `Show ${Math.min(24, bRows.length - state.baseShown)} more`;
+  $("[data-count-sepolia]")!.textContent = String(sRows.length);
+  $("[data-count-base]")!.textContent = String(bRows.length);
+  // A full address or hook name that is not listed: send it to the lookup.
+  const q = state.q.trim();
+  const miss = $<HTMLAnchorElement>("[data-miss]")!;
+  const looksExact = /^(0x)?[0-9a-fA-F]{40}$/.test(q) || q.endsWith(".eth");
+  miss.hidden = !(looksExact && !sRows.length && !bRows.length);
+  miss.href = `index.html#lookup`;
+}
+
+function segmented(attr: string, key: "filter" | "chain") {
+  const group = $(`[${attr}]`)!;
+  group.addEventListener("click", (e) => {
+    const b = (e.target as Element).closest<HTMLButtonElement>("button[data-v]");
+    if (!b) return;
+    group.querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+    state[key] = b.dataset.v!;
+    render();
+  });
+}
+
+async function boot() {
+  mountField(reduce);
+  segmented("data-filter", "filter");
+  segmented("data-chain", "chain");
+  const input = $<HTMLInputElement>("[data-q]")!;
+  input.addEventListener("input", () => {
+    state.q = input.value;
+    render();
+  });
+  $("[data-more]")!.addEventListener("click", () => {
+    state.baseShown += 24;
+    render();
+  });
+  render();
+
+  readBaseScan()
+    .then((scan) => {
+      base = [...scan.hooks]
+        .sort((a, b) => b.swaps - a.swaps)
+        .map((h) => ({
+          chain: "base" as const,
+          hook: getAddress(h.hook),
+          ens: "",
+          name: `Base hook ${h.hook.slice(0, 8)}`,
+          description: "",
+          // Same field the main page's legend uses: the pool-level replay verdict.
+          status: h.pool === "clean" ? ("clean" as const) : ("none" as const),
+          swaps: h.swaps,
+        }));
+      $("[data-base-meta]")!.textContent = `${scan.pool.hooks} hooks · ${scan.blockRange.blocks.toLocaleString("en-US")} blocks replayed`;
+      render();
+    })
+    .catch(() => {
+      $("[data-base-meta]")!.textContent = "Could not load the Base replay.";
+    });
+
+  let dir: Awaited<ReturnType<typeof readDirectory>>;
+  try {
+    dir = await readDirectory();
+  } catch {
+    dir = { entries: FALLBACK, fromRegistry: false };
+  }
+  $("[data-src]")!.textContent = dir.fromRegistry
+    ? `${dir.entries.length} listed in the HookRegistry`
+    : "Registry deploys today · showing the two hooks Hook Radar deployed";
+  sepolia = dir.entries.map((e) => ({
+    chain: "sepolia",
+    hook: e.hook,
+    ens: hookEnsName(e.hook, NAMESPACE),
+    name: e.name,
+    description: e.description,
+    registrant: e.registrant,
+    pools: e.pools,
+    status: "loading",
+  }));
+  render();
+  // Three hooks at a time: the RPCs are public.
+  const queue = [...sepolia];
+  await Promise.all(
+    Array.from({ length: 3 }, async () => {
+      for (let r = queue.shift(); r; r = queue.shift()) {
+        await readRep(r);
+        render();
+      }
+    }),
+  );
+  if (REGISTRY.address) {
+    const a = $<HTMLAnchorElement>("[data-reg-link]")!;
+    a.href = `${ETHERSCAN}/address/${REGISTRY.address}`;
+    a.textContent = short(REGISTRY.address);
+  }
+}
+
+boot();

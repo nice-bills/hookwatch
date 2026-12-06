@@ -86,7 +86,7 @@ export function mountChat(root: HTMLElement, reduce: boolean) {
       }
       const ch = question[i - 1];
       // A person's rhythm: quick letters, a beat after words, a longer one after a sentence.
-      await wait(ch === "." ? jitter(200, 100) : ch === " " ? jitter(30, 60) : jitter(16, 26));
+      await wait(ch === "." ? jitter(110, 60) : ch === " " ? jitter(18, 30) : jitter(10, 16));
     }
   }
 
@@ -94,7 +94,7 @@ export function mountChat(root: HTMLElement, reduce: boolean) {
     for (const w of words.get(el)!) {
       if (id !== run) return;
       w.classList.add("on");
-      await wait(jitter(28, 34));
+      await wait(jitter(18, 20));
     }
   }
 
@@ -105,24 +105,24 @@ export function mountChat(root: HTMLElement, reduce: boolean) {
     const show = (n: number) => parts[n]!.classList.add("shown");
     const alive = () => id === run;
 
-    await wait(350); // caret blinks in the empty box first
+    await wait(60); // caret blinks in the empty box first
     if (!alive()) return;
     await typeQuestion(id);
-    await wait(320);
+    await wait(180);
     if (!alive()) return;
     composer.classList.add("sent"); // the send button presses
-    await wait(140);
+    await wait(100);
     if (!alive()) return;
     typedEl.textContent = "";
     composer.classList.remove("typing");
     bubble.textContent = question;
     bubble.parentElement!.classList.remove("drafting");
     show(0);
-    await wait(420);
+    await wait(240);
     if (!alive()) return;
     show(1);
     await stream(streams[0]!, id);
-    await wait(180);
+    await wait(100);
     if (!alive()) return;
     show(2);
     for (const s of STEPS) {
@@ -130,13 +130,13 @@ export function mountChat(root: HTMLElement, reduce: boolean) {
       status.classList.remove("in");
       void status.offsetWidth; // restart the line's entrance
       status.classList.add("in");
-      await wait(560);
+      await wait(380);
       if (!alive()) return;
     }
     tool.classList.add("done");
     status.textContent = "";
     show(3);
-    await wait(1150); // the three pools land one by one
+    await wait(850); // the three pools land one by one
     if (!alive()) return;
     show(4);
     await stream(streams[1]!, id);
@@ -158,6 +158,6 @@ export function mountChat(root: HTMLElement, reduce: boolean) {
         play();
       }
     },
-    { threshold: 0.45 },
+    { threshold: 0.2 },
   ).observe(root);
 }
