@@ -179,6 +179,11 @@ export async function readLatestProof(): Promise<ShortfallProof | null> {
   return getProof(n - 1, { publicClient: client, hookWatch: ROUTER });
 }
 
+/** One proof by id. The story section pins proof #4 so it matches the recorded AI replay. */
+export function readProof(id: number): Promise<ShortfallProof> {
+  return getProof(id, { publicClient: client, hookWatch: ROUTER });
+}
+
 export function readHead(): Promise<bigint> {
   return client.getBlockNumber();
 }

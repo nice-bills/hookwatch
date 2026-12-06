@@ -8,7 +8,7 @@ import {
   lookup,
   readBaseScan,
   readHead,
-  readLatestProof,
+  readProof,
   readRuns,
   short,
   type Lookup,
@@ -16,6 +16,9 @@ import {
 } from "./chain.ts";
 import { hookEnsName } from "../../../sdk/src/ens.ts";
 import Lenis from "lenis";
+import { mountRadar, type SepoliaBlip } from "./radar.ts";
+import { mountStory } from "./story.ts";
+import { mountChat } from "./chat.ts";
 
 const $ = <T extends Element = HTMLElement>(sel: string, root: ParentNode = document) =>
   root.querySelector(sel) as T | null;
@@ -38,7 +41,8 @@ document.documentElement.classList.add("js");
   }
 }
 $$("[data-enter]").forEach((el, i) => el.style.setProperty("--i", String(i)));
-const fontsReady = Promise.race([document.fonts?.ready ?? Promise.resolve(), new Promise((r) => setTimeout(r, 900))]);
+// Load sequence ends under 1.2 s: fonts get at most 350 ms, then words and blocks rise.
+const fontsReady = Promise.race([document.fonts?.ready ?? Promise.resolve(), new Promise((r) => setTimeout(r, 350))]);
 fontsReady.then(() => requestAnimationFrame(() => document.body.classList.add("ready")));
 
 /* ── Live block number: only the digits that changed roll in ── */
@@ -74,21 +78,7 @@ async function tickHead() {
 tickHead();
 setInterval(() => document.visibilityState === "visible" && tickHead(), 12_000);
 
-/* ── Helpers: count-up and run-once-when-visible ── */
-function countUp(el: HTMLElement, to: number, fmt: (n: number) => string, ms = 1100) {
-  if (reduce.matches) {
-    el.textContent = fmt(to);
-    return;
-  }
-  const t0 = performance.now();
-  const step = (t: number) => {
-    const p = Math.min(1, (t - t0) / ms);
-    el.textContent = fmt(to * (1 - Math.pow(1 - p, 4)));
-    if (p < 1) requestAnimationFrame(step);
-  };
-  requestAnimationFrame(step);
-  setTimeout(() => (el.textContent = fmt(to)), ms + 120); // rAF pauses in hidden tabs
-}
+/* ── Helper: run once when visible ── */
 function whenSeen(el: Element, fn: () => void, threshold = 0.35) {
   new IntersectionObserver((entries, obs) => {
     if (entries.some((e) => e.isIntersecting)) {
@@ -99,51 +89,55 @@ function whenSeen(el: Element, fn: () => void, threshold = 0.35) {
 }
 
 const runsP = readRuns();
-const proofP = readLatestProof();
+const fine = matchMedia("(hover: hover) and (pointer: fine)");
 
-/* ── Latest proof: gauge card, hero link, stats ── */
-(async () => {
-  try {
-    const proof = await proofP;
-    if (!proof) throw new Error("no proofs yet");
-    const gauge = $("[data-gauge]")!;
-    $("[data-g-quoted]")!.textContent = `${fmtToken(proof.quoted, 3)} hwETH`;
-    $("[data-g-paid]")!.textContent = `${fmtToken(proof.settled, 3)} hwETH`;
-    gauge.style.setProperty("--gap-w", `${gapPercent(proof.quoted, proof.settled)}%`);
-    whenSeen(gauge, () => gauge.classList.add("go"));
-
-    const runs = await runsP.catch(() => [] as Run[]);
-    const run = runs.find((r) => !r.clean && Number(r.block) === proof.blockNumber);
-    const pl = $<HTMLAnchorElement>("[data-proof-tx]")!;
-    if (run) {
-      pl.href = txUrl(run.tx);
-      pl.textContent = `Proof #${proof.proofId} on Etherscan ↗`;
-    } else pl.textContent = `Proof #${proof.proofId}`;
-
-    const worst = runs.reduce((m, r) => Math.max(m, r.clean ? 0 : gapPercent(r.quoted, r.settled)), 0);
-    whenSeen($(".stats")!, () => {
-      countUp($("[data-stat=proofs]")!, proof.proofId + 1, (n) => String(Math.round(n)));
-      countUp($("[data-stat=gap]")!, worst, (n) => `${n.toFixed(1)}%`);
-    });
-  } catch {
-    /* leave the dashes: showing nothing beats showing a guess */
-  }
-})();
-
+/* ── Hero radar: live Sepolia hooks + the Base replay ring ── */
+const radar = mountRadar($(".radar")!, { onLookup: (name) => lookupFromElsewhere(name) });
 readBaseScan()
   .then((scan) => {
-    const el = $("[data-stat=base]")!;
-    whenSeen($(".stats")!, () => (el.textContent = `${scan.pool.shortfall}/${scan.pool.hooks}`));
+    radar.setBase(scan.hooks);
+    $("[data-leg-base]")!.textContent = String(scan.pool.hooks);
+    $("[data-leg-base-short]")!.textContent = String(scan.pool.shortfall);
   })
   .catch(() => {});
+runsP
+  .then((runs) => {
+    const by = new Map<string, SepoliaBlip>();
+    for (const r of runs) {
+      if (r.kind === "no-hook") continue;
+      const b = by.get(r.hook) ?? {
+        hook: r.hook,
+        ensName: hookEnsName(r.hook, NAMESPACE),
+        status: "clean" as SepoliaBlip["status"],
+        shortfalls: 0,
+        clean: 0,
+        worstGap: 0,
+      };
+      if (r.clean) b.clean++;
+      else {
+        b.shortfalls++;
+        b.status = "flagged";
+        b.worstGap = Math.max(b.worstGap, gapPercent(r.quoted, r.settled));
+      }
+      by.set(r.hook, b);
+    }
+    const list = [...by.values()];
+    radar.setSepolia(list);
+    $("[data-leg-flagged]")!.textContent = String(list.filter((b) => b.status === "flagged").length);
+    $("[data-leg-clean]")!.textContent = String(list.filter((b) => b.status === "clean").length);
+  })
+  .catch(() => $(".leg-src")!.textContent = "Sepolia unreachable");
 
-/* ── Lookup ── */
+/* ── Lookup: the ENS path lights label by label, then the verdict lands ── */
 const form = $<HTMLFormElement>("[data-lookup-form]")!;
 const input = $<HTMLInputElement>("#q")!;
 const out = $("[data-result]")!;
 const submit = $<HTMLButtonElement>("button[type=submit]", form)!;
 const SPIN = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"]; // cli-spinners "dots"
+const HEX40 = /^(0x)?[0-9a-fA-F]{40}$/;
+const STEP_MS = 170;
 let seq = 0;
+let started = false;
 
 function scramble(el: HTMLElement, text: string) {
   if (reduce.matches) {
@@ -152,7 +146,7 @@ function scramble(el: HTMLElement, text: string) {
   }
   const glyphs = "ABCDEFGHJKLMNPQRSTUVWXYZ#%&*/";
   const t0 = performance.now();
-  const dur = 560;
+  const dur = 480;
   const frame = (t: number) => {
     const p = Math.min(1, (t - t0) / dur);
     const settled = Math.floor(p * text.length);
@@ -170,8 +164,34 @@ const NOTES: Record<string, string> = {
   unknown: "Never seen. Not vouched for.",
 };
 
+/** The labels a name resolves through, child first: hook hex → hooks → hookwatch.eth. */
+function pathLabels(q: string): string[] | null {
+  const v = q.trim().toLowerCase();
+  if (HEX40.test(v)) {
+    const hex = v.replace(/^0x/, "");
+    return [`${hex.slice(0, 8)}…${hex.slice(-4)}`, "hooks", "hookwatch.eth"];
+  }
+  if (!v.includes(".")) return null;
+  const parts = v.split(".").filter(Boolean);
+  if (v.endsWith(".hooks.hookwatch.eth") && parts.length === 4) {
+    const hex = parts[0]!;
+    return [hex.length > 14 ? `${hex.slice(0, 8)}…${hex.slice(-4)}` : hex, "hooks", "hookwatch.eth"];
+  }
+  if (parts.length < 2) return null;
+  return [...parts.slice(0, -2), parts.slice(-2).join(".")].map((l) => (l.length > 16 ? `${l.slice(0, 12)}…` : l));
+}
+
+function renderPath(labels: string[] | null) {
+  if (!labels) return "";
+  const nodes = [...labels.map((l) => esc(l)), "records"];
+  return `<div class="rpath mono" aria-hidden="true">${nodes
+    .map((n, k) => `<span class="rg">${k ? `<i class="rl" style="--k:${k - 1}"></i>` : ""}<span class="rn${k === nodes.length - 1 ? " rec" : ""}" style="--k:${k}">${n}</span></span>`)
+    .join("")}</div>`;
+}
+
 function renderResult(r: Lookup) {
-  out.innerHTML = `
+  const body = $(".rbody", out)!;
+  body.innerHTML = `
     <div class="land">
       <span class="verdict-word ${r.status}" data-word>${r.status}</span>
       <p class="verdict-note">${NOTES[r.status]}</p>
@@ -186,27 +206,38 @@ function renderResult(r: Lookup) {
         <a href="${ETHERSCAN}/address/${r.hook}" target="_blank" rel="noopener">Etherscan ↗</a>
       </div>
     </div>`;
-  $$(".land > *", out).forEach((el, i) => el.style.setProperty("--i", String(i)));
-  scramble($("[data-word]", out)!, r.status);
+  $$(".land > *", body).forEach((el, i) => el.style.setProperty("--i", String(i)));
+  const rec = $(".rn.rec", out);
+  if (rec) {
+    rec.textContent = r.status;
+    rec.classList.add(r.status);
+  }
+  scramble($("[data-word]", body)!, r.status);
 }
 
 async function run(q: string) {
   const id = ++seq;
+  started = true;
   let f = 0;
-  out.innerHTML = `<p class="spin mono"><b>${SPIN[0]}</b> reading ENS and the router…</p>`;
-  const b = $("b", out)!;
+  const labels = pathLabels(q);
+  out.innerHTML = `${renderPath(labels)}<div class="rbody"><p class="spin mono"><b>${SPIN[0]}</b> ${labels ? "resolving the name, reading the router…" : "reading ENS and the router…"}</p></div>`;
+  const path = $(".rpath", out);
+  if (path) requestAnimationFrame(() => path.classList.add("go"));
+  const floor = reduce.matches || !labels ? 0 : (labels.length + 1) * STEP_MS + 260;
+  const b = $(".spin b", out)!;
   const timer = setInterval(() => (b.textContent = SPIN[++f % SPIN.length]), 80);
   submit.disabled = true;
   try {
-    const r = await lookup(q);
+    const [r] = await Promise.all([lookup(q), new Promise((res) => setTimeout(res, floor))]);
     if (id !== seq) return;
-    renderResult(r);
+    renderResult(r as Lookup);
     const url = new URL(location.href);
     url.searchParams.set("hook", q.trim());
     history.replaceState(null, "", url);
   } catch (e) {
     if (id !== seq) return;
-    out.innerHTML = `<p class="err mono">${esc((e as Error).message || "Lookup failed.")}</p>`;
+    path?.classList.add("fail");
+    $(".rbody", out)!.innerHTML = `<p class="err mono">${esc((e as Error).message || "Lookup failed.")}</p>`;
   } finally {
     clearInterval(timer);
     if (id === seq) submit.disabled = false;
@@ -231,30 +262,44 @@ $$<HTMLButtonElement>("[data-example]").forEach((chip) =>
     pick(v);
   }),
 );
-// The console opens on a real, live result.
-pick(new URL(location.href).searchParams.get("hook") ?? hookEnsName(KNOWN.planted, NAMESPACE));
+// The console opens on a real, live result — run when it is on screen, so the path is seen.
+whenSeen($("#console")!, () => {
+  if (!started) pick(new URL(location.href).searchParams.get("hook") ?? hookEnsName(KNOWN.planted, NAMESPACE));
+}, 0.3);
 
-/* ── Cards: the hook's ENS name and the agent's clean-pool swap ── */
+let scrollToEl: (el: HTMLElement) => void = (el) => el.scrollIntoView({ behavior: reduce.matches ? "auto" : "smooth" });
+function lookupFromElsewhere(name: string) {
+  scrollToEl($("#lookup")!);
+  pick(name);
+}
+
+/* ── Swap story: proof #4, the same proof the AI replay shows ── */
+const STORY_PROOF = 4;
+const story = mountStory($(".story")!, reduce.matches);
 (async () => {
   try {
-    const runs = await runsP;
-    const caught = runs.find((r) => !r.clean);
-    if (!caught) return;
-    $("[data-mini-name]")!.textContent = hookEnsName(caught.hook, NAMESPACE);
-    const avoided = runs.find((r) => r.kind === "no-hook" && r.block >= caught.block);
-    const a = $<HTMLAnchorElement>("[data-agent-tx]")!;
-    if (avoided) {
-      a.href = txUrl(avoided.tx);
-      a.textContent = `See the swap ${short(avoided.tx, 6, 4)} ↗`;
-    } else a.textContent = "No clean-pool swap yet";
-    const r = await lookup(caught.hook);
-    const st = $("[data-mini-status]")!;
-    st.textContent = r.status;
-    st.classList.add(r.status);
+    const [proof, runs] = await Promise.all([readProof(STORY_PROOF), runsP.catch(() => [] as Run[])]);
+    const tx = runs.find((r) => !r.clean && Number(r.block) === proof.blockNumber);
+    const [inSym, outSym] = proof.zeroForOne ? ["hwETH", "hwUSD"] : ["hwUSD", "hwETH"];
+    story.fill({
+      amountIn: `${String(Number(fmtToken(proof.amountIn, 3)))} ${inSym}`,
+      hookShort: short(proof.hook, 6, 4),
+      quoted: `${fmtToken(proof.quoted, 3)} ${outSym}`,
+      paid: `${fmtToken(proof.settled, 3)} ${outSym}`,
+      paidRatio: Number((proof.settled * 10_000n) / proof.quoted) / 10_000,
+      gapPct: gapPercent(proof.quoted, proof.settled),
+      proofId: proof.proofId,
+      block: proof.blockNumber,
+      txUrl: tx ? txUrl(tx.tx) : null,
+      txShort: tx ? short(tx.tx, 6, 4) : null,
+    });
   } catch {
-    $("[data-agent-tx]")!.textContent = "Could not reach Sepolia";
+    /* leave the dashes: showing nothing beats showing a guess */
   }
 })();
+
+/* ── AI replay ── */
+mountChat($("[data-chat]")!, reduce.matches);
 
 /* ── Scroll reveal: once per element, staggered within its section ── */
 $$("section").forEach((sec) => $$("[data-reveal]", sec).forEach((el, i) => el.style.setProperty("--i", String(i))));
@@ -275,13 +320,21 @@ $$("[data-reveal]").forEach((el) => io.observe(el));
 $$<HTMLButtonElement>("[data-copy]").forEach((btn) =>
   btn.addEventListener("click", async () => {
     const src = btn.parentElement!.querySelector("[data-src], [data-code]")!;
+    const label = $(".cp-t", btn)!;
+    clearTimeout(Number(btn.dataset.t));
     try {
       await navigator.clipboard.writeText(src.textContent ?? "");
-      btn.textContent = "Copied";
+      btn.classList.add("ok");
+      label.textContent = "Copied";
     } catch {
-      btn.textContent = "Select it";
+      label.textContent = "Select it";
     }
-    setTimeout(() => (btn.textContent = "Copy"), 1600);
+    btn.dataset.t = String(
+      setTimeout(() => {
+        btn.classList.remove("ok");
+        label.textContent = "Copy";
+      }, 1600),
+    );
   }),
 );
 
@@ -304,15 +357,48 @@ clients.forEach((t, i) => {
   });
 });
 
-/* ── Smooth scroll (Lenis) and the hero → lookup curtain. Reduced motion keeps native scroll. ── */
+/* ── Magnetic primary buttons and a cursor-follow glow on panels (fine pointers only) ── */
+if (fine.matches && !reduce.matches) {
+  for (const el of $$("[data-magnet]")) {
+    el.addEventListener("pointermove", (e) => {
+      const r = el.getBoundingClientRect();
+      const dx = (e.clientX - (r.left + r.width / 2)) / (r.width / 2);
+      const dy = (e.clientY - (r.top + r.height / 2)) / (r.height / 2);
+      el.style.translate = `${(dx * 6).toFixed(1)}px ${(dy * 4).toFixed(1)}px`;
+    });
+    el.addEventListener("pointerleave", () => (el.style.translate = ""));
+  }
+  for (const el of $$("[data-glow]")) {
+    const glow = document.createElement("span");
+    glow.className = "glow";
+    glow.setAttribute("aria-hidden", "true");
+    el.prepend(glow);
+    let raf = 0;
+    let gx = 0;
+    let gy = 0;
+    el.addEventListener("pointermove", (e) => {
+      const r = el.getBoundingClientRect();
+      gx = e.clientX - r.left;
+      gy = e.clientY - r.top;
+      raf ||= requestAnimationFrame(() => {
+        raf = 0;
+        glow.style.transform = `translate(${gx.toFixed(0)}px, ${gy.toFixed(0)}px)`;
+      });
+    });
+  }
+}
+
+/* ── Smooth scroll (Lenis), the hero → lookup curtain, the story scrub. Reduced motion keeps native scroll. ── */
 if (!reduce.matches) {
   const lenis = new Lenis({ duration: 1.15, autoRaf: true, anchors: true });
+  scrollToEl = (el) => lenis.scrollTo(el);
   const hero = $(".hero")!;
   const inner = $(".hero > .wrap")!;
   let heroH = 0;
   const measure = () => {
     heroH = hero.offsetHeight;
     hero.style.setProperty("--stick", `${Math.min(0, innerHeight - heroH)}px`);
+    story.measure();
   };
   measure();
   addEventListener("resize", measure);
@@ -323,7 +409,11 @@ if (!reduce.matches) {
     const p = Math.min(1, Math.max(0, (y - start) / innerHeight));
     inner.style.transform = p ? `translateY(${(-p * 48).toFixed(1)}px) scale(${(1 - p * 0.05).toFixed(4)})` : "";
     inner.style.opacity = p ? String(1 - p * 0.75) : "";
+    radar.setCovered(p >= 1);
   };
-  lenis.on("scroll", ({ scroll }: { scroll: number }) => paint(scroll));
+  lenis.on("scroll", ({ scroll }: { scroll: number }) => {
+    paint(scroll);
+    story.onScroll();
+  });
   paint(scrollY);
 }
