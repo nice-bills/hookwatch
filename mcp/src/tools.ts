@@ -26,6 +26,7 @@ import {
   type BaseScanHook,
   type PoolStatus,
 } from "./base-scan.js";
+import { probeRoute, type LiveProbe, type V4Leg } from "./probe.js";
 import {
   checkUniswapRoute,
   type RouteHookVerdict,
@@ -44,6 +45,10 @@ const EXPLORER = "https://sepolia.etherscan.io";
 const RPC_TIMEOUT_MS = Number(process.env.MCP_RPC_TIMEOUT_MS ?? 20_000);
 const DEFAULT_TRADING_API = "https://trade-api.gateway.uniswap.org/v1";
 const ZERO_ADDRESS: Address = "0x0000000000000000000000000000000000000000";
+export const LIVE_CAVEAT =
+  "For each hooked step, Hook Radar asked Uniswap's V4Quoter for a quote and simulated the same swap " +
+  "as an ordinary caller at the same block, then compared the two. It is a simulation, not the " +
+  "on-chain ShortfallProof: a hook that detects simulation itself could still pass.";
 const SEPOLIA_CHAIN_LABEL = "Ethereum Sepolia (on-chain proof)";
 
 export type LatestProof = {
@@ -517,6 +522,8 @@ export type SafeQuoteDeps = {
   endpoint?: string;
   /** Tests only; replaces the per-hook verdict lookup. */
   verdictFor?: (hook: Address) => Promise<RouteHookVerdict>;
+  /** Tests only; replaces the live check (one call per route split). */
+  probe?: (chainId: number, legs: V4Leg[], amountIn: bigint) => Promise<Map<string, LiveProbe>>;
 };
 
 export type RouteHookReport = {
@@ -528,7 +535,53 @@ export type RouteHookReport = {
   worstGapBps?: number;
   poolStatus?: PoolStatus;
   swapsChecked?: number;
+  /** Live check run just now: the hook's quote vs an ordinary swap, same block. */
+  live?: LiveProbe;
 };
+
+/** Record verdict and live verdict combined: any flag wins, then any clean. */
+function combineVerdicts(recorded: RouteHookVerdict, live?: RouteHookVerdict): RouteHookVerdict {
+  if (recorded === "flagged" || live === "flagged") return "flagged";
+  if (recorded === "clean" || live === "clean") return "clean";
+  return "unknown";
+}
+
+const LIVE_BUDGET_MS = Number(process.env.MCP_LIVE_CHECK_MS ?? 15_000);
+
+async function liveChecks(
+  chainId: number,
+  splits: V4Leg[][],
+  amountIn: bigint,
+  probe: NonNullable<SafeQuoteDeps["probe"]>,
+): Promise<Map<string, LiveProbe>> {
+  const merged = new Map<string, LiveProbe>();
+  const run = async () => {
+    for (const legs of splits) {
+      const found = await probe(chainId, legs, legs[0]?.amountIn ?? amountIn);
+      for (const [hook, result] of found) {
+        const prior = merged.get(hook);
+        // Keep the worst result when a hook appears in more than one split.
+        if (!prior || result.verdict === "flagged" || (prior.verdict === "unknown" && result.verdict === "clean")) {
+          merged.set(hook, result);
+        }
+      }
+    }
+  };
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      run(),
+      new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error("live check timed out")), LIVE_BUDGET_MS);
+      }),
+    ]);
+  } catch {
+    // A slow or failed live check leaves the hook at its recorded verdict.
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+  return merged;
+}
 
 function parseAddress(value: string, field: string): Address {
   const raw = String(value ?? "").trim();
@@ -558,13 +611,20 @@ function routeAdvice(overall: string, hooks: RouteHookReport[]): string {
       isOne ? "is" : "are"
     } flagged.`;
   }
-  if (overall === "clean") return "No hook in this route has a shortfall on record.";
-  const unknown = hooks.filter((h) => h.verdict === "unknown").map((h) => short(h.hook));
+  if (overall === "clean") {
+    const live = hooks.some((h) => h.live?.verdict === "clean");
+    return live
+      ? "Every hook on this route paid an ordinary swap exactly what it quoted, checked live just now, and none has a shortfall on record."
+      : "No hook in this route has a shortfall on record.";
+  }
+  const unknownHooks = hooks.filter((h) => h.verdict === "unknown");
+  const unknown = unknownHooks.map((h) => short(h.hook));
+  const liveReason = unknownHooks.find((h) => h.live)?.live?.reason;
   const reason =
     hooks.length === 0
       ? "the quote had no v4 hook legs Hook Radar could read"
       : unknown.length > 0
-        ? `hook ${unknown.join(", ")} has no record on this chain`
+        ? `hook ${unknown.join(", ")} has no record and the live check could not run${liveReason ? ` (${liveReason})` : ""}`
         : "the route could not be verified";
   return `Route not verified: ${reason}. Treat it as unverified and prefer a route whose hooks are clean.`;
 }
@@ -665,19 +725,31 @@ export async function safeQuoteTool(
     throw new Error(`Could not get a Uniswap quote or check its route: ${firstLine(error)}`);
   }
 
+  const splits = check.route.splits ?? [];
+  const live =
+    splits.length > 0
+      ? await liveChecks(chainId, splits, amountIn, deps.probe ?? ((c, legs, a) => probeRoute(c, legs, a)))
+      : new Map<string, LiveProbe>();
+
   const hooks: RouteHookReport[] = check.verdicts.map((entry) => {
     if (/^0x0{40}$/i.test(entry.hook)) {
       return { hook: entry.hook, verdict: "clean", source: "no-hook" };
     }
-    return (
-      reports.get(entry.hook.toLowerCase()) ?? {
-        hook: entry.hook,
-        verdict: entry.verdict,
-        source: "uncovered",
-      }
-    );
+    const report: RouteHookReport = reports.get(entry.hook.toLowerCase()) ?? {
+      hook: entry.hook,
+      verdict: entry.verdict,
+      source: "uncovered",
+    };
+    const result = live.get(entry.hook.toLowerCase());
+    if (!result) return report;
+    return { ...report, verdict: combineVerdicts(report.verdict, result.verdict), live: result };
   });
-  const advice = routeAdvice(check.overall, hooks);
+  const overall: "flagged" | "unverified" | "clean" = hooks.some((h) => h.verdict === "flagged")
+    ? "flagged"
+    : hooks.length === 0 || hooks.some((h) => h.verdict === "unknown")
+      ? "unverified"
+      : "clean";
+  const advice = routeAdvice(overall, hooks);
   const usesBaseReplay = hooks.some((h) => h.source === "base-replay");
 
   const json = {
@@ -691,8 +763,9 @@ export async function safeQuoteTool(
     amountOut: check.route.amountOut.toString(),
     route: check.route.routeString ?? null,
     hooks,
-    overall: check.overall,
+    overall,
     advice,
+    ...(live.size > 0 ? { liveCaveat: LIVE_CAVEAT } : {}),
     ...(usesBaseReplay ? { caveat: BASE_CAVEAT } : {}),
   };
 
@@ -701,13 +774,18 @@ export async function safeQuoteTool(
     hooks.length === 0
       ? "Hooks: none parsed from the quote."
       : `Hooks: ${hooks
-          .map((h) => (h.source === "no-hook" ? "no-hook pool" : `${short(h.hook)} (${h.verdict})`))
+          .map((h) =>
+            h.source === "no-hook"
+              ? "no-hook pool"
+              : `${short(h.hook)} (${h.verdict}${h.live ? `; live check: ${h.live.reason}` : ""})`,
+          )
           .join(", ")}.`;
   const text = [
     `Safe quote on chain ${chainId}: ${amountIn.toString()} in → ${check.route.amountOut.toString()} out (raw units).`,
     routeText,
     hookText,
     ...(usesBaseReplay ? [`Caveat: ${BASE_CAVEAT}`] : []),
+    ...(live.size > 0 ? [`Live check: ${LIVE_CAVEAT}`] : []),
     `Advice: ${advice}`,
   ].join("\n");
 

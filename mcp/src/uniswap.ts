@@ -1,4 +1,5 @@
 import type { Address } from "viem";
+import type { V4Leg } from "./probe.js";
 
 /**
  * The Uniswap Trading API quote path, copied from `agents/src/quote.ts` so the
@@ -23,6 +24,8 @@ export type TradingApiRoute = {
   hooks: Address[];
   /** Uniswap's human-readable route, e.g. "[v4] 100.00% = [0.3%] [60] [0x00..] 0x3eab..". */
   routeString?: string;
+  /** Each split's v4 steps in order, for the live check (a split is dropped when not parsed). */
+  splits: V4Leg[][];
 };
 
 export type RouteHookVerdict = "flagged" | "clean" | "unknown";
@@ -75,7 +78,29 @@ export async function tradingApiQuote(args: TradingApiQuoteArgs): Promise<Tradin
       hooks.push(hook as Address);
     }
   }
-  return { amountOut: BigInt(amount), hooks, routeString: json?.quote?.routeString };
+  const splits: V4Leg[][] = [];
+  for (const split of Array.isArray(json?.quote?.route) ? json.quote.route : []) {
+    const steps: V4Leg[] = [];
+    for (const leg of Array.isArray(split) ? split : []) {
+      const hook = leg?.hooks ?? leg?.poolKey?.hooks;
+      const tokenIn = leg?.tokenIn?.address;
+      const tokenOut = leg?.tokenOut?.address;
+      if (leg?.type !== "v4-pool" || typeof hook !== "string" || !tokenIn || !tokenOut) {
+        steps.length = 0;
+        break;
+      }
+      steps.push({
+        tokenIn,
+        tokenOut,
+        fee: Number(leg.fee),
+        tickSpacing: Number(leg.tickSpacing),
+        hooks: hook as Address,
+        ...(leg.amountIn !== undefined ? { amountIn: BigInt(leg.amountIn) } : {}),
+      });
+    }
+    if (steps.length > 0 && steps[0].amountIn !== undefined) splits.push(steps);
+  }
+  return { amountOut: BigInt(amount), hooks, routeString: json?.quote?.routeString, splits };
 }
 
 export type UniswapRouteCheck = {
