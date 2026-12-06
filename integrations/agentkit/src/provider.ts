@@ -7,12 +7,17 @@ import {
   defaultRpcUrl,
   type HookCheck,
 } from "@hookwatch/sdk";
+import { callMcpTool } from "./mcp.js";
 
 type Address = `0x${string}`;
 
 export type HookRadarAgentKitOptions = {
   rpcUrl?: string;
   hookWatch?: Address;
+  /** Hook Radar MCP endpoint for find_route/list_hooks. Defaults to $HOOKWATCH_MCP_URL. */
+  mcpUrl?: string;
+  /** Fetch implementation, for tests. */
+  fetch?: typeof fetch;
 };
 
 export const checkHookSchema = z.object({
@@ -33,6 +38,37 @@ export const guardSwapRouteSchema = z.object({
     .describe("Every distinct hook address on the swap route (the `hooks` field of each v4 pool key)."),
 });
 
+export const findRouteSchema = z.object({
+  tokenIn: z.string().trim().min(1).describe("Input token: 0x-prefixed 20-byte address."),
+  tokenOut: z.string().trim().min(1).describe("Output token: 0x-prefixed 20-byte address."),
+  amount: z
+    .union([z.string(), z.number()])
+    .describe("Exact-input amount in raw token units (whole number, no decimals)."),
+  chain: z
+    .enum(["sepolia", "base"])
+    .default("sepolia")
+    .describe("sepolia (default): Hook Radar's known pools, no key needed. base: Uniswap route."),
+});
+
+export const listHooksSchema = z.object({
+  chain: z
+    .enum(["sepolia", "base", "all"])
+    .default("all")
+    .describe("sepolia (registry), base (replay scan), or all (default)."),
+  query: z
+    .string()
+    .trim()
+    .optional()
+    .describe("Case-insensitive filter on name, hook address or ENS name."),
+  limit: z
+    .number()
+    .int()
+    .min(1)
+    .max(100)
+    .default(20)
+    .describe("Rows per chain, 1 to 100. Default 20."),
+});
+
 type Verdict = Pick<HookCheck, "hook" | "status" | "cleanTrades" | "shortfalls" | "worstGapBps" | "lastProof">;
 
 function summarize(check: HookCheck): Verdict {
@@ -48,15 +84,30 @@ function summarize(check: HookCheck): Verdict {
 
 const ZERO = "0x0000000000000000000000000000000000000000";
 
+const FIND_ROUTE_DESCRIPTION =
+  "Use when the user wants to swap and has not named a pool or hook: Hook Radar picks the safest " +
+  "Uniswap v4 pool for the token pair, refusing flagged hooks. It checks every known pool's hook " +
+  "against its record, simulates an ordinary swap in each pool at one pinned block, ranks safe " +
+  "pools by expected output and returns the best pool with a plain advice line. chain 'sepolia' " +
+  "(default, no key) or 'base' (Uniswap route, server needs a key). Read-only."
+
+const LIST_HOOKS_DESCRIPTION =
+  "Use when you do not know which hook or pool to check: the Hook Radar directory of tracked " +
+  "Uniswap v4 hooks, with each hook's name, address, ENS name, verdict and the permission flags " +
+  "its address allows ('can change swap amounts' and so on). Sepolia rows come from the " +
+  "HookRegistry plus ENS reputation; Base rows from a committed replay scan. Read-only."
+
 /**
  * Read-only Hook Radar actions for Coinbase AgentKit.
  *
- * `check_uniswap_v4_hook` returns one verdict. `guard_swap_route` checks every
- * hook on a route and refuses unless all are `clean`; `unknown` is not clean.
- * Ethereum Sepolia only, no wallet, no writes.
+ * `check_uniswap_v4_hook` returns one verdict and `guard_swap_route` checks every
+ * hook on a route; both use the on-chain record on Sepolia (`unknown` is not
+ * clean). `find_route` and `list_hooks` call the hosted Hook Radar MCP server, so
+ * they work when the user has not named a hook yet. No wallet, no writes.
  */
 export class HookRadarActionProvider extends ActionProvider {
   private readonly chain: { rpcUrl: string; hookWatch: Address };
+  private readonly remote: { url?: string; fetch?: typeof fetch };
 
   constructor(opts: HookRadarAgentKitOptions = {}) {
     super("hook_radar", []);
@@ -64,6 +115,7 @@ export class HookRadarActionProvider extends ActionProvider {
       rpcUrl: opts.rpcUrl ?? defaultRpcUrl(),
       hookWatch: opts.hookWatch ?? defaultHookWatch(),
     };
+    this.remote = { url: opts.mcpUrl, fetch: opts.fetch };
   }
 
   supportsNetwork(network: Network): boolean {
@@ -111,6 +163,42 @@ export class HookRadarActionProvider extends ActionProvider {
             null,
             2,
           );
+        },
+      },
+      {
+        name: "find_route",
+        description: FIND_ROUTE_DESCRIPTION,
+        schema: findRouteSchema,
+        invoke: async (args: z.infer<typeof findRouteSchema>): Promise<string> => {
+          const result = await callMcpTool(
+            "find_route",
+            {
+              tokenIn: args.tokenIn,
+              tokenOut: args.tokenOut,
+              amount: String(args.amount),
+              chain: args.chain ?? "sepolia",
+            },
+            this.remote,
+          );
+          return JSON.stringify({ summary: result.text, ...result.json }, null, 2);
+        },
+      },
+      {
+        name: "list_hooks",
+        description: LIST_HOOKS_DESCRIPTION,
+        schema: listHooksSchema,
+        invoke: async (args: z.infer<typeof listHooksSchema>): Promise<string> => {
+          const query = args.query?.trim();
+          const result = await callMcpTool(
+            "list_hooks",
+            {
+              chain: args.chain ?? "all",
+              ...(query ? { query } : {}),
+              limit: args.limit ?? 20,
+            },
+            this.remote,
+          );
+          return JSON.stringify({ summary: result.text, ...result.json }, null, 2);
         },
       },
     ];
