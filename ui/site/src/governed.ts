@@ -10,7 +10,12 @@ const MCP = "https://hookradar-mcp.onrender.com/mcp";
 const ES = "https://sepolia.etherscan.io";
 type Kind = "allowed" | "held" | "approved" | "rejected";
 type Item = { kind: Kind; title: string; detail: string; tx: string; pending?: boolean };
-type Status = { account: string; owner: string; agent: string; broadcaster: string; policy: string; items: Item[]; pending: { txId: string; purpose: string; tx: string }[]; live: boolean };
+type Pend = { txId: string; purpose: string; tx: string | null; when: string };
+type Status = {
+  account: string; owner: string; agent: string; broadcaster: string; policy: string;
+  items: Item[]; pending: Pend[]; live: boolean;
+  balances?: { hwETH: string | null; hwUSD: string | null }; cap?: string | null; partial?: boolean;
+};
 
 const $ = <T extends Element = HTMLElement>(s: string) => document.querySelector(s) as T | null;
 const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -41,13 +46,70 @@ function fromDeployment(d: any, live: boolean): Status {
     const [code, why] = REJECT_WHY[i] ?? ["Rejected", "Reverted on chain."];
     items.push({ kind: "rejected", title: code, detail: why, tx: h });
   });
-  const pending = held.filter((r) => !r.resolved).map((r) => ({ txId: String(r.txId), purpose: String(r.purpose ?? ""), tx: r.txHash }));
+  const pending = held.filter((r) => !r.resolved).map((r) => ({ txId: String(r.txId), purpose: String(r.purpose ?? ""), tx: r.txHash, when: "waiting for the owner" }));
   return { account: d.account, owner: d.owner, agent: d.agent, broadcaster: d.broadcaster, policy: d.policy, items: items.filter((x) => isHash(x.tx)), pending: pending.filter((p) => isHash(p.tx)), live };
+}
+
+const num = (v: unknown) => (typeof v === "string" && /^\d+(\.\d+)?$/.test(v) ? Number(v).toLocaleString("en-US", { maximumFractionDigits: 4 }) : null);
+const purposeText = (p: string) => p.replace(/^swapReviewed\s*/, "Reviewed swap: ").replace(" -> ", " → ");
+
+/** The live governed_status shape (mcp/src/governed.ts): pending is read from the account on chain. */
+function fromLive(r: any): Status {
+  const known: any[] = Array.isArray(dep.heldRequests) ? dep.heldRequests : [];
+  const pendRows: any[] = Array.isArray(r.pending) ? r.pending : [];
+  const pendingIds = new Set(pendRows.map((p) => String(p.txId)));
+  const pendingTx = new Set(pendRows.map((p) => String(p.txHash ?? "").toLowerCase()));
+  const items: Item[] = [];
+  const seen = new Set<string>();
+  let rej = 0;
+  const swaps = new Map<string, any>((Array.isArray(r.recentSwaps) ? r.recentSwaps : []).filter((x: any) => isHash(x?.txHash)).map((x: any) => [x.txHash.toLowerCase(), x]));
+  const moved = (h: string) => {
+    const sw = swaps.get(h);
+    const a = num(sw?.amountIn), o = num(sw?.settled);
+    return a && o ? `${a} hwETH → ${o} hwUSD` : null;
+  };
+  const approvedId = known.find((x) => x.resolved === "approved")?.txId;
+  for (const t of Array.isArray(r.demoTransactions) ? r.demoTransactions : []) {
+    if (!isHash(t?.txHash)) continue;
+    const h = t.txHash.toLowerCase();
+    if (seen.has(h)) continue;
+    const k = known.find((x) => String(x.txHash).toLowerCase() === h);
+    if (t.id === "routineSwap") items.push({ kind: "allowed", title: "Routine swap ran", detail: `${moved(h) ?? "0.1 hwETH → hwUSD"} on the no-hook pool. Under the cap, known-safe pool: allowed at once.`, tx: t.txHash });
+    else if (t.id === "heldSwap") {
+      const id = k ? String(k.txId) : "";
+      const open = pendingTx.has(h) || (id !== "" && pendingIds.has(id));
+      items.push({ kind: "held", title: id ? `Request #${id} held` : "Request held", detail: `${purposeText(String(k?.purpose ?? "swapReviewed 3 hwETH -> hwUSD"))}. Over the cap, so it waits for the owner.`, tx: t.txHash, pending: open });
+    } else if (t.id === "approveHeld") items.push({ kind: "approved", title: approvedId ? `Owner approved #${approvedId}` : "Owner approved a held request", detail: `The human owner signed; the relayer submitted. The swap ran${moved(h) ? `: ${moved(h)}` : ""}.`, tx: t.txHash });
+    else if (t.id === "rejection") {
+      const [code, why] = REJECT_WHY[rej++] ?? ["Rejected", "Reverted on chain."];
+      items.push({ kind: "rejected", title: code, detail: why, tx: t.txHash });
+    } else continue;
+    seen.add(h);
+  }
+  // Swaps the policy executed that the recorded list doesn't name yet (read from GovernedSwap events).
+  for (const sw of Array.isArray(r.recentSwaps) ? r.recentSwaps : []) {
+    if (!isHash(sw?.txHash) || seen.has(sw.txHash.toLowerCase())) continue;
+    seen.add(sw.txHash.toLowerCase());
+    const reviewed = sw.routeName === "reviewed";
+    const amt = num(sw.amountIn), out = num(sw.settled);
+    items.push({ kind: reviewed ? "approved" : "allowed", title: reviewed ? "Approved swap ran" : "Routine swap ran", detail: amt && out ? `${amt} hwETH in, ${out} out. Read from the policy’s GovernedSwap event.` : "Read from the policy’s GovernedSwap event.", tx: sw.txHash });
+  }
+  const pending: Pend[] = pendRows.map((p) => {
+    const when = p.released ? "release time passed · owner can run it" : /^\d{4}-/.test(String(p.releaseTimeIso)) && p.releaseTime !== "0" ? `waiting for the owner · time lock ends ${String(p.releaseTimeIso).slice(0, 16).replace("T", " ")} UTC` : "waiting for the owner";
+    return { txId: String(p.txId), purpose: purposeText(String(p.purpose ?? "swapReviewed request")), tx: isHash(p.txHash) ? p.txHash : null, when };
+  });
+  return {
+    account: r.account, owner: r.owner, agent: r.agent, broadcaster: r.broadcaster, policy: r.policy,
+    items, pending, live: true,
+    balances: { hwETH: num(r.balances?.hwETH?.tokens), hwUSD: num(r.balances?.hwUSD?.tokens) },
+    cap: num(r.routineCap?.tokens),
+    partial: Array.isArray(r.errors) && r.errors.length > 0,
+  };
 }
 
 async function readLive(): Promise<Status | null> {
   const ctl = new AbortController();
-  const timer = setTimeout(() => ctl.abort(), 8000);
+  const timer = setTimeout(() => ctl.abort(), 15000);
   try {
     const res = await fetch(MCP, {
       method: "POST",
@@ -60,7 +122,7 @@ async function readLive(): Promise<Status | null> {
     if (j?.error || j?.result?.isError) return null;
     const r = j?.result?.structuredContent ?? JSON.parse(j?.result?.content?.[0]?.text ?? "null");
     if (!r || !isAddr(r.account)) return null;
-    return fromDeployment({ ...dep, ...r }, true);
+    return fromLive(r);
   } catch {
     return null;
   } finally {
@@ -104,15 +166,24 @@ function render(s: Status) {
     q.replaceChildren(
       ...s.pending.map((p) => {
         const row = el("div", "gv-pend");
-        row.append(el("span", "gv-badge mono held", `#${p.txId}`), el("span", "", p.purpose.replace("swapReviewed", "Reviewed swap:")), el("span", "gv-wait mono", "waiting for the owner"), link(`${ES}/tx/${p.tx}`, `${short(p.tx)} ↗`, "gv-tx mono"));
+        row.append(el("span", "gv-badge mono held", `#${p.txId}`), el("span", "", purposeText(p.purpose)), el("span", "gv-wait mono", p.when));
+        if (p.tx) row.append(link(`${ES}/tx/${p.tx}`, `${short(p.tx)} ↗`, "gv-tx mono"));
         return row;
       }),
     );
-  $("[data-gsrc]")!.textContent = s.live ? "Live from the Hook Radar MCP server (governed_status)" : `From the Sepolia deployment record · updated ${new Date(dep.updatedAt).toISOString().slice(0, 16).replace("T", " ")} UTC`;
+  const bal = $("[data-bal]")!;
+  if (s.balances && (s.balances.hwETH || s.balances.hwUSD)) {
+    bal.textContent = `Holds ${s.balances.hwETH ?? "?"} hwETH · ${s.balances.hwUSD ?? "?"} hwUSD`;
+  }
+  if (s.cap) $("[data-cap]")!.textContent = `A swap of up to ${s.cap} hwETH`;
+  $("[data-gsrc]")!.textContent = s.live ? `Live from Sepolia through the Hook Radar MCP server (governed_status) · read ${new Date().toISOString().slice(11, 16)} UTC${s.partial ? " · some reads timed out" : ""}` : `From the Sepolia deployment record · updated ${new Date(dep.updatedAt).toISOString().slice(0, 16).replace("T", " ")} UTC`;
 }
 
 document.documentElement.classList.add("js");
 document.querySelectorAll<HTMLButtonElement>("[data-wallet]").forEach(mountWalletButton);
 mountField(reduce);
 render(fromDeployment(dep, false));
-readLive().then((s) => s && render(s));
+readLive().then((s) => {
+  if (s) render(s);
+  else $("[data-bal]")!.textContent = "Balances: see the account on Etherscan";
+});

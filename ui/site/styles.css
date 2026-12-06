@@ -855,3 +855,5 @@ a.tn { text-decoration: none; }
   .gv-wait { margin-left: 0; }
 }
 @media (max-width: 560px) { .nav-link { padding: 0 8px; } }
+.gv-bal { display: inline-block; margin: 12px 0 0; padding: 6px 10px; border: 1px solid var(--line-2); border-radius: 8px; color: #fff; font-size: 12.5px; }
+.gv-bal[hidden] { display: none; }

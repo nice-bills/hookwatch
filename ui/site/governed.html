@@ -44,6 +44,7 @@
       <h1 id="h-gv" class="big">Governed <span class="l">agent</span></h1>
       <p class="ex-frame">Hook Radar’s trading agent never holds the funds and never acts alone. Its tokens sit in a Bloxchain account; the rules run on chain. <b>No single key has unchecked control.</b></p>
       <p class="gv-acct mono">Account <span data-addr="account">—</span> · Policy <span data-addr="policy">—</span></p>
+      <p class="gv-bal mono" data-bal>Reading balances…</p>
     </div>
   </section>
 
@@ -64,7 +65,7 @@
       <div class="gv-flow" role="list">
         <div class="gv-start mono" role="listitem">Agent asks for a swap</div>
         <div class="gv-paths">
-          <div class="gv-path allowed" role="listitem"><span class="gv-badge mono allowed">allowed</span><b>Runs now</b><p>Small swap, known-safe pool (no hook, or a hook with clean swaps and no shortfalls).</p></div>
+          <div class="gv-path allowed" role="listitem"><span class="gv-badge mono allowed">allowed</span><b>Runs now</b><p><span data-cap>A small swap</span> through a known-safe pool (no hook, or a hook with clean swaps and no shortfalls).</p></div>
           <div class="gv-path held" role="listitem"><span class="gv-badge mono held">held</span><b>Waits for the owner</b><p>Anything bigger. The owner approves or cancels; without a yes it can’t run before the 1-day delay.</p></div>
           <div class="gv-path rejected" role="listitem"><span class="gv-badge mono rejected">rejected</span><b>Reverts on chain</b><p>A hook Hook Radar flagged, a routine swap over the cap, or anything the agent has no permission for.</p></div>
         </div>
