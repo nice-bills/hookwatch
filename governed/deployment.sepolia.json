@@ -1,0 +1,106 @@
+{
+  "version": 1,
+  "chainId": 11155111,
+  "network": "sepolia",
+  "explorer": "https://sepolia.etherscan.io",
+  "createdAt": "2026-12-06T13:03:02.738Z",
+  "updatedAt": "2026-12-06T13:07:27.777Z",
+  "transactions": {
+    "guardConfig": [
+      "0x65f062966e292a41c51177ec13edf7ec89948bf91ae6e62bf1d9cff11b9b0395"
+    ],
+    "roleConfig": [
+      "0xeb8b000348cbb11eb441a22da03909976caa491f694813431f6da94a017b7108"
+    ],
+    "approveHwETH": [
+      "0xe07ff293a34e4cd98d9cba306940addc5d6146a6b27cda2184cc1b0475220635"
+    ],
+    "approveHwUSD": [
+      "0x83c41946d6fa99180f24db9ed46c22413dc221788c153aea7fc546de30cc4033"
+    ],
+    "fund": [
+      "0x9ea2a83294ff71712bb05af07c13d31c180043796dcdff5de3a1a0b6f330a908"
+    ],
+    "routineSwap": [
+      "0xd189cec0dc8db7bee80cb5b312204dec3f78c876f6353d305957c4749a2b4894"
+    ],
+    "heldSwap": [
+      "0xd4f3fb49a6f0e2b8a90859900297448fac1078129403784a2b66141b1c42ce11",
+      "0x1121465bc8e0f4fc20456906a0eb40cfa17c757bd22181b3f24f3af84a2bf603"
+    ],
+    "approveHeld": [
+      "0xb5171ff01dcf40e9f5dd7bb05cf992623106229368eebf4deb56e6ea090e0afa"
+    ],
+    "rejections": [
+      "0x7156e5554fa9b617be0f85d972d4c8754da786a4aaae277f0ca1454d7923e319",
+      "0x9784bf1eb17e9095405caf026da55f004a7f4a27ab712ab2ae772d5b7c5f6290",
+      "0x841f352aac51e7660ea9562299eaad15923e6e585144a68a17b48c985095ff2e"
+    ]
+  },
+  "heldRequests": [
+    {
+      "txId": "7",
+      "txHash": "0xd4f3fb49a6f0e2b8a90859900297448fac1078129403784a2b66141b1c42ce11",
+      "purpose": "swapReviewed 3 hwETH -> hwUSD",
+      "createdAt": "2026-12-06T13:05:53.213Z",
+      "resolved": "approved"
+    },
+    {
+      "txId": "10",
+      "txHash": "0x1121465bc8e0f4fc20456906a0eb40cfa17c757bd22181b3f24f3af84a2bf603",
+      "purpose": "swapReviewed 3 hwETH -> hwUSD",
+      "createdAt": "2026-12-06T13:07:27.777Z"
+    }
+  ],
+  "account": "0xA726caF21387932a3Fe6BDdbFBD8Ff5cB9E4663A",
+  "owner": "0xA9B480C2694aa3F16cd109FCD2C91aCbf3BC689F",
+  "agent": "0xaD13dAD9C54f392629B25A16b68C784970524459",
+  "broadcaster": "0xdddbC56D23aC6F95F7360E5484517f7aCA82C819",
+  "policy": "0x222B4428A21f55616589A92c5061D34e3EF7DbCD",
+  "router": "0x4d8Cec2Cb392CcE18bb3322461e7F42102F7b732",
+  "factory": "0xd0B7fb73518a6F02A06213c909EcB9F410C48Da8",
+  "implementation": "0xcD82b509a099B69e612eBC8c20bBe9f900b17402",
+  "timeLockPeriodSec": "86400",
+  "tokens": {
+    "hwETH": "0x7F6af2CFdB054DC2aEa53F080ea21E8af92251aB",
+    "hwUSD": "0xBFF633e3b4e1F0C9bD76F734062AeD0fa677ce8E"
+  },
+  "pools": {
+    "noHook": {
+      "key": {
+        "currency0": "0x7F6af2CFdB054DC2aEa53F080ea21E8af92251aB",
+        "currency1": "0xBFF633e3b4e1F0C9bD76F734062AeD0fa677ce8E",
+        "fee": 3000,
+        "tickSpacing": 60,
+        "hooks": "0x0000000000000000000000000000000000000000"
+      },
+      "poolId": "0x3eab5458aa3f1511f9a8d6cf14e0d301a6d68374ad0619cf6c5026a9b90837df"
+    },
+    "flaggedHook": {
+      "key": {
+        "currency0": "0x7F6af2CFdB054DC2aEa53F080ea21E8af92251aB",
+        "currency1": "0xBFF633e3b4e1F0C9bD76F734062AeD0fa677ce8E",
+        "fee": 3000,
+        "tickSpacing": 60,
+        "hooks": "0x191339C561F3cd9e05e71C235859467F3d544044"
+      },
+      "poolId": "0xb2408660198b469a871729793518a4ebc114882fd9b9cb906f4f31bc619dd641"
+    }
+  },
+  "roles": {
+    "HOOKRADAR_AGENT": "0xd59ae07f5407c27397f531c327f8fd2e927a1f1c9bfdb5e309a1dc8f24c8c3bb"
+  },
+  "selectors": {
+    "swapRoutine": "0xeb35f9fa",
+    "swapReviewed": "0x7664d7d3",
+    "approve": "0x095ea7b3",
+    "erc20Transfer": "0xa9059cbb"
+  },
+  "operationTypes": {
+    "swapRoutine": "0x2943794e28b4a245e873829ce865bd508a5b7c408c2a81b73009033078691d4a",
+    "swapReviewed": "0xc76791d082b329a75c48bc933fa164e909461b9a342382853a666912fa5c44a3",
+    "approve": "0x5d88e8987e19fa2f8ab8ff079f724a48f9062414591c3f19225e9c3ba31083cd",
+    "erc20Transfer": "0xe24d44a191ef8d85246f55e6af92a50eac5a8eebeb30d6037150b06f93bb12e5"
+  },
+  "swapsFromBlock": "12282430"
+}

@@ -1,0 +1,28 @@
+{
+  "name": "@hookwatch/governed",
+  "version": "0.1.0",
+  "description": "Hook Radar's governed trading agent on Bloxchain: a BasicAccount, roles, a policy contract and three keys.",
+  "type": "module",
+  "license": "MIT",
+  "private": true,
+  "scripts": {
+    "setup": "bun src/setup.ts",
+    "routine": "bun src/routine-swap.ts",
+    "held": "bun src/held-swap.ts",
+    "approve": "bun src/approve.ts",
+    "cancel": "bun src/cancel.ts",
+    "rejected": "bun src/rejected.ts",
+    "status": "bun src/status.ts",
+    "test": "bun test",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@bloxchain/contracts": "2.0.0",
+    "@bloxchain/sdk": "2.0.2",
+    "viem": "2.58.10"
+  },
+  "devDependencies": {
+    "@types/bun": "1.4.5",
+    "typescript": "5.9.3"
+  }
+}
