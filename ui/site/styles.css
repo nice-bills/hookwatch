@@ -579,3 +579,37 @@ a.tn { text-decoration: none; }
   .rt-name > span { white-space: nowrap; }
   .rt-v { justify-self: end; }
 }
+
+/* ── v10: live chat. Composer types the question, tool reports its steps, answer streams ── */
+.composer { display: flex; align-items: center; gap: 10px; margin: 0 clamp(16px, 2.6vw, 28px) clamp(16px, 2.6vw, 24px); padding: 8px 8px 8px 16px; border: 1px solid var(--line-2); border-radius: 14px; background: #050505; }
+.cmp-in { flex: 1; min-width: 0; display: flex; align-items: center; height: 28px; overflow: hidden; white-space: nowrap; color: #fff; }
+.cmp-ph { color: var(--text-3); }
+.cmp-text:not(:empty) ~ .caret, .composer.typing .caret { margin-left: 1px; }
+.composer.typing .cmp-ph { display: none; }
+.caret { flex: none; width: 2px; height: 18px; border-radius: 1px; background: var(--lime); animation: caret 1s steps(1) infinite; }
+.composer:not(.typing) .caret { order: -1; margin-right: 6px; }
+@keyframes caret { 50% { opacity: 0; } }
+.cmp-send { flex: none; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 9px; background: var(--panel-3); color: var(--text-3); transition: background-color 160ms ease, color 160ms ease, transform 140ms var(--ease-out); }
+.cmp-send svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.composer.typing .cmp-send { background: var(--lime); color: #0a0a0a; }
+.composer.sent .cmp-send { transform: scale(.88); }
+.chat:not(.armed) .composer .caret { animation: none; opacity: 0; }
+
+.tool-st { color: var(--text-2); background: linear-gradient(90deg, var(--text-3) 0%, #fff 45%, var(--text-3) 90%) 0 0 / 200% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: shimmer 1.4s linear infinite; }
+.tool-st.in { animation: shimmer 1.4s linear infinite, st-in 220ms var(--ease-out); }
+@keyframes shimmer { from { background-position: 100% 0; } to { background-position: -100% 0; } }
+@keyframes st-in { from { opacity: 0; transform: translateY(3px); } }
+.tool-st:empty { display: none; }
+.chat.armed .tool:not(.done) .tool-name, .chat.armed .tool:not(.done) .tool-arg { display: none; }
+.tool.done .tool-st { display: none; }
+.tool .tool-st { display: inline-block; }
+.tool .tool-st:empty { display: none; }
+
+.chat.armed .w { opacity: 0; transition: opacity 220ms ease; }
+.chat.armed .w.on { opacity: 1; }
+@media (max-width: 560px) {
+  .composer { padding-left: 12px; font-size: 14px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tool-st, .caret { animation: none; }
+}
