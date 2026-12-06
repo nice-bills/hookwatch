@@ -11,12 +11,24 @@ import {
 } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { sepolia } from "viem/chains";
-import { erc20Abi } from "./abi.js";
+import { computePoolId, erc20Abi } from "./abi.js";
 import { checkHook, createRpcClient } from "./check.js";
 import { guardedSwap, quoteGuardedSwap } from "./swap.js";
 import { listProofs } from "./proofs.js";
+import {
+  listHooks,
+  registerHookCalldata,
+  validateRegistration,
+} from "./registry.js";
 import { hookEnsName } from "./ens.js";
-import { ShortfallError, type HookCheck, type PoolKey } from "./types.js";
+import { SEPOLIA_DEFAULTS, defaultHookRegistry } from "./defaults.js";
+import {
+  ShortfallError,
+  type HookCheck,
+  type ListHooksOptions,
+  type ListedHook,
+  type PoolKey,
+} from "./types.js";
 
 /** Anvil's public test keys. The CLI signs with nothing else. */
 const ANVIL_KEYS: readonly Hex[] = [
@@ -52,6 +64,12 @@ const defaultIO: CliIO = {
   error: (line) => console.error(line),
 };
 
+/** Test seams: replace the network reads, never the formatting. */
+export type CliDeps = {
+  listHooks?: (opts: ListHooksOptions) => Promise<ListedHook[]>;
+  createClient?: (rpcUrl: string) => ReturnType<typeof createRpcClient>;
+};
+
 type Parsed = {
   positionals: string[];
   flags: Record<string, string | boolean>;
@@ -76,6 +94,20 @@ export function parseArgs(args: string[]): Parsed {
     }
   }
   return { positionals, flags };
+}
+
+/** Every value given to a repeatable flag, in order (`--pool a --pool b`). */
+export function collectFlagValues(args: string[], name: string): string[] {
+  const values: string[] = [];
+  for (let i = 0; i < args.length; i++) {
+    if (args[i] !== `--${name}`) continue;
+    const next = args[i + 1];
+    if (next !== undefined && !next.startsWith("--")) {
+      values.push(next);
+      i++;
+    }
+  }
+  return values;
 }
 
 const flagString = (flags: Parsed["flags"], name: string): string | undefined => {
@@ -142,7 +174,147 @@ function printCheck(check: HookCheck, io: CliIO): void {
   }
 }
 
-export async function main(argv: string[], io: CliIO = defaultIO): Promise<number> {
+const HOOK_COLUMNS = ["NAME", "HOOK", "ENS NAME", "STATUS", "POOLS"] as const;
+
+/**
+ * Render the `hooks` directory as a fixed-width table:
+ * name, hook, ENS name, HookWatch status and pool count.
+ */
+export function formatHooksTable(rows: readonly ListedHook[]): string {
+  const body = rows.map((row) => [
+    row.name || "(unnamed)",
+    row.hook,
+    row.ensName,
+    row.check ? row.check.status : "-",
+    String(row.pools.length),
+  ]);
+  const widths = HOOK_COLUMNS.map((header, column) =>
+    Math.max(header.length, ...body.map((cells) => cells[column].length)),
+  );
+  const line = (cells: readonly string[]): string =>
+    cells.map((cell, column) => (column === cells.length - 1 ? cell : cell.padEnd(widths[column]))).join("  ");
+  if (body.length === 0) {
+    return [line(HOOK_COLUMNS), "(no hooks listed)"].join("\n");
+  }
+  return [line(HOOK_COLUMNS), ...body.map(line)].join("\n");
+}
+
+async function runHooks(
+  flags: Parsed["flags"],
+  io: CliIO,
+  deps: CliDeps,
+  asJson: boolean,
+): Promise<number> {
+  const rpcUrl =
+    flagString(flags, "rpc") ??
+    process.env.RPC_URL ??
+    process.env.HOOKWATCH_RPC_URL ??
+    SEPOLIA_DEFAULTS.rpcUrl;
+  const registry = (flagString(flags, "registry") as Address | undefined) ?? defaultHookRegistry();
+  const checkStatus = !flagBool(flags, "no-check");
+  // The directory's status column reads the on-chain record by default (fast, one
+  // call per hook). --ens also reads the ENS mirror; ENS is a cache, never the truth.
+  const noEns = !flagBool(flags, "ens");
+  const client = (deps.createClient ?? createRpcClient)(rpcUrl);
+  const rows = await (deps.listHooks ?? listHooks)({
+    rpcUrl,
+    registry,
+    publicClient: client,
+    checkStatus,
+    hookWatch: flagString(flags, "hookwatch") as Address | undefined,
+    ensRpcUrl: flagString(flags, "ens-rpc"),
+    namespace: flagString(flags, "namespace"),
+    universalResolver: flagString(flags, "universal-resolver") as Address | undefined,
+    noEns,
+    warn: (message) => io.error(message),
+  });
+  if (asJson) io.log(json(rows));
+  else io.log(formatHooksTable(rows));
+  return 0;
+}
+
+async function runRegister(
+  flags: Parsed["flags"],
+  poolSpecs: string[],
+  io: CliIO,
+  asJson: boolean,
+): Promise<number> {
+  const hook = flagString(flags, "hook");
+  const name = flagString(flags, "name");
+  if (!hook) throw new Error("--hook is required: hookwatch register --hook <address> --name <name>");
+  if (name === undefined) {
+    throw new Error("--name is required: hookwatch register --hook <address> --name <name>");
+  }
+  const description = flagString(flags, "description") ?? "";
+  const registry = (flagString(flags, "registry") as Address | undefined) ?? defaultHookRegistry();
+  const rpcUrl =
+    flagString(flags, "rpc") ??
+    process.env.RPC_URL ??
+    process.env.HOOKWATCH_RPC_URL ??
+    SEPOLIA_DEFAULTS.rpcUrl;
+
+  const pools = poolSpecs.map((spec) => parsePoolSpec(spec, hook));
+  const { hook: normalHook, pools: normalPools } = validateRegistration({
+    hook,
+    name,
+    description,
+    pools,
+    registry,
+  });
+  const { to, data } = registerHookCalldata({
+    hook: normalHook,
+    name,
+    description,
+    pools: normalPools,
+    registry,
+  });
+  const poolIds = normalPools.map((pool) => computePoolId(pool));
+  const cast = `cast send ${to} ${data} --rpc-url ${rpcUrl}`;
+
+  if (asJson) {
+    io.log(json({ to, data, hook: normalHook, name, description, pools: normalPools, poolIds, cast }));
+    return 0;
+  }
+
+  io.log(`registry      ${to}`);
+  io.log(`hook          ${normalHook}`);
+  io.log(`name          ${name}`);
+  io.log(`description   ${description === "" ? "(empty)" : description}`);
+  io.log(`pools         ${normalPools.length}`);
+  normalPools.forEach((pool, index) => {
+    io.log(
+      `pool ${index}        ${poolIds[index]}  ${pool.currency0}/${pool.currency1} fee=${pool.fee} tickSpacing=${pool.tickSpacing}`,
+    );
+  });
+  io.log(`data          ${data}`);
+  io.log("");
+  io.log("unsigned calldata: nothing was signed or sent. The registry also requires the");
+  io.log("hook to have code, the hook to be unlisted, and every pool to be initialized");
+  io.log("in the v4 PoolManager; the transaction reverts otherwise.");
+  io.log("");
+  io.log(cast);
+  return 0;
+}
+
+/** `currency0,currency1,fee,tickSpacing`; the pool hook is always `--hook`. */
+export function parsePoolSpec(spec: string, hook: string): PoolKey {
+  const parts = spec.split(",").map((part) => part.trim());
+  if (parts.length !== 4) {
+    throw new Error(
+      `--pool must be currency0,currency1,fee,tickSpacing (got "${spec}")`,
+    );
+  }
+  const [currency0, currency1, fee, tickSpacing] = parts;
+  return {
+    currency0: currency0 as Address,
+    currency1: currency1 as Address,
+    fee: Number(fee),
+    tickSpacing: Number(tickSpacing),
+    hooks: hook as Address,
+  };
+}
+
+export async function main(argv: string[], io: CliIO = defaultIO, deps: CliDeps = {}): Promise<number> {
   const { positionals, flags } = parseArgs(argv);
   const command = positionals[0];
 
@@ -163,14 +335,22 @@ export async function main(argv: string[], io: CliIO = defaultIO): Promise<numbe
     return 0;
   }
 
+  const asJson = flagBool(flags, "json");
+
+  // These two need no repo checkout: the registry address and RPC have Sepolia
+  // defaults, so `hookwatch hooks` and `hookwatch register` work from anywhere.
+  if (command === "hooks") return runHooks(flags, io, deps, asJson);
+  if (command === "register") {
+    return runRegister(flags, collectFlagValues(argv, "pool"), io, asJson);
+  }
+
   const { deployment, config } = loadRepoFiles();
   const rpcUrl =
     flagString(flags, "rpc") ?? process.env.RPC_URL ?? process.env.HOOKWATCH_RPC_URL ?? config.publicRpc;
   const hookWatch = (flagString(flags, "hookwatch") ?? deployment.hookWatch) as Address;
   const namespace = flagString(flags, "namespace");
   const noEns = flagBool(flags, "no-ens");
-  const asJson = flagBool(flags, "json");
-  const client = createRpcClient(rpcUrl);
+  const client = deps.createClient ? deps.createClient(rpcUrl) : createRpcClient(rpcUrl);
 
   switch (command) {
     case "check": {
@@ -359,11 +539,16 @@ function usage(): string {
     "",
     "  hookwatch check <hook> [--json] [--rpc <url>] [--no-ens]",
     "  hookwatch name <hook>",
+    "  hookwatch hooks [--json] [--no-check] [--ens] [--rpc <url>] [--registry <address>]",
+    "  hookwatch register --hook <address> --name <name> [--description <text>]",
+    "                    [--pool currency0,currency1,fee,tickSpacing]... [--json]",
     "  hookwatch proofs [--json] [--rpc <url>]",
     "  hookwatch swap --pool <name> [--amount <x>] [--mode protect|report] [--dry] [--json]",
     "",
-    "Flags: --rpc <url>  --hookwatch <address>  --ens-rpc <url>  --namespace <name>",
-    "       --private-key <anvil key>  --min-out <x>  --one-for-zero",
+    "Flags: --rpc <url>  --hookwatch <address>  --registry <address>  --ens-rpc <url>",
+    "       --namespace <name>  --private-key <anvil key>  --min-out <x>  --one-for-zero",
+    "",
+    "`register` prints unsigned calldata and a cast send example; it never signs.",
     "",
     "Defaults come from deployments/11155111.json and config/sepolia.json.",
   ].join("\n");

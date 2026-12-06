@@ -104,6 +104,67 @@ export type WatchShortfallsOptions = ListProofsOptions & {
   onError?: (message: string) => void;
 };
 
+/** One HookRegistry entry: a hook's identity record. */
+export type HookRegistryEntry = {
+  hook: Address;
+  /** The address that listed the hook; the only one that may add pools. */
+  registrant: Address;
+  /** Unix timestamp (uint64) of the listing. */
+  registeredAt: number;
+  /** Short human name, 1..32 bytes on chain. */
+  name: string;
+  /** Free-form description, at most 280 bytes on chain. */
+  description: string;
+};
+
+/** A registry entry plus its pools, ENS name and optional HookWatch verdict. */
+export type ListedHook = HookRegistryEntry & {
+  pools: PoolKey[];
+  /** `<hook>.hooks.hookwatch.eth` (or the configured namespace). */
+  ensName: string;
+  /** Null unless status checking was requested (and the read succeeded). */
+  check: HookCheck | null;
+};
+
+export type ListHooksOptions = {
+  rpcUrl?: string;
+  /** HookRegistry address. Defaults to Sepolia (or $HOOKWATCH_REGISTRY). */
+  registry?: Address;
+  /** Reuse a client instead of creating one from rpcUrl. */
+  publicClient?: PublicClient;
+  /** Also run checkHook for every entry. Defaults to false. */
+  checkStatus?: boolean;
+  /** Override the status reader (useful for tests). */
+  check?: (hook: Address) => Promise<HookCheck>;
+  hookWatch?: Address;
+  ensRpcUrl?: string;
+  namespace?: string;
+  universalResolver?: Address;
+  /** Status checks skip ENS and read only the on-chain record. */
+  noEns?: boolean;
+  /** One-line warning sink for a failed status check; defaults to console.warn. */
+  warn?: (message: string) => void;
+};
+
+export type GetHookEntryOptions = Omit<ListHooksOptions, "checkStatus"> & {
+  checkStatus?: boolean;
+};
+
+/** Input to the unsigned `register` calldata builder. */
+export type RegisterHookInput = {
+  hook: Address | string;
+  name: string;
+  description?: string;
+  pools?: readonly PoolKey[];
+  /** HookRegistry address. Defaults to Sepolia (or $HOOKWATCH_REGISTRY). */
+  registry?: Address;
+};
+
+export type RegisterHookCalldata = {
+  to: Address;
+  data: Hex;
+};
+
 export type CheckHookOptions = {
   rpcUrl?: string;
   hookWatch?: Address;

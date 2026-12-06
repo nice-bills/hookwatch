@@ -5,3 +5,4 @@ export * from "./ens.js";
 export * from "./check.js";
 export * from "./swap.js";
 export * from "./proofs.js";
+export * from "./registry.js";
