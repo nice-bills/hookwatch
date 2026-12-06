@@ -79,7 +79,7 @@ export function mountAsk(root: HTMLElement, chat: ChatControl, reduce: boolean) 
   field.addEventListener("input", setCount);
   chat.onBeforePlay(() => {
     body.querySelectorAll(".live-msg").forEach((n) => n.remove());
-    root.classList.remove("live");
+    root.classList.remove("is-live");
     label.textContent = recordedLabel;
     history = [];
   });
@@ -106,7 +106,7 @@ export function mountAsk(root: HTMLElement, chat: ChatControl, reduce: boolean) 
     message = message.trim().slice(0, MAX);
     if (!message || busy) return;
     chat.finish();
-    root.classList.add("live");
+    root.classList.add("is-live");
     label.textContent = "Live · Hook Radar agent";
     const user = el("div", "msg user live-msg");
     user.append(el("p", "", message));
@@ -115,6 +115,7 @@ export function mountAsk(root: HTMLElement, chat: ChatControl, reduce: boolean) 
     pending.innerHTML = '<span class="tool-ic" aria-hidden="true"><i class="t-spin"></i></span>';
     pending.append(el("span", "tool-name", "asking Hook Radar…"));
     bot.append(pending);
+    if (!body.querySelector(".live-msg")) body.append(el("p", "live-sep live-msg mono", "Live · your questions"));
     body.append(user, bot);
     field.value = "";
     setBusy(true);
