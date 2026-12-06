@@ -27,3 +27,17 @@ Browsers can't give a real hardware id, fingerprints are easy to fake, and it's 
 
 ## Tests (mock the model with an injected fetch; no network)
 Off-topic refused without a model call; over-limit returns `limited`; oversized input rejected; a tool-call round runs find_route and returns its result; a model reply asking for an unknown tool is ignored; missing key → 503; system/tool roles in history are dropped.
+
+## Wallet swaps (Sepolia only)
+The visitor connects their own wallet (an injected wallet such as MetaMask). The agent never signs anything. It only PREPARES a swap; the visitor approves each transaction in the wallet.
+
+- New read-only agent tool `prepare_swap({ tokenIn, tokenOut, amount, wallet? })`, for Sepolia demo tokens only (hwETH 0x7F6af2CFdB054DC2aEa53F080ea21E8af92251aB, hwUSD 0xBFF633e3b4e1F0C9bD76F734062AeD0fa677ce8E, both 18 decimals; `amount` is in whole tokens, e.g. "1", max 5).
+  - It runs find_route. It refuses if the best candidate is flagged or nothing is clean.
+  - It returns `{ chainId: 11155111, router, poolKey, zeroForOne, amountIn, quotedOut, minOut (quotedOut minus 1%), mode: 1 (Protect), steps }`.
+  - `steps` is an ordered list of unsigned transactions `{ label, to, data, value: "0" }`:
+    1. (if the wallet's allowance is below amountIn) `approve(router, amountIn)` on tokenIn;
+    2. `guardedSwap(poolKey, zeroForOne, amountIn, minOut, 1, 0x)` on the router 0x4d8Cec2Cb392CcE18bb3322461e7F42102F7b732.
+  - If `wallet` is given and its tokenIn balance is below amountIn, add a first step `claim()` on the faucet 0x5d39a8b1b4cDd53966bEc0414A5614025F5e6f35, which gives 5 hwETH + 5 hwUSD once per day.
+- Protect mode means the router itself reverts the swap if the hook pays less than Uniswap's quote. Even a wrong pick cannot short-change the visitor.
+- `/ask` accepts an optional `wallet` field (an address, validated). When `prepare_swap` was called, the response includes `swap: <its result>` so the UI can show a "Review & sign" card.
+- System prompt: when the user asks to make a swap, call `prepare_swap`; explain that they will approve it in their wallet; never say the swap is done.
