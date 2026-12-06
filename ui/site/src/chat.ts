@@ -86,7 +86,7 @@ export function mountChat(root: HTMLElement, reduce: boolean) {
       }
       const ch = question[i - 1];
       // A person's rhythm: quick letters, a beat after words, a longer one after a sentence.
-      await wait(ch === "." ? jitter(110, 60) : ch === " " ? jitter(18, 30) : jitter(10, 16));
+      await wait(ch === "." ? jitter(90, 50) : ch === " " ? jitter(14, 24) : jitter(8, 14));
     }
   }
 
@@ -94,7 +94,7 @@ export function mountChat(root: HTMLElement, reduce: boolean) {
     for (const w of words.get(el)!) {
       if (id !== run) return;
       w.classList.add("on");
-      await wait(jitter(18, 20));
+      await wait(jitter(12, 14));
     }
   }
 
@@ -130,13 +130,13 @@ export function mountChat(root: HTMLElement, reduce: boolean) {
       status.classList.remove("in");
       void status.offsetWidth; // restart the line's entrance
       status.classList.add("in");
-      await wait(380);
+      await wait(300);
       if (!alive()) return;
     }
     tool.classList.add("done");
     status.textContent = "";
     show(3);
-    await wait(850); // the three pools land one by one
+    await wait(700); // the three pools land one by one
     if (!alive()) return;
     show(4);
     await stream(streams[1]!, id);

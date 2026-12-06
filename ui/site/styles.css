@@ -597,14 +597,17 @@ a.tn { text-decoration: none; }
 .tool-st { background: linear-gradient(90deg, var(--text-3) 0%, #fff 45%, var(--text-3) 90%) 0 0 / 200% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: shimmer 1.4s linear infinite; }
 .tool-st.in { animation: shimmer 1.4s linear infinite, st-in 220ms var(--ease-out); }
 @keyframes shimmer { from { background-position: 100% 0; } to { background-position: -100% 0; } }
-@keyframes st-in { from { opacity: 0; transform: translateY(3px); } }
-.chat.armed .tool:not(.done) .tool-name, .chat.armed .tool:not(.done) .tool-arg { display: none; }
-.tool .tool-st { display: inline-block; }
+@keyframes st-in { from { opacity: 0; } }
+/* Status overlays the final label so the chip never changes size (no layout shift below it). */
+.tool { position: relative; min-width: min(100%, 46ch); }
+.tool-st { position: absolute; left: 36px; right: 12px; top: 50%; transform: translateY(-50%); }
+.chat.armed .tool:not(.done) .tool-name, .chat.armed .tool:not(.done) .tool-arg { visibility: hidden; }
+.tool .tool-st { display: block; }
 .tool .tool-st:empty, .tool.done .tool-st { display: none; }
 
 .chat.armed .w { opacity: 0; transition: opacity 220ms ease; }
 .chat.armed .w.on { opacity: 1; }
-.msg.user .caret { display: inline-block; height: 1.1em; vertical-align: -0.2em; margin: 0 1px; }
+.msg.user .caret { display: inline-block; height: 1.1em; vertical-align: -0.2em; margin: 0 -1px; } /* zero net width: typing never rewraps the bubble */
 .msg.user.drafting { border-style: dashed; }
 .msg.user:not(.drafting) .caret { display: none; }
 @media (max-width: 560px) {
@@ -618,6 +621,7 @@ a.tn { text-decoration: none; }
 .nav-link { display: inline-flex; align-items: center; min-height: 40px; padding: 0 12px; border-radius: 10px; color: var(--text-2); font-size: 14px; transition: color 160ms ease, background-color 160ms ease; }
 .nav-link[aria-current="page"] { color: #fff; background: var(--panel-3); }
 @media (hover: hover) and (pointer: fine) { .nav-link:hover { color: #fff; } }
+.nav .btn { gap: 0; white-space: pre; }
 @media (max-width: 420px) { .nav-link { padding: 0 8px; } .nav .nb { display: none; } }
 .ex-miss[hidden] { display: none; }
 
