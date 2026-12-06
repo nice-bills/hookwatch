@@ -10,15 +10,19 @@ covers Base (8453) from a committed pool-level replay scan — information, not 
 to it automatically when a hook is unknown on Sepolia. `safe_quote` asks the Uniswap Trading API for
 its best route, then checks every v4 hook on that route before anything is signed; it also checks
 each hooked step live, by comparing Uniswap's `V4Quoter` quote with a simulated ordinary swap at one
-pinned block, so a hook with no record gets an answer instead of "unknown".
+pinned block, so a hook with no record gets an answer instead of "unknown". `find_route` goes one
+step earlier: given only a token pair and an amount, it finds the candidate pools in ENS, checks every
+hook, and returns the safest pool. No hook address needed.
 
 The core is testnet-only and needs no keys, and the server never writes to chain. `safe_quote` needs
 `UNISWAP_API_KEY` on the server; without it the tool is disabled with a clear message and the rest of
-the server keeps working. The same server definition is served over Streamable HTTP at `/mcp`
+the server keeps working. `find_route` needs no key on Sepolia; on Base it uses the same Trading API
+route and so needs the key too. The same server definition is served over Streamable HTTP at `/mcp`
 (stateless) and stdio.
 
-Tools: `check_hook`, `safe_quote`, `get_proof`, `recent_proofs`, `about`. Prompt: `before_swap`. There
-is no `check_pool`: Hook Radar has no on-chain poolId→hook registry, so pass the hook address.
+Tools: `find_route`, `check_hook`, `safe_quote`, `get_proof`, `recent_proofs`, `about`. Prompt:
+`before_swap`. There is no `check_pool`: Hook Radar has no on-chain poolId→hook registry. Pass the
+hook address to `check_hook`, or the token pair to `find_route` and let ENS supply the pools.
 
 ## Run it
 
@@ -36,6 +40,55 @@ Optional: `PORT`, and `RPC_URL` (or `HOOKWATCH_RPC_URL`) to override the public 
 
 Render (Web Service, Bun): **Build** `cd mcp && bun install` — **Start** `cd mcp && bun src/http.ts`.
 Set `PORT` from Render's environment (it is injected automatically); no Dockerfile needed.
+
+## `find_route` — pick the safest pool, no hook address needed
+
+```
+find_route({ tokenIn, tokenOut, amount, chain? })
+```
+
+`amount` is exact-input in raw token units. `chain` is `sepolia` (default, no key needed) or `base`
+(Uniswap's Trading API route, needs `UNISWAP_API_KEY`). This is the tool to reach for when the user
+says "swap X for Y" and has not named a hook or a pool.
+
+**Sepolia.** The candidate pools come from the `hookwatch.pools` text record on `hookwatch.eth`. Each
+pool's hook is checked twice:
+
+1. **Record.** Its ENS name `<hook hex>.hooks.hookwatch.eth` is read; `hookwatch.status` is computed
+   live by `HookStatusResolver`, so it is the router's current answer, not a copied one.
+2. **Live.** `V4Quoter` is asked what the swap pays in that pool, then the same swap is simulated as
+   an ordinary caller at the same pinned block. Paid more than 0.1 bps less than the quote is
+   `flagged`.
+
+Any flag wins, then any clean. Flagged pools are skipped. The rest are ranked by what the swap would
+actually pay out, and the best one comes back with its label and ENS name.
+
+**Base.** There is no ENS pool record, so the route comes from Uniswap's Trading API and every v4
+hook on that route is checked the same way.
+
+Example (Sepolia, 1 hwETH → hwUSD):
+
+```text
+Best pool: no hook, expected out 1001971020230951195.
+Pool list: hookwatch.pools on hookwatch.eth.
+Skipped: planted quote-dodging hook — flagged (a normal swap was paid 1799.99 bps less than the quote).
+Advice: Swap through the no hook pool: nothing in Hook Radar flags it and it pays the most of the known pools.
+Live check: For each hooked step, Hook Radar asked Uniswap's V4Quoter for a quote and simulated the same swap as an ordinary caller at the same block, then compared the two. It is a simulation, not the on-chain ShortfallProof.
+```
+
+The disclosed-fee hook checked clean in the same run: quoted = simulated = `994989129722295523`.
+
+A hook that charges a **disclosed** fee is not flagged: its fee is inside the `V4Quoter` quote, so
+the quote and the simulated swap agree. Only a hook that behaves differently in the swap shows a gap.
+
+The structured result also carries `poolsSource` (`ens` or `bundled`, when the record cannot be read),
+and per candidate the `recorded` verdict, the `live` verdict with `quoted`/`simulated`/`gapBps`/`block`,
+and the combined `verdict`.
+
+**Caveat.** The live check is a simulation, not the on-chain `ShortfallProof`. A hook that detects
+simulation could still pass it; only the router's in-transaction comparison rules that out. If the
+`hookwatch.pools` record cannot be read, the server falls back to the committed
+`mcp/data/sepolia-pools.json` copy and says so in `poolsSource`.
 
 ## `safe_quote` — quote a route, check every hook on it
 
@@ -136,3 +189,10 @@ Settings → Connectors → Advanced / Developer mode → Create, name `Hook Rad
 
 Expected: `FLAGGED`, latest proof #4 paid 82.00% of its own quote (17.99% short), and the advice
 "Do not swap through this hook."
+
+> Swap 1 hwETH for hwUSD. Find me the safest pool.
+
+Expected: Claude calls `find_route` with the two pool tokens and amount `1000000000000000000` on
+Sepolia. The answer says `Best pool: no hook, expected out 1001971020230951195`, names
+`hookwatch.pools on hookwatch.eth` as the pool list, and lists the planted quote-dodging hook as
+skipped — flagged, a normal swap was paid 1799.99 bps less than the quote.

@@ -10,6 +10,16 @@
 
 A v4 hook can quote one price and pay another. The trader sees a quote, signs, and gets less. The swap event does not show it: a disclosed fee and a hidden skim look the same.
 
+## ENS finds everything
+
+An agent needs no address to start. ENS is the path the whole way down:
+
+1. **The server.** `hookwatch.eth` publishes an ENSIP-26 `agent-endpoint` record that points at the Hook Radar MCP server.
+2. **The pools.** `hookwatch.pools` on `hookwatch.eth` lists the candidate v4 pools for the pairs Hook Radar watches.
+3. **The hook.** Each pool's hook has a name, `<hook hex>.hooks.hookwatch.eth`, whose `hookwatch.status` is computed live by `HookStatusResolver` when it is read.
+
+So `find_route` reads the pool list from ENS, reads every hook's status from ENS, and only then checks the pools live.
+
 ## How it works
 
 - **Checked inside the swap.** Hook Radar pulls the input, asks the canonical `V4Quoter` for a quote at that exact state, swaps, and compares the quote with what the `PoolManager` actually paid.
@@ -22,7 +32,15 @@ A v4 hook can quote one price and pay another. The trader sees a quote, signs, a
 claude mcp add --transport http hookradar https://hookradar-mcp.onrender.com/mcp
 ```
 
-Then ask: *"Check 191339c561f3cd9e05e71c235859467f3d544044.hooks.hookwatch.eth before I swap."* The server has five read-only tools (`check_hook`, `safe_quote`, `get_proof`, `recent_proofs`, `about`) and a `before_swap` prompt. `safe_quote` also checks each hook on a real route live: Uniswap's `V4Quoter` quote vs a simulated ordinary swap at one block, flagged if the swap is paid more than 0.1 bps less. It is a simulation, not the on-chain proof. Claude.ai, ChatGPT, Cursor and local stdio setup: [docs/MCP.md](docs/MCP.md).
+Then ask: *"Swap 1 hwETH for hwUSD. Find me the safest pool."* `find_route` does not need a hook address: it reads the pools from `hookwatch.pools` on ENS, reads each hook's status from its `.hooks.hookwatch.eth` name, and checks each pool live. It drops flagged pools and returns the best safe one with its ENS name. Example answer on Sepolia:
+
+```text
+Best pool: no hook, expected out 1001971020230951195.
+Pool list: hookwatch.pools on hookwatch.eth.
+Skipped: planted quote-dodging hook — flagged (a normal swap was paid 1799.99 bps less than the quote).
+```
+
+The server has six read-only tools (`find_route`, `check_hook`, `safe_quote`, `get_proof`, `recent_proofs`, `about`) and a `before_swap` prompt. `check_hook` reads one hook by address or ENS name. `safe_quote` and `find_route` also check each pool live: Uniswap's `V4Quoter` quote vs a simulated ordinary swap at one block, flagged if the swap is paid more than 0.1 bps less. It is a simulation, not the on-chain proof. `find_route` on `chain=base` takes its route from Uniswap's Trading API and needs `UNISWAP_API_KEY`. Claude.ai, ChatGPT, Cursor and local stdio setup: [docs/MCP.md](docs/MCP.md).
 
 ## Live proof on Sepolia
 
@@ -63,6 +81,7 @@ This is a replay of 476 real swaps against `V4Quoter`, not an on-chain proof. It
 - **The answer is computed, not copied.** [`HookStatusResolver`](contracts/src/ens/HookStatusResolver.sol) is an ENSIP-10 wildcard resolver with no owner and no storage writes. It reads the router on every lookup, so nobody can edit a status ([`ens/src/liveResolver.ts`](ens/src/liveResolver.ts)).
 - **Agent seats.** `canary.hookwatch.eth` and `trader.hookwatch.eth` publish ENSIP-26 `agent-context`, ENSIP-25 `agent-registration` and links to ERC-8004 agents 11731 and 11732 ([`ens/src/seats.ts`](ens/src/seats.ts)).
 - **The name changes what an agent does.** The trader refuses flagged hooks by ENS name, and the SDK merges the ENS answer with the on-chain record ([`sdk/src/check.ts`](sdk/src/check.ts)). A plain ENS client can read the same records with no Hook Radar code ([docs/INTEGRATE.md](docs/INTEGRATE.md)).
+- **The pool list is a record too.** `hookwatch.pools` on `hookwatch.eth` holds the candidate pools as compact JSON (`label`, `currency0`, `currency1`, `fee`, `tickSpacing`, `hooks`), so `find_route` needs nothing but ENS to know what to check ([`ens/src/records.ts`](ens/src/records.ts)).
 
 ## Repo map
 

@@ -21,6 +21,7 @@ Addresses: [deployments/11155111.json](../deployments/11155111.json).
 Run: `cd ens && RPC_URL=… HOOKWATCH_KEY_FILE=… bun src/live.ts` (a re-run only writes what changed; once the live resolver below is set, it skips the static keeper sync).
 
 - `hookwatch.eth`: registered, own subregistry; text `hookwatch.router` = the router address. [register tx](https://sepolia.etherscan.io/tx/0x22e6dd99dcba8b97319db8dfacd6693aefe52ae36edae8e4a2bb4fa302935033)
+- `hookwatch.pools`: the candidate v4 pools as compact JSON (`label`, `currency0`, `currency1`, `fee`, `tickSpacing`, `hooks`), written by `ens/src/rootLive.ts` (`rootRecords` in `ens/src/seats.ts`) so `find_route` can read the pool list from ENS. [tx](https://sepolia.etherscan.io/tx/0x46b5d8373e77f422be5971f1dd7e625faacb5b447ff0441f6d13ffa454219ff5)
 - Every hook has a name: `<hook address>.hooks.hookwatch.eth` with `hookwatch.status`, `hookwatch.clean`, `hookwatch.shortfalls`, `hookwatch.worst-gap-bps`, `hookwatch.last-proof`, `agent-context`.
   - `191339c561f3cd9e05e71c235859467f3d544044.hooks.hookwatch.eth` → `flagged`
   - `fe0f9f28128bfcbb1f4e3da46a68faa510490044.hooks.hookwatch.eth` → `clean`
@@ -36,6 +37,21 @@ Latest run (proof #4, [planted-hook tx](https://sepolia.etherscan.io/tx/0xd1343f
 - Uniswap's route: 100% through the no-hook pool, 0.99205 hwETH for 1 hwUSD. Hook Radar: every hook on the route is clean (a never-seen hook would read "unverified").
 - Hook Radar's trader refused the planted hook by its ENS name and picked the same no-hook pool; its quote matched Uniswap's exactly and the swap settled as quoted.
 - Per-pool prices still come from the on-chain V4Quoter: the Trading API returns one best route across all pools, so it cannot price a specific pool.
+
+## Find the safest pool (`find_route`)
+
+`find_route` needs no hook address: the pools come from ENS, each hook's status comes from ENS, and each pool is checked live. Live run on Sepolia, 1 hwETH → hwUSD:
+
+```text
+Best pool: no hook, expected out 1001971020230951195.
+Pool list: hookwatch.pools on hookwatch.eth.
+Skipped: planted quote-dodging hook — flagged (a normal swap was paid 1799.99 bps less than the quote).
+```
+
+- The no-hook pool won on output: it pays more than the hooked pools.
+- Disclosed-fee hook: quoted = simulated = `994989129722295523`, so the disclosed 0.30% fee is priced into the quote and no gap appears. Clean.
+- Planted hook: a normal swap at the same block paid 1799.99 bps (about 18%) less than its `V4Quoter` quote. Flagged and skipped.
+- The live check is a simulation, not the on-chain `ShortfallProof`.
 
 ## Hook names computed live (no keeper)
 
