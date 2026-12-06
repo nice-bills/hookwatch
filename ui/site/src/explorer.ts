@@ -10,7 +10,7 @@ import { mountField } from "./field.ts";
 
 /** HookRegistry on Sepolia. Set the address when it is deployed; the ABI matches contracts/src/registry/HookRegistry.sol. */
 export const REGISTRY = {
-  address: null as Address | null,
+  address: "0xc462Ba172F57e8A8a735a4e9DAD296E1C550Bd2d" as Address | null,
   abi: parseAbi([
     "function count() view returns (uint256)",
     "function entryAt(uint256 index) view returns ((address hook, address registrant, uint64 registeredAt, string name, string description))",

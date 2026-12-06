@@ -65,11 +65,11 @@
           <summary class="btn ghost sm">List your hook</summary>
           <div class="ex-list-body">
             <p>Anyone can list a hook on Sepolia. You get a name in the directory; the reputation comes from swaps checked on chain, not from you.</p>
-            <pre class="mono"><code>HookRegistry(<a data-reg-link href="#">deploying today</a>).register(
+            <pre class="mono"><code>HookRegistry(<a data-reg-link href="https://sepolia.etherscan.io/address/0xc462Ba172F57e8A8a735a4e9DAD296E1C550Bd2d" target="_blank" rel="noopener">0xc462…Bd2d</a>).register(
   hook,            // your hook address
   "Name",          // 1 to 32 bytes
   "What it does",  // up to 280 bytes
-  pools            // PoolKey[] that use this hook, up to 16
+  pools            // PoolKey[]: initialized pools that use this hook, up to 16
 );</code></pre>
           </div>
         </details>
