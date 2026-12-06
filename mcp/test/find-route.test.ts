@@ -121,7 +121,7 @@ describe("find_route on Sepolia (offline)", () => {
     expect(seen.map((s) => s.leg.tokenIn)).toEqual([HWETH, HWETH, HWETH]);
     expect(seen.slice(1).every((s) => s.block === 100n)).toBe(true);
 
-    expect(text).toContain("Best pool: no hook (no hook), expected out 997000.");
+    expect(text).toContain("Best pool: no hook, expected out 997000.");
     expect(text).toContain(
       "Skipped: planted quote-dodging hook — flagged (a normal swap was paid 1800 bps less than the quote).",
     );
