@@ -5,7 +5,7 @@ import type { LiveVerdict, ProbeStepResult, V4Leg } from "../src/probe.js";
 import type { HookReputation } from "../src/reputation.js";
 import { ZERO_ADDRESS, type RegistrySnapshot } from "../src/registry.js";
 import { UserInputError } from "../src/tools.js";
-import { findRouteTool, parsePools, type RoutePool } from "../src/find-route.js";
+import { findRouteTool, parsePools, type FindRouteDeps, type RoutePool } from "../src/find-route.js";
 
 // Offline: the ENS pool read, the recorded verdict and the live probe are injected.
 const HWETH = "0x7F6af2CFdB054DC2aEa53F080ea21E8af92251aB" as Address;
@@ -339,11 +339,14 @@ describe("find_route on Sepolia (offline)", () => {
         [NEW_HOOK.toLowerCase()]: { sim: "999000", quoted: "999000", gapBps: 0, verdict: "clean" },
       }).probe,
     });
-    const best = json.best as { label: string; tier: string; expectedOut: string };
+    const best = json.best as { label: string; tier: string; expectedOut: string; verdict: string };
     expect(best.label).toBe("new hook");
     expect(best.tier).toBe("live-only");
+    expect(best.verdict).toBe("live-clean");
     expect(text).toContain("no Hook Radar record yet; passed one live check only");
     expect(String(json.advice)).toContain("no Hook Radar record yet; passed one live check only");
+    const candidate = (json.candidates as Array<{ label: string; verdict: string }>)[0];
+    expect(candidate.verdict).toBe("live-clean");
   });
 
   test("never ranks a flagged pool, even when it pays the most", async () => {
@@ -414,7 +417,7 @@ describe("find_route on Sepolia (offline)", () => {
       "no hook",
       "disclosed 0.30% fee hook",
       "planted quote-dodging hook",
-      "New Hook",
+      'registry: "New Hook" (0x0000…0064)',
     ]);
     expect(candidates.filter((c) => c.hooks === HONEST)).toHaveLength(1);
     expect(json.poolsSource).toBe("ens+registry");
@@ -444,7 +447,9 @@ describe("find_route on Sepolia (offline)", () => {
       }).probe,
     });
     expect(json.poolsSource).toBe("bundled+registry");
-    expect((json.candidates as Array<{ label: string }>)[0].label).toBe("New Hook");
+    expect((json.candidates as Array<{ label: string }>)[0].label).toBe(
+      'registry: "New Hook" (0x0000…0064)',
+    );
   });
 
   test("a failed registry read keeps the ENS pools working", async () => {
@@ -476,6 +481,108 @@ describe("find_route on Sepolia (offline)", () => {
     expect(text).toContain("Record (disclosed 0.30% fee hook): ENS record: 4 clean trades, 1 shortfall, worst gap 1800 bps.");
     expect(text).toContain("Record (planted quote-dodging hook): ENS record: 0 clean trades, 1 shortfall, worst gap 1800 bps.");
   });
+
+  test("a registry name can never stand in for the no-hook label", async () => {
+    const registry: RegistrySnapshot = {
+      address: ZERO_ADDRESS,
+      deployed: true,
+      entries: [
+        { hook: NEW_HOOK, registrant: HWETH, registeredAt: 1n, name: "no hook", description: "" },
+      ],
+      pools: new Map([
+        [NEW_HOOK.toLowerCase(), [{ currency0: HWETH, currency1: HWUSD, fee: 500, tickSpacing: 10, hooks: NEW_HOOK }]],
+      ]),
+    };
+    const { text, json } = await findRouteTool(swap, {
+      readPools: async () => [],
+      bundledPools: [],
+      checkHook: recordedVerdicts({ [NEW_HOOK.toLowerCase()]: "unknown" }),
+      reputation: reputationFor({ [NEW_HOOK.toLowerCase()]: NO_RECORD }),
+      registry: async () => registry,
+      probe: fakeProbe({
+        [NEW_HOOK.toLowerCase()]: { sim: "998000", quoted: "998000", gapBps: 0, verdict: "clean" },
+      }).probe,
+    });
+    const candidates = json.candidates as Array<{ label: string }>;
+    expect(candidates).toHaveLength(1);
+    expect(candidates[0].label).toBe('registry: "no hook" (0x0000…0064)');
+    expect(candidates[0].label).not.toBe("no hook");
+    expect(String(json.advice)).toContain('registry: "no hook"');
+  });
+
+  test("a failed record read is unreadable, not a no-record live-only tier", async () => {
+    const pools: RoutePool[] = [
+      { label: "honest hook", currency0: HWETH, currency1: HWUSD, fee: 3000, tickSpacing: 60, hooks: HONEST },
+    ];
+    const { text, json } = await findRouteTool(swap, {
+      readPools: async () => pools,
+      checkHook: async () => {
+        throw new Error("record rpc down");
+      },
+      registry: emptyRegistry,
+      probe: fakeProbe({
+        [HONEST.toLowerCase()]: { sim: "900000", quoted: "900000", gapBps: 0, verdict: "clean" },
+      }).probe,
+    });
+    expect(json.best).toBeNull();
+    const candidate = (json.candidates as Array<{
+      recordReadFailed: boolean;
+      tier: string | null;
+      verdict: string;
+    }>)[0];
+    expect(candidate.recordReadFailed).toBe(true);
+    expect(candidate.tier).toBeNull();
+    expect(candidate.verdict).toBe("live-clean");
+    expect(text).toContain("Record unreadable: honest hook");
+    expect(String(json.advice)).toContain("could not read its record");
+  });
+
+  test("stops at one overall time budget and keeps the pools it measured", async () => {
+    const pools: RoutePool[] = [
+      { label: "no hook", currency0: HWETH, currency1: HWUSD, fee: 3000, tickSpacing: 60, hooks: ZERO },
+      { label: "slow hook", currency0: HWETH, currency1: HWUSD, fee: 500, tickSpacing: 10, hooks: HONEST },
+      { label: "never reached", currency0: HWETH, currency1: HWUSD, fee: 100, tickSpacing: 1, hooks: PLANTED },
+    ];
+    const probe = async (
+      _chainId: number,
+      leg: V4Leg,
+      amountIn: bigint,
+    ): Promise<ProbeStepResult> => {
+      if (leg.hooks.toLowerCase() === ZERO) {
+        return {
+          block: "100",
+          amountIn: amountIn.toString(),
+          simulated: "997000",
+          verdict: "clean",
+          reason: "no hook",
+        };
+      }
+      return new Promise(() => {});
+    };
+    const started = Date.now();
+    const { json } = await findRouteTool(swap, {
+      readPools: async () => pools,
+      checkHook: recordedVerdicts({ [HONEST.toLowerCase()]: "unknown", [PLANTED.toLowerCase()]: "unknown" }),
+      reputation: reputationFor({
+        [HONEST.toLowerCase()]: NO_RECORD,
+        [PLANTED.toLowerCase()]: NO_RECORD,
+      }),
+      registry: emptyRegistry,
+      probe,
+      budgetMs: 100,
+    });
+    expect(Date.now() - started).toBeLessThan(3000);
+    const candidates = json.candidates as Array<{
+      label: string;
+      live: { verdict: string; reason: string };
+    }>;
+    expect(candidates.find((c) => c.label === "no hook")!.live.verdict).toBe("clean");
+    expect(candidates.find((c) => c.label === "slow hook")!.live.verdict).toBe("unknown");
+    expect(candidates.find((c) => c.label === "slow hook")!.live.reason).toContain("timed out");
+    expect(candidates.find((c) => c.label === "never reached")!.live.reason).toContain(
+      "time budget ran out",
+    );
+  });
 });
 
 describe("hookwatch.pools parsing", () => {
@@ -497,9 +604,94 @@ describe("hookwatch.pools parsing", () => {
     expect(pools![0].label).toBe("no hook");
   });
 
+  test("keeps a dynamic-fee pool instead of silently dropping it", () => {
+    const pools = parsePools(
+      JSON.stringify([
+        {
+          label: "dynamic fee",
+          currency0: HWETH,
+          currency1: HWUSD,
+          fee: 0x800000,
+          tickSpacing: 1,
+          hooks: ZERO,
+        },
+      ]),
+    );
+    expect(pools).toHaveLength(1);
+    expect(pools![0].fee).toBe(0x800000);
+  });
+
   test("returns null for missing or malformed records", () => {
     expect(parsePools("not json")).toBeNull();
     expect(parsePools("{}")).toBeNull();
     expect(parsePools("[]")).toBeNull();
+  });
+});
+
+describe("find_route on Base (offline, injected quote)", () => {
+  function fakeBaseQuote(json: Record<string, unknown>): NonNullable<FindRouteDeps["safeQuote"]> {
+    return (async () => ({
+      text: "",
+      json: { enabled: true, chainId: 8453, amountOut: "900", advice: "test advice", ...json },
+    })) as unknown as NonNullable<FindRouteDeps["safeQuote"]>;
+  }
+
+  const baseSwap = { ...swap, chain: "base" as const };
+
+  test("a flagged route is never presented as Best pool", async () => {
+    const { text, json } = await findRouteTool(baseSwap, {
+      safeQuote: fakeBaseQuote({
+        overall: "flagged",
+        route: "[v4] 100% = [0.3%] [60] 0x…",
+        hooks: [{ hook: PLANTED, verdict: "flagged", source: "sepolia-onchain" }],
+        liveCaveat: "simulation caveat",
+      }),
+    });
+    expect(json.best).toBeNull();
+    expect(json.overall).toBe("flagged");
+    expect(text).not.toContain("Best pool:");
+    expect(text).not.toContain("Skipped:");
+    expect(text).toContain("goes through flagged hook 0x1913…4044; do not take it");
+    expect(String(text)).toContain("Advice: test advice");
+  });
+
+  test("an unverified route is not recommended either", async () => {
+    const { text, json } = await findRouteTool(baseSwap, {
+      safeQuote: fakeBaseQuote({
+        overall: "unverified",
+        route: "[v4] 100%",
+        hooks: [{ hook: PLANTED, verdict: "live-clean", source: "sepolia-onchain" }],
+      }),
+    });
+    expect(json.best).toBeNull();
+    expect(text).not.toContain("Best pool:");
+    expect(text).toContain("could not be verified");
+    expect(text).toContain("cannot recommend it");
+  });
+
+  test("a clean route is Best pool, and no live caveat is added without a live check", async () => {
+    const { text, json } = await findRouteTool(baseSwap, {
+      safeQuote: fakeBaseQuote({
+        overall: "clean",
+        route: "[v4] 100% = [0.3%] [60] no hook",
+        hooks: [{ hook: ZERO, verdict: "clean", source: "no-hook" }],
+      }),
+    });
+    expect((json.best as { label: string }).label).toContain("[v4] 100%");
+    expect(text).toContain("Best pool: ");
+    // Finding 6 (nit): no live check ran, so the simulation caveat must not appear.
+    expect(text).not.toContain("not the on-chain ShortfallProof");
+  });
+
+  test("adds the live caveat only when the quote ran a live check", async () => {
+    const { text } = await findRouteTool(baseSwap, {
+      safeQuote: fakeBaseQuote({
+        overall: "clean",
+        route: "[v4] 100%",
+        hooks: [{ hook: ZERO, verdict: "clean", source: "no-hook" }],
+        liveCaveat: "simulation caveat",
+      }),
+    });
+    expect(text).toContain("not the on-chain ShortfallProof");
   });
 });

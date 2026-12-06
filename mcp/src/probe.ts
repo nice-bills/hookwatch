@@ -8,6 +8,7 @@ import {
   type Hex,
   type PublicClient,
 } from "viem";
+import { randomBytes } from "node:crypto";
 import { HOOK_PROBE_RUNTIME } from "./probe-bytecode.js";
 
 export {
@@ -76,9 +77,27 @@ export const LIVE_CHAINS: Record<number, ChainLive> = {
 
 /** Same tolerance as the Base scan: 0.1 basis points. */
 export const LIVE_TOLERANCE_BPS = 0.1;
-const PROBE_ADDRESS: Address = "0x00000000000000000000000000000000ab0b0001";
-const CALLER: Address = "0x00000000000000000000000000000000ab0b0002";
 const ZERO: Address = "0x0000000000000000000000000000000000000000";
+
+/**
+ * A fresh random address. The probe contract and the simulated caller must not be
+ * fixed, published addresses: a hook could pay fairly only when it sees them (just
+ * as it might for the V4Quoter) and pass the check while shorting real swaps.
+ */
+export function randomAddress(): Address {
+  for (;;) {
+    const candidate = getAddress(`0x${randomBytes(20).toString("hex")}`);
+    if (candidate.toLowerCase() !== ZERO) return candidate;
+  }
+}
+
+/** A fresh probe address and a distinct caller address for one check. */
+export function randomProbeAddresses(): { probe: Address; caller: Address } {
+  const caller = randomAddress();
+  let probe = randomAddress();
+  while (probe.toLowerCase() === caller.toLowerCase()) probe = randomAddress();
+  return { probe, caller };
+}
 
 const poolKeyComponents = [
   { name: "currency0", type: "address" },
@@ -186,6 +205,7 @@ async function simulateStep(
   key: ReturnType<typeof sortKey>["key"],
   zeroForOne: boolean,
   amountIn: bigint,
+  addresses: { probe: Address; caller: Address },
 ): Promise<bigint> {
   const data = encodeFunctionData({
     abi: probeAbi,
@@ -195,11 +215,11 @@ async function simulateStep(
   let raw: Hex | undefined;
   try {
     await client.call({
-      account: CALLER,
-      to: PROBE_ADDRESS,
+      account: addresses.caller,
+      to: addresses.probe,
       data,
       blockNumber: block,
-      stateOverride: [{ address: PROBE_ADDRESS, code: HOOK_PROBE_RUNTIME }],
+      stateOverride: [{ address: addresses.probe, code: HOOK_PROBE_RUNTIME }],
     });
   } catch (error) {
     raw = revertData(error);
@@ -225,6 +245,7 @@ async function quoteStep(
   key: ReturnType<typeof sortKey>["key"],
   zeroForOne: boolean,
   amountIn: bigint,
+  caller: Address,
 ): Promise<bigint> {
   const { result } = await client.simulateContract({
     address: chain.v4Quoter,
@@ -232,7 +253,7 @@ async function quoteStep(
     functionName: "quoteExactInputSingle",
     args: [{ poolKey: key, zeroForOne, exactAmount: amountIn, hookData: "0x" }],
     blockNumber: block,
-    account: CALLER,
+    account: caller,
   });
   return result[0];
 }
@@ -271,7 +292,8 @@ export async function probeStep(
     (createPublicClient({ transport: http(chain.rpcUrl, { timeout: deps.timeoutMs ?? 12_000 }) }) as PublicClient);
   const block = deps.block ?? (await client.getBlockNumber());
   const { key, zeroForOne } = sortKey(leg);
-  const simulated = await simulateStep(client, chain, block, key, zeroForOne, amountIn);
+  const addresses = randomProbeAddresses();
+  const simulated = await simulateStep(client, chain, block, key, zeroForOne, amountIn, addresses);
   const base = {
     block: block.toString(),
     amountIn: amountIn.toString(),
@@ -282,7 +304,7 @@ export async function probeStep(
   }
   let quoted: bigint;
   try {
-    quoted = await quoteStep(client, chain, block, key, zeroForOne, amountIn);
+    quoted = await quoteStep(client, chain, block, key, zeroForOne, amountIn, addresses.caller);
   } catch (error) {
     return { ...base, verdict: "unknown", reason: `the quoter could not price this step: ${short(error)}` };
   }
@@ -340,13 +362,14 @@ export async function probeRoute(
     return results;
   }
   let amount = legs[0]?.amountIn ?? amountIn;
+  const addresses = randomProbeAddresses();
   for (let i = 0; i < legs.length; i++) {
     const leg = legs[i];
     const { key, zeroForOne } = sortKey(leg);
     const isHooked = leg.hooks.toLowerCase() !== ZERO;
     let simulated: bigint;
     try {
-      simulated = await simulateStep(client, chain, block, key, zeroForOne, amount);
+      simulated = await simulateStep(client, chain, block, key, zeroForOne, amount, addresses);
     } catch (error) {
       fail(legs.slice(i), block.toString(), amount, short(error));
       return results;
@@ -356,7 +379,7 @@ export async function probeRoute(
       let reason: string;
       let verdict: LiveVerdict;
       try {
-        quoted = await quoteStep(client, chain, block, key, zeroForOne, amount);
+        quoted = await quoteStep(client, chain, block, key, zeroForOne, amount, addresses.caller);
         verdict = classify(quoted, simulated);
         const gap = gapBps(quoted, simulated);
         reason =

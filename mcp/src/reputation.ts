@@ -46,27 +46,44 @@ export function defaultReputationReader(): ReputationReader {
 /**
  * Read the five `hookwatch.*` text records for `<hex>.hooks.hookwatch.eth`.
  *
- * Returns null only when ENS answered nothing at all (no name, no resolver, or a
- * failed read). An unresolved hook normally comes back as `status: "unknown"` with
- * zero counts, which is exactly what the resolver means by unknown.
+ * Returns null when any read fails or when the record is incomplete. A partial
+ * answer is dangerous: if `shortfalls` failed but `clean` answered, a flagged hook
+ * could look clean. The resolver always answers `status`, `clean`, `shortfalls` and
+ * `worst-gap-bps` for a hook subname, so a missing one of those is a failed read.
+ * `last-proof` is the only key allowed to be empty (a hook with no proof).
+ *
+ * An unresolved hook normally comes back as `status: "unknown"` with zero counts,
+ * which is exactly what the resolver means by unknown.
  */
 export async function readReputation(
   hook: Address | string,
   read: ReputationReader = defaultReputationReader(),
 ): Promise<HookReputation | null> {
   const name = hookEnsName(hook);
-  const values = await Promise.all(
-    KEYS.map((key) => read(name, key).catch(() => null)),
+  const settled = await Promise.allSettled(KEYS.map((key) => read(name, key)));
+  if (settled.some((entry) => entry.status === "rejected")) return null;
+  const values = settled.map((entry) =>
+    entry.status === "fulfilled" ? entry.value : null,
   );
-  if (values.every((value) => value == null || value.trim() === "")) return null;
+  if (values.every((value) => isBlank(value))) return null;
 
   const [statusRaw, cleanRaw, shortfallsRaw, worstGapRaw, lastProofRaw] = values;
+  // A hook record must answer all four status/count keys; a missing one means the
+  // read failed part-way, which must not turn into a clean-looking verdict.
+  if (isBlank(statusRaw) || isBlank(cleanRaw) || isBlank(shortfallsRaw) || isBlank(worstGapRaw)) {
+    return null;
+  }
+
   const cleanTrades = intOrZero(cleanRaw);
   const shortfalls = intOrZero(shortfallsRaw);
   const worstGapBps = intOrZero(worstGapRaw);
   const lastProof = intOrNull(lastProofRaw);
   const status = parseStatus(statusRaw, cleanTrades, shortfalls);
   return { status, cleanTrades, shortfalls, worstGapBps, lastProof };
+}
+
+function isBlank(value: string | null | undefined): boolean {
+  return value == null || value.trim() === "";
 }
 
 /** The one-line summary agents see next to a hook. */

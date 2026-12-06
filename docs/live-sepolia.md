@@ -12,7 +12,7 @@ Addresses: [deployments/11155111.json](../deployments/11155111.json).
 
 ## Hook Registry
 
-"ERC-8004, but for Uniswap v4 hooks": a permissionless directory of hooks and their pools. No admin, no owner, no delete; the registrant can only add pools (max 16, each initialized and owned by the hook). Source: [`contracts/src/registry/HookRegistry.sol`](../contracts/src/registry/HookRegistry.sol), 31 tests in [`contracts/test/HookRegistry.t.sol`](../contracts/test/HookRegistry.t.sol). Full guide: [docs/REGISTRY.md](REGISTRY.md).
+Inspired by ERC-8004 and applied to Uniswap v4 hooks: a permissionless directory of hooks and their pools. No admin, no owner, no delete; the registrant can only add pools (max 16, each initialized and owned by the hook). Source: [`contracts/src/registry/HookRegistry.sol`](../contracts/src/registry/HookRegistry.sol), 31 tests in [`contracts/test/HookRegistry.t.sol`](../contracts/test/HookRegistry.t.sol). Full guide: [docs/REGISTRY.md](REGISTRY.md).
 
 - Deploy: [tx `0x31a2bd56…`](https://sepolia.etherscan.io/tx/0x31a2bd569c387cfe156e4834dbf3e7d1bcd51d60bad64b7a8d1546c6559b3754).
 - Listing "Disclosed 0.30% fee" for [`0xFe0f9f28…0044`](https://sepolia.etherscan.io/address/0xFe0f9f28128bFcbb1f4E3da46A68Faa510490044): [tx `0x7b50976f…`](https://sepolia.etherscan.io/tx/0x7b50976f6da24ac2beb150b08a9ea141ebecac7240344705531492add10471a3).
@@ -54,7 +54,7 @@ Latest run (proof #4, [planted-hook tx](https://sepolia.etherscan.io/tx/0xd1343f
 
 ```text
 Best pool: no hook, expected out 1001971020230951195.
-Pool list: hookwatch.pools on hookwatch.eth.
+Pool list: hookwatch.pools on hookwatch.eth + the HookRegistry (2 hook(s)).
 Skipped: planted quote-dodging hook — flagged (a normal swap was paid 1799.99 bps less than the quote).
 ```
 

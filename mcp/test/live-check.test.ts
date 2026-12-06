@@ -1,6 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import type { Address } from "viem";
-import { canChangeSwapAmounts, classify, gapBps, sortKey, type LiveProbe, type V4Leg } from "../src/probe.js";
+import {
+  canChangeSwapAmounts,
+  classify,
+  gapBps,
+  randomProbeAddresses,
+  sortKey,
+  type LiveProbe,
+  type V4Leg,
+} from "../src/probe.js";
 import { safeQuoteTool } from "../src/tools.js";
 import { tradingApiQuote } from "../src/uniswap.js";
 
@@ -97,6 +105,22 @@ describe("live check maths", () => {
     expect(canChangeSwapAmounts(UNKNOWN_HOOK)).toBe(true); // ...6888: beforeSwapReturnsDelta
     expect(canChangeSwapAmounts("0x0000000000000000000000000000000000000080")).toBe(false); // beforeSwap only
   });
+
+  test("every check gets a fresh, distinct probe address and caller", () => {
+    const seenProbe = new Set<string>();
+    const seenCaller = new Set<string>();
+    for (let i = 0; i < 20; i++) {
+      const { probe, caller } = randomProbeAddresses();
+      expect(probe).toMatch(/^0x[0-9a-fA-F]{40}$/);
+      expect(caller).toMatch(/^0x[0-9a-fA-F]{40}$/);
+      expect(probe.toLowerCase()).not.toBe(caller.toLowerCase());
+      expect(probe.toLowerCase()).not.toBe("0x0000000000000000000000000000000000000000");
+      seenProbe.add(probe.toLowerCase());
+      seenCaller.add(caller.toLowerCase());
+    }
+    expect(seenProbe.size).toBe(20);
+    expect(seenCaller.size).toBe(20);
+  });
 });
 
 describe("Trading API route steps", () => {
@@ -119,17 +143,27 @@ describe("Trading API route steps", () => {
 });
 
 describe("safe_quote with the live check", () => {
-  test("a hook with no record that passes live is clean, not unverified", async () => {
+  test("a hook with no record that passes live is live-clean and keeps the route unverified", async () => {
     const { probe, calls } = probeReturning("clean", "a normal swap was paid what the quote promised");
     const { text, json } = await safeQuoteTool(base, { apiKey: KEY, fetchImpl: fetchFor(UNKNOWN_HOOK), probe });
     expect(calls).toHaveLength(1);
-    expect(json.overall).toBe("clean");
+    expect(json.overall).toBe("unverified");
     const hook = (json.hooks as any[]).find((h) => h.hook.toLowerCase() === UNKNOWN_HOOK);
-    expect(hook.verdict).toBe("clean");
+    expect(hook.verdict).toBe("live-clean");
     expect(hook.live.verdict).toBe("clean");
+    expect(json.advice).toContain("no Hook Radar record yet; passed one live check only");
     expect(json.liveCaveat).toBeDefined();
-    expect(text).toContain("live check");
+    expect(text).toContain("live-clean, no record");
     expect(text).toContain("not the on-chain ShortfallProof");
+  });
+
+  test("a recorded-clean hook that pays what it quotes live stays clean, with the live wording", async () => {
+    const { probe } = probeReturning("clean", "a normal swap was paid what the quote promised");
+    const { json } = await safeQuoteTool(base, { apiKey: KEY, fetchImpl: fetchFor(BASE_CLEAN), probe });
+    expect(json.overall).toBe("clean");
+    expect(String(json.advice)).toContain("paid an ordinary swap what it quoted in the live check");
+    const hook = (json.hooks as any[]).find((h) => h.hook.toLowerCase() === BASE_CLEAN);
+    expect(hook.verdict).toBe("clean");
   });
 
   test("a hook that pays less live is flagged", async () => {

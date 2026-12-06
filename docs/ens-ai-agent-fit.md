@@ -8,7 +8,7 @@ The weak spot: our two agents (the canary and the trader) follow fixed rules. Th
 - Two agents have ENS names: canary and trader, directly under hookwatch.eth. Each publishes:
   - a plain description that another agent can read (ENSIP-26, the agent-context record);
   - a link to its entry in the official on-chain agent registry (ERC-8004).
-- Every hook has its own name (`<hook>.hooks.hookwatch.eth`). That name's status answer is computed live from on-chain proofs, so nobody can edit it.
+- Every hook has its own name (`<hook>.hooks.hookwatch.eth`). That name's status answer is computed live from on-chain proofs, so no one can edit the resolver's answer. The name owner (us, on testnet) could repoint the resolver.
 - The trader agent reads that status before every swap and walks away from flagged hooks. The ENS name changes what the agent does; it is not a label.
 
 ## Second-order thinking (what happens next if we change nothing)

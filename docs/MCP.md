@@ -11,8 +11,8 @@ to it automatically when a hook is unknown on Sepolia. `safe_quote` asks the Uni
 its best route, then checks every v4 hook on that route before anything is signed; it also checks
 each hooked step live, by comparing Uniswap's `V4Quoter` quote with a simulated ordinary swap at one
 pinned block, so a hook with no record gets an answer instead of "unknown". `find_route` goes one
-step earlier: given only a token pair and an amount, it finds the candidate pools in ENS, checks every
-hook, and returns the safest pool. No hook address needed.
+step earlier: given only a token pair and an amount, it finds the candidate pools in ENS and the Hook
+Registry, checks every hook, and returns the safest pool. No hook address needed.
 
 The core is testnet-only and needs no keys, and the server never writes to chain. `safe_quote` needs
 `UNISWAP_API_KEY` on the server; without it the tool is disabled with a clear message and the rest of
@@ -20,9 +20,45 @@ the server keeps working. `find_route` needs no key on Sepolia; on Base it uses 
 route and so needs the key too. The same server definition is served over Streamable HTTP at `/mcp`
 (stateless) and stdio.
 
-Tools: `find_route`, `check_hook`, `safe_quote`, `get_proof`, `recent_proofs`, `about`. Prompt:
-`before_swap`. There is no `check_pool`: Hook Radar has no on-chain poolId→hook registry. Pass the
-hook address to `check_hook`, or the token pair to `find_route` and let ENS supply the pools.
+Tools: `list_hooks`, `find_route`, `check_hook`, `safe_quote`, `get_proof`, `recent_proofs`, `about`. Prompt:
+`before_swap`. There is no `check_pool`: no tool takes a pool id. `list_hooks` shows each listed hook's
+pool count; pass the hook address to `check_hook`, or the token pair to `find_route` and let ENS
+supply the pools.
+
+## Ask Hook Radar (`POST /ask`)
+
+The same server hosts the site's chat box. A visitor sends a plain question and the server runs a
+language model that may only call the read-only tools above, then answers.
+
+```http
+POST /ask
+content-type: application/json
+
+{ "message": "swap 1 hwETH for hwUSD, safest pool",
+  "history": [{ "role": "user", "content": "..." }] }
+```
+
+Response: `{ "answer": string, "toolCalls": [{ "name", "args", "result" }], "refused"?: true,
+"limited"?: true }`. The model is an OpenAI-compatible chat-completions endpoint with tool calling
+(Dolphin by default; its `reasoning` field is ignored). Env: `AGENT_API_KEY` (required, else `/ask`
+returns 503 "agent offline"), `AGENT_API_BASE` (default `https://lighthouse.dphn.ai/run/text-v/v1`),
+`AGENT_MODEL` (default `deepseek-ai/DeepSeek-V4.1-Flash`). Temperature is 0 and `max_tokens` 1200 per
+call. The key is never logged or returned.
+
+Server-side guards, so a chat box cannot become a bill: a global daily budget
+`AGENT_DAILY_LIMIT` (default 300) and a global per-minute limit `AGENT_MINUTE_LIMIT` (default 20),
+then a per-IP cap of 10 requests / 10 minutes. Over budget the answer is friendly and flagged
+`limited`, with no model call. Also: message ≤ 400 chars, history ≤ 6 turns (each ≤ 600 chars, only
+`user`/`assistant` roles), 4 tool rounds, 25 s total, and an off-topic keyword filter that refuses
+before the model is called. Answers with no tool result behind them are capped at 300 chars. The
+agent is read-only: it cannot sign, send, register or fetch the web. CORS allows only
+`https://hookradar.onrender.com` and `http://localhost:*`.
+
+```bash
+curl -s https://hookradar-mcp.onrender.com/ask \
+  -H 'content-type: application/json' \
+  -d '{"message":"is 0x191339c561f3cd9e05e71c235859467f3d544044.hooks.hookwatch.eth safe?"}'
+```
 
 ## Run it
 
@@ -51,8 +87,8 @@ find_route({ tokenIn, tokenOut, amount, chain? })
 (Uniswap's Trading API route, needs `UNISWAP_API_KEY`). This is the tool to reach for when the user
 says "swap X for Y" and has not named a hook or a pool.
 
-**Sepolia.** The candidate pools come from the `hookwatch.pools` text record on `hookwatch.eth`. Each
-pool's hook is checked twice:
+**Sepolia.** The candidate pools come from the `hookwatch.pools` text record on `hookwatch.eth` and
+from the Hook Registry. Each pool's hook is checked twice:
 
 1. **Record.** Its ENS name `<hook hex>.hooks.hookwatch.eth` is read; `hookwatch.status` is computed
    live by `HookStatusResolver`, so it is the router's current answer, not a copied one.
@@ -70,7 +106,7 @@ Example (Sepolia, 1 hwETH → hwUSD):
 
 ```text
 Best pool: no hook, expected out 1001971020230951195.
-Pool list: hookwatch.pools on hookwatch.eth.
+Pool list: hookwatch.pools on hookwatch.eth + the HookRegistry (2 hook(s)).
 Skipped: planted quote-dodging hook — flagged (a normal swap was paid 1799.99 bps less than the quote).
 Advice: Swap through the no hook pool: nothing in Hook Radar flags it and it pays the most of the known pools.
 Live check: For each hooked step, Hook Radar asked Uniswap's V4Quoter for a quote and simulated the same swap as an ordinary caller at the same block, then compared the two. It is a simulation, not the on-chain ShortfallProof.
@@ -194,5 +230,5 @@ Expected: `FLAGGED`, latest proof #4 paid 82.00% of its own quote (17.99% short)
 
 Expected: Claude calls `find_route` with the two pool tokens and amount `1000000000000000000` on
 Sepolia. The answer says `Best pool: no hook, expected out 1001971020230951195`, names
-`hookwatch.pools on hookwatch.eth` as the pool list, and lists the planted quote-dodging hook as
-skipped — flagged, a normal swap was paid 1799.99 bps less than the quote.
+`hookwatch.pools on hookwatch.eth + the HookRegistry` as the pool list, and lists the planted
+quote-dodging hook as skipped — flagged, a normal swap was paid 1799.99 bps less than the quote.

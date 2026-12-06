@@ -53,7 +53,12 @@ describe("ENS reputation records (offline)", () => {
   });
 
   test("an unresolved hook is unknown with zero counts, not null", async () => {
-    const { read } = readerFor({ "hookwatch.status": "unknown" });
+    const { read } = readerFor({
+      "hookwatch.status": "unknown",
+      "hookwatch.clean": "0",
+      "hookwatch.shortfalls": "0",
+      "hookwatch.worst-gap-bps": "0",
+    });
     expect(await readReputation(HOOK, read)).toEqual({
       status: "unknown",
       cleanTrades: 0,
@@ -63,29 +68,30 @@ describe("ENS reputation records (offline)", () => {
     });
   });
 
-  test("derives a missing status from the counts", async () => {
-    const clean = await readReputation(
-      HOOK,
-      readerFor({ "hookwatch.clean": "2" }).read,
-    );
-    expect(clean?.status).toBe("clean");
-    const flagged = await readReputation(
-      HOOK,
-      readerFor({ "hookwatch.shortfalls": "1" }).read,
-    );
-    expect(flagged?.status).toBe("flagged");
+  test("a missing status is a failed read, never derived from the counts", async () => {
+    expect(await readReputation(HOOK, readerFor({ "hookwatch.clean": "2" }).read)).toBeNull();
+    expect(
+      await readReputation(HOOK, readerFor({ "hookwatch.shortfalls": "1" }).read),
+    ).toBeNull();
   });
 
-  test("one failed text read does not discard the rest", async () => {
+  test("any failed or missing count read returns null, so a shortfall cannot be lost", async () => {
+    // The review's case: status and shortfalls fail, but `clean` answered "5". The
+    // old code derived "clean" from that partial answer.
+    const partial = await readReputation(
+      HOOK,
+      readerFor({ "hookwatch.clean": "5", "hookwatch.worst-gap-bps": "0" }).read,
+    );
+    expect(partial).toBeNull();
+
     const read: ReputationReader = async (_name, key) => {
-      if (key === "hookwatch.clean") throw new Error("rpc down");
+      if (key === "hookwatch.shortfalls") throw new Error("rpc down");
       if (key === "hookwatch.status") return "clean";
-      if (key === "hookwatch.shortfalls") return "0";
+      if (key === "hookwatch.clean") return "4";
+      if (key === "hookwatch.worst-gap-bps") return "0";
       return null;
     };
-    const reputation = await readReputation(HOOK, read);
-    expect(reputation?.status).toBe("clean");
-    expect(reputation?.cleanTrades).toBe(0);
+    expect(await readReputation(HOOK, read)).toBeNull();
   });
 
   test("ignores junk numbers and empty proof ids", async () => {
@@ -95,7 +101,7 @@ describe("ENS reputation records (offline)", () => {
         "hookwatch.status": "clean",
         "hookwatch.clean": "lots",
         "hookwatch.shortfalls": "-1",
-        "hookwatch.worst-gap-bps": "",
+        "hookwatch.worst-gap-bps": "0",
         "hookwatch.last-proof": "not-a-number",
       }).read,
     );
@@ -106,6 +112,19 @@ describe("ENS reputation records (offline)", () => {
       worstGapBps: 0,
       lastProof: null,
     });
+  });
+
+  test("an empty count record is unreadable, not zero", async () => {
+    const reputation = await readReputation(
+      HOOK,
+      readerFor({
+        "hookwatch.status": "clean",
+        "hookwatch.clean": "4",
+        "hookwatch.shortfalls": "",
+        "hookwatch.worst-gap-bps": "0",
+      }).read,
+    );
+    expect(reputation).toBeNull();
   });
 
   test("summarises in one line with correct plurals", () => {

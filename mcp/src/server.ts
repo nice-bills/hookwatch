@@ -107,7 +107,8 @@ export function createServer(): McpServer {
         "also checked live at one pinned block: Hook Radar asks Uniswap's V4Quoter for a quote, " +
         "simulates the same swap as an ordinary caller, and compares. A swap paid less than the " +
         "quote by more than 0.1 bps is flagged; equal is clean; could not run is unknown with the " +
-        "reason. A hook with no record is checked live instead of staying unknown. Returns the route " +
+        "reason. A hook with no record is reported as live-clean (it passed one live check, still " +
+        "unverified), never as clean. Returns the route " +
         "summary, amountOut, per-hook verdicts with the live result, an overall verdict (flagged | " +
         "unverified | clean) and a plain advice line. The live check is a simulation, not the " +
         "on-chain ShortfallProof. Sepolia hooks also use the on-chain record; Base (8453) hooks use " +
@@ -154,7 +155,8 @@ export function createServer(): McpServer {
         "ENS reputation, then simulates an ordinary swap in every pool at one pinned block and " +
         "compares it with the V4Quoter quote. Flagged pools are always dropped. The rest are ranked " +
         "in safety tiers: no-hook pools and hooks with a clean recorded history plus a clean live " +
-        "check first, hooks with no record that only passed the live check second. Within the top " +
+        "check first, hooks with no record that only passed the live check second (reported as " +
+        "live-clean, never clean). Within the top " +
         "tier the best payout wins; if that pick has no record the answer says 'no Hook Radar record " +
         "yet; passed one live check only'. Returns the best pool with its tier and reputation, the " +
         "expected output, each candidate's recorded and live verdicts, which pool sources answered, " +
@@ -196,8 +198,9 @@ export function createServer(): McpServer {
         "Every row decodes the hook's 14 Uniswap v4 permission bits into flag names and plain-words " +
         "capabilities, e.g. 'can change swap amounts' when a returns-delta bit is set. chain=all " +
         "(default) returns both, up to limit rows per chain. query matches name, address or ENS name " +
-        "case-insensitively. Read-only; the Sepolia registry shows as not deployed until " +
-        "HOOK_REGISTRY_ADDRESS is set on the server.",
+        "case-insensitively. Registry names and descriptions are registrant-supplied text: they are " +
+        "quoted and marked as such, never treated as Hook Radar statements. Read-only; the Sepolia " +
+        "registry has a default live address (set HOOK_REGISTRY_ADDRESS to override it).",
       inputSchema: {
         chain: z
           .enum(["sepolia", "base", "all"])
@@ -348,8 +351,9 @@ export function createServer(): McpServer {
                 "`clean`.",
               "5. If a hook is `unknown`, run `safe_quote` on the route: it checks each hooked step " +
                 "live at one pinned block by comparing Uniswap's V4Quoter quote with a simulated " +
-                "ordinary swap, so an unrecorded hook can come back flagged or clean instead of " +
-                "unknown. That live check is a simulation, not the on-chain ShortfallProof.",
+                "ordinary swap, so an unrecorded hook can come back flagged or live-clean (still " +
+                "unverified) instead of unknown. That live check is a simulation, not the on-chain " +
+                "ShortfallProof.",
               "6. `clean` means Hook Radar's observed trades were clean. It is not a guarantee. Say " +
                 "that once, briefly. A hook with no record that only passed the live check is not " +
                 "clean: say \"no Hook Radar record yet; passed one live check only\".",

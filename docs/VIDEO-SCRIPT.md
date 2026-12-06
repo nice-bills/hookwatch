@@ -21,16 +21,16 @@ Why it works: everyone knows this setup (you ask an agent to do a job), so viewe
 
 | Picture | Voiceover |
 |---|---|
-| Split screen. Left: the quote for 1 hwETH (`0.996 hwUSD`). Right: what landed (`0.817 hwUSD`). The gap pulses red. | "A Uniswap v4 hook can show your agent one price and pay it another. The quote looks fine. The swap event looks fine. **But** you get less, and nobody tells you." |
+| Split screen, from proof #4. Left: quoted `0.000996991 hwUSD`. Right: what the pool settled, `0.000817533 hwUSD`, on about 0.001 hwETH in. Caption: **quoted vs settled, on chain**. The gap pulses red. | "A Uniswap v4 hook can show your agent one price and pay it another. The quote looks fine. The swap event looks fine. **But** you get less, and nobody tells you." |
 | Cut back to the chat. | "**Therefore** your agent needs to know who to trust before it signs. It can't go looking at websites. It needs a name it can just ask." |
 
 ## 3. THE TURN (0:30–1:05): the agent asks ENS
 
 | Picture | Voiceover |
 |---|---|
-| Claude calls `find_route`. Zoom on the tool call, then the 3 pools landing one by one, each with its ENS name. | "So Claude asks Hook Radar. It reads the list of pools from an ENS record on `hookwatch.eth`. **Then** it reads each hook's own ENS name, which holds the hook's status." |
+| Claude calls `find_route`. Zoom on the tool call, then the 3 pools landing one by one, each with its ENS name. | "So Claude asks Hook Radar. It reads the list of pools from an ENS record on `hookwatch.eth`, plus the Hook Registry. **Then** it reads each hook's own ENS name, which holds the hook's status." |
 | The planted hook row: struck through, **FLAGGED, 18% under quote**. Claude picks the plain pool. | "One hook comes back flagged, eighteen percent under its own quote. **So** Claude skips it and picks the safe pool that pays the most." |
-| The answer card, still. Caption: **No hook address. No pool id. Just ENS.** | |
+| The answer card, still. Caption: **No hook address. ENS names, plus the Hook Registry.** | |
 
 ## 4. FINISH (1:05–1:55): pay off the 18%
 
@@ -38,10 +38,10 @@ The 18% from the first shot must pay off here (Chekhov's gun).
 
 | Picture | Voiceover |
 |---|---|
-| Site lookup. Type `191339c5….hooks.hookwatch.eth`. The result reads **FLAGGED** with the raw ENS record underneath. | "**But** why trust that status? Because nobody writes it by hand. A resolver with no owner and no storage computes it from on-chain proofs, every time it's read." |
-| Etherscan: proof #4, the `ShortfallProof` event, with `quoted`, `settled` and `gapBps` highlighted. | "Our router asks Uniswap's own quoter for a price, makes the swap, and compares the two in the same transaction. When a hook pays less, the proof lands on chain. That's the eighteen percent, on chain, forever." |
-| Hook Explorer page: the registry list, then the Base hooks with their "can change swap amounts" chips. | "**And it's not just our two hooks.** Any hook dev can list theirs in the Hook Registry. Think ERC-8004, but for hooks: an ENS name for identity, proofs for reputation, and the check inside the swap. Listing doesn't earn trust; only the proof record does." |
-| Quick cut: a real Base route through `safe_quote`, with the line "live check: paid what the quote promised". | "On Base mainnet, it checks Uniswap's real routes live, at the same block." |
+| Site lookup. Type `191339c5….hooks.hookwatch.eth`. The result reads **FLAGGED** with the raw ENS record underneath. | "**But** why trust that status? Because nobody writes it by hand. A resolver with no owner computes it from on-chain proofs, every time it's read. Nobody can edit the answer; the name owner — us, on testnet — could repoint the resolver." |
+| Etherscan: proof #4, the `ShortfallProof` event, with `quoted 0.000996991` and `settled 0.000817533` and `gapBps 1799` highlighted. | "Our router asks Uniswap's own quoter for a price, makes the swap, and compares the two in the same transaction. When a hook pays less, the proof lands on chain. That's the eighteen percent, on chain, forever." |
+| Hook Explorer page: the registry list, then the Base hooks with their "can change swap amounts" chips. | "**And it's not just our two hooks.** Any hook dev can list theirs in the Hook Registry. It's inspired by ERC-8004: an ENS name for identity, proofs for reputation, and the check inside the swap. Listing doesn't earn trust; only the proof record does." |
+| Quick cut: Claude calls `check_hook` on Base hook `0x0469a4bd…40c0`, from the committed replay scan. Result: **CLEAN (Base (replay, not on-chain proof))**, pool-level clean over 5 replayed swaps. | "On Base mainnet, there is no ENS record yet, so it answers from a replay of real swaps. Clean means the pool paid at least its quote in that window. Information, not proof." |
 
 Edit rule: if a frame doesn't add new information, cut it. Keep each Etherscan shot under 3 seconds and zoom on the numbers.
 
@@ -62,10 +62,10 @@ The retell a viewer passes on: *"It's an ENS name that tells your AI which Unisw
 3. Site lookup for `191339c561f3cd9e05e71c235859467f3d544044.hooks.hookwatch.eth`.
 4. Etherscan for proof #4 (`0xd1343fd1…`), event logs tab.
 5. The Hook Explorer page (registry plus Base).
-6. A terminal running `safe_quote` on Base WETH→USDC.
+6. A Claude chat or terminal running `check_hook` on a Base hook from the replay scan (`0x0469a4bd3724dc86c9542f4694c976da13c450c0`).
 7. The site footer wordmark sweep.
 
 ## Checks before publishing
-- Every number on screen is a real output: 18% / 1799.99 bps, proof #4, 0.996 vs 0.817 hwUSD.
-- Say "Sepolia testnet" once. Say "the live check is a simulation" if the Base shot stays in.
+- Every number on screen is a real output: 18%, and proof #4's quoted `0.000996991` vs settled `0.000817533` hwUSD. If you add the live check shot, label it a simulation (its 1799.99 bps gap is simulated, not on chain).
+- Say "Sepolia testnet" once. Say "the live check is a simulation" when it appears, and "Base is a replay, not proof" over the Base shot.
 - Don't call hooks "agents".

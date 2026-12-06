@@ -1,6 +1,6 @@
 # Hook Registry
 
-**ERC-8004, but for Uniswap v4 hooks.** A permissionless on-chain directory of hooks and the pools they own. Live on Sepolia at [`0xc462Ba172F57e8A8a735a4e9DAD296E1C550Bd2d`](https://sepolia.etherscan.io/address/0xc462Ba172F57e8A8a735a4e9DAD296E1C550Bd2d) (Sourcify exact match).
+**Inspired by ERC-8004, applied to Uniswap v4 hooks.** A permissionless on-chain directory of hooks and the pools they own. Live on Sepolia at [`0xc462Ba172F57e8A8a735a4e9DAD296E1C550Bd2d`](https://sepolia.etherscan.io/address/0xc462Ba172F57e8A8a735a4e9DAD296E1C550Bd2d) (Sourcify exact match).
 
 ## What it is
 
@@ -12,12 +12,12 @@ An entry holds the hook address, who listed it, when, a short name (32 bytes) an
 
 An agent that wants to use a hook has no way to find one, and no way to tell a hook with a good record from a stranger. The registry is the missing first step: a public list with a stable name per hook.
 
-## The three ERC-8004 pillars, for hooks
+## The three ERC-8004 pillars, mapped to hooks
 
 ERC-8004 defines identity, reputation and validation for agents. The registry maps the same three to v4 hooks:
 
 1. **Identity.** The registry entry plus the ENS name `<40-char hook hex>.hooks.hookwatch.eth`. Listing is permissionless; the registrant can add pools; nobody can rename, edit or remove an entry.
-2. **Reputation.** Not opinions or feedback. It is Hook Radar's on-chain `ShortfallProof` record, served through ENS by `HookStatusResolver`: `hookwatch.status`, `hookwatch.clean`, `hookwatch.shortfalls`, `hookwatch.worst-gap-bps`, `hookwatch.last-proof`. The resolver reads the router at lookup time, so nobody can edit these values.
+2. **Reputation.** Not opinions or feedback. It is Hook Radar's on-chain `ShortfallProof` record, served through ENS by `HookStatusResolver`: `hookwatch.status`, `hookwatch.clean`, `hookwatch.shortfalls`, `hookwatch.worst-gap-bps`, `hookwatch.last-proof`. The resolver reads the router at lookup time, so no one can edit its answer. Two honest limits: the name owner (us, on testnet) could repoint the resolver, and the candidate pool list in `hookwatch.pools` is a plain text record the owner writes.
 3. **Validation.** Two checks. The in-swap check: the Hook Radar router compares the `V4Quoter` quote with what the `PoolManager` settled, in the same transaction. And the MCP live check: a simulation of an ordinary swap against the quote at one block.
 
 ## List a hook
@@ -49,7 +49,15 @@ cast send 0xc462Ba172F57e8A8a735a4e9DAD296E1C550Bd2d \
   --rpc-url "$SEPOLIA_RPC_URL" --private-key "$PRIVATE_KEY"
 ```
 
-A `hookwatch register` CLI command is being added; until then, the `cast send` above or a direct `register()` call from your own contract or script is the way.
+The `hookwatch` CLI can build the same call without signing it:
+
+```bash
+hookwatch register --hook 0xYourHookAddress --name "My hook" \
+  --description "What it does, in one line."
+```
+
+It prints the calldata and a `cast send` line; it never signs. Add pools with a repeated
+`--pool currency0,currency1,fee,tickSpacing`.
 
 ## How agents read it
 
@@ -64,4 +72,5 @@ A `hookwatch register` CLI command is being added; until then, the `cast send` a
 - **Trust comes only from the proof record.** `clean` means clean on trades through Hook Radar. `unknown` means no evidence either way. A listed hook with no proofs is still a stranger.
 - **Nothing can be deleted.** A bad or abandoned listing stays, with its registrant on record. That is the cost of having no admin.
 - **The registrant cannot change the entry.** They can only add pools, up to 16. A wrong name or description is permanent.
+- **First lister wins.** Someone else can list your hook before you, and you cannot reclaim it. Contract follow-up after the hackathon: let `msg.sender == hook` (or the hook's `owner()`) claim the entry.
 - **Sepolia only.**

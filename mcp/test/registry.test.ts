@@ -2,12 +2,15 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { getAddress, type Address } from "viem";
 import {
   DEFAULT_REGISTRY_ADDRESS,
+  DYNAMIC_FEE_FLAG,
   REGISTRY_ABI,
   ZERO_ADDRESS,
+  clearRegistryCache,
   emptyRegistry,
   loadRegistry,
   registryAddress,
   registryDeployed,
+  sanitizeRegistryText,
   type RegistryReadClient,
 } from "../src/registry.js";
 
@@ -21,6 +24,7 @@ const original = process.env.HOOK_REGISTRY_ADDRESS;
 afterEach(() => {
   if (original === undefined) delete process.env.HOOK_REGISTRY_ADDRESS;
   else process.env.HOOK_REGISTRY_ADDRESS = original;
+  clearRegistryCache();
 });
 
 function fakeClient(overrides: { count?: () => Promise<bigint>; entryAt?: (index: bigint) => Promise<unknown>; poolsOf?: (hook: Address) => Promise<unknown> } = {}): {
@@ -58,6 +62,13 @@ function fakeClient(overrides: { count?: () => Promise<bigint>; entryAt?: (index
             currency1: "0xBFF633e3b4e1F0C9bD76F734062AeD0fa677ce8E",
             fee: 500,
             tickSpacing: 0,
+            hooks: HOOK_A,
+          },
+          {
+            currency0: "0x7F6af2CFdB054DC2aEa53F080ea21E8af92251aB",
+            currency1: "0xBFF633e3b4e1F0C9bD76F734062AeD0fa677ce8E",
+            fee: DYNAMIC_FEE_FLAG,
+            tickSpacing: 1,
             hooks: HOOK_A,
           },
         ];
@@ -125,9 +136,15 @@ describe("loadRegistry (offline fake client)", () => {
         description: "fee hook",
       },
     ]);
-    expect(snapshot.pools.get(HOOK_A.toLowerCase())).toHaveLength(1); // tickSpacing 0 dropped
+    expect(snapshot.pools.get(HOOK_A.toLowerCase())).toHaveLength(2); // tickSpacing 0 dropped
     expect(snapshot.pools.get(HOOK_A.toLowerCase())![0]).toMatchObject({ fee: 3000, tickSpacing: 60 });
+    expect(snapshot.pools.get(HOOK_A.toLowerCase())![1]).toMatchObject({
+      fee: DYNAMIC_FEE_FLAG,
+      tickSpacing: 1,
+    });
     expect(snapshot.pools.get(HOOK_B.toLowerCase())).toEqual([]);
+    expect(snapshot.total).toBe(2);
+    expect(snapshot.partial).toBeUndefined();
     expect(calls.filter((name) => name === "entryAt")).toHaveLength(2);
     expect(calls.filter((name) => name === "poolsOf")).toHaveLength(2);
   });
@@ -163,5 +180,88 @@ describe("loadRegistry (offline fake client)", () => {
     expect(snapshot.entries).toHaveLength(2);
     expect(snapshot.pools.get(HOOK_A.toLowerCase())).toEqual([]);
     expect(snapshot.pools.get(HOOK_B.toLowerCase())).toEqual([]);
+    expect(snapshot.partial).toBe(true);
+  });
+});
+
+describe("loadRegistry bounds: cap, budget and cache (offline)", () => {
+  test("reads only the newest capped entries and reports the total", async () => {
+    const seen: number[] = [];
+    const client = {
+      readContract: async (args: { functionName: string; args?: readonly unknown[] }) => {
+        if (args.functionName === "count") return 120n;
+        if (args.functionName === "entryAt") {
+          const index = Number(args.args?.[0] as bigint);
+          seen.push(index);
+          return {
+            hook: getAddress(`0x${(index + 1).toString(16).padStart(40, "0")}`),
+            registrant: REGISTRANT,
+            registeredAt: BigInt(index),
+            name: `hook ${index}`,
+            description: "",
+          };
+        }
+        return [];
+      },
+    } as unknown as RegistryReadClient;
+
+    const snapshot = await loadRegistry({ address: REGISTRY, client, maxEntries: 50 });
+    expect(snapshot.total).toBe(120);
+    expect(snapshot.entries).toHaveLength(50);
+    expect(snapshot.partial).toBe(true);
+    expect(seen.sort((a, b) => a - b)).toEqual(Array.from({ length: 50 }, (_, i) => 70 + i));
+  });
+
+  test("a hanging entry read keeps the partial answer inside the budget", async () => {
+    const { client } = fakeClient({
+      entryAt: async (index) => {
+        if (index === 0n) {
+          return { hook: HOOK_A, registrant: REGISTRANT, registeredAt: 0n, name: "Fast", description: "" };
+        }
+        return new Promise(() => {});
+      },
+    });
+    const started = Date.now();
+    const snapshot = await loadRegistry({ address: REGISTRY, client, budgetMs: 50 });
+    expect(Date.now() - started).toBeLessThan(2000);
+    expect(snapshot.entries).toHaveLength(1);
+    expect(snapshot.entries[0].name).toBe("Fast");
+    expect(snapshot.partial).toBe(true);
+  });
+
+  test("caches the snapshot for about 60 s when asked", async () => {
+    clearRegistryCache();
+    try {
+      const { client, calls } = fakeClient();
+      const first = await loadRegistry({ address: REGISTRY, client, cache: true });
+      const second = await loadRegistry({ address: REGISTRY, client, cache: true });
+      expect(second).toBe(first);
+      expect(calls.filter((name) => name === "count")).toHaveLength(1);
+    } finally {
+      clearRegistryCache();
+    }
+  });
+});
+
+describe("registry text is untrusted (offline)", () => {
+  test("strips control characters and newlines from names and descriptions", async () => {
+    const { client } = fakeClient({
+      entryAt: async () => ({
+        hook: HOOK_A,
+        registrant: REGISTRANT,
+        registeredAt: 1n,
+        name: "no\nhook\u0000",
+        description: "line1\nline2\ttail",
+      }),
+    });
+    const snapshot = await loadRegistry({ address: REGISTRY, client });
+    expect(snapshot.entries[0].name).toBe("no hook");
+    expect(snapshot.entries[0].description).toBe("line1 line2 tail");
+  });
+
+  test("caps the name and description length", () => {
+    expect(sanitizeRegistryText("x".repeat(40), 32)).toHaveLength(32);
+    expect(sanitizeRegistryText("x".repeat(40), 32).endsWith("…")).toBe(true);
+    expect(sanitizeRegistryText("  a \n b  ", 32)).toBe("a b");
   });
 });

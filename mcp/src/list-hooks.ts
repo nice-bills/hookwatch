@@ -16,6 +16,7 @@ import {
 } from "./reputation.js";
 import {
   loadRegistry,
+  sanitizeRegistryText,
   type RegistryEntry,
   type RegistrySnapshot,
 } from "./registry.js";
@@ -55,11 +56,15 @@ export type DirectoryRow = {
   hook: Address;
   name: string | null;
   description: string | null;
+  /** Name and description are registrant-supplied text, not Hook Radar statements. */
+  listedBy?: "registrant";
   registrant: Address | null;
   ensName: string | null;
   /** Registry pools for the hook; null on Base (not indexed there). */
   pools: number | null;
   reputation: HookReputation | null;
+  /** True when the ENS reputation read failed: this is not "no record". */
+  reputationUnreadable?: boolean;
   /** The 14-bit permission flags that are set, by v4 constant name. */
   permissionFlags: string[];
   /** What those flags let the hook do, in plain words. */
@@ -145,7 +150,9 @@ export async function listHooksTool(
     ? await sepoliaReputations(sepoliaPage, deps)
     : [];
   const rows: DirectoryRow[] = [
-    ...sepoliaPage.map((candidate, index) => sepoliaRow(candidate, reputations[index])),
+    ...sepoliaPage.map((candidate, index) =>
+      sepoliaRow(candidate, reputations[index].reputation, reputations[index].unreadable),
+    ),
     ...basePage.map(baseRow),
   ];
 
@@ -166,6 +173,8 @@ export async function listHooksTool(
             address: snapshot.address,
             deployed: snapshot.deployed,
             entries: snapshot.entries.length,
+            ...(snapshot.total !== undefined ? { total: snapshot.total } : {}),
+            ...(snapshot.partial ? { partial: true } : {}),
             ...(snapshot.error ? { error: snapshot.error } : {}),
           },
         }
@@ -179,7 +188,7 @@ export async function listHooksTool(
 async function sepoliaReputations(
   page: SepoliaCandidate[],
   deps: ListHooksDeps,
-): Promise<Array<HookReputation | null>> {
+): Promise<Array<{ reputation: HookReputation | null; unreadable: boolean }>> {
   const reader = deps.reputation ? null : defaultReputationReader();
   return Promise.all(
     page.map(async (candidate) => {
@@ -187,9 +196,15 @@ async function sepoliaReputations(
         const read = deps.reputation
           ? deps.reputation(candidate.entry.hook)
           : readReputation(candidate.entry.hook, reader!);
-        return await withTimeout(`Reading ENS record for ${candidate.entry.hook}`, read);
+        const reputation = await withTimeout(
+          `Reading ENS record for ${candidate.entry.hook}`,
+          read,
+        );
+        // A null answer is not "no record": the resolver answers every hook name, so
+        // a null means the read failed. Say so instead of implying no history.
+        return { reputation, unreadable: reputation === null };
       } catch {
-        return null;
+        return { reputation: null, unreadable: true };
       }
     }),
   );
@@ -198,17 +213,20 @@ async function sepoliaReputations(
 function sepoliaRow(
   candidate: SepoliaCandidate,
   reputation: HookReputation | null,
+  unreadable: boolean,
 ): DirectoryRow {
   const { entry } = candidate;
   return {
     chain: "sepolia",
     hook: entry.hook,
-    name: entry.name || null,
-    description: entry.description || null,
+    name: entry.name ? sanitizeRegistryText(entry.name, 32) : null,
+    description: entry.description ? sanitizeRegistryText(entry.description, 280) : null,
+    listedBy: "registrant",
     registrant: entry.registrant,
     ensName: candidate.ensName,
     pools: candidate.pools,
     reputation,
+    reputationUnreadable: unreadable,
     permissionFlags: candidate.permissionFlags,
     capabilities: candidate.capabilities,
     verdict: reputation?.status ?? "unknown",
@@ -256,7 +274,7 @@ function directoryText(
   if (chain !== "base") {
     if (!snapshot || !snapshot.deployed) {
       lines.push(
-        "Sepolia: the HookRegistry is not deployed on this server yet, so there are no Sepolia rows.",
+        "Sepolia: the HookRegistry is not deployed (its address is the zero address), so there are no Sepolia rows.",
       );
     } else if (snapshot.error) {
       lines.push(`Sepolia: the HookRegistry could not be read (${snapshot.error}).`);
@@ -271,9 +289,19 @@ function directoryText(
         `Sepolia registry: ${counts.sepolia.returned} of ${counts.sepolia.available} entries.`,
       );
       for (const row of rows.filter((r) => r.chain === "sepolia")) {
+        const listed =
+          row.name !== null ? `"${row.name}" (listed by registrant)` : "unnamed hook";
+        const description =
+          row.description !== null
+            ? ` · description: "${row.description}" (listed by registrant)`
+            : "";
+        const record =
+          row.reputationUnreadable || !row.reputation
+            ? "record unreadable"
+            : reputationSummary(row.reputation);
         lines.push(
-          `${row.name ?? "unnamed hook"} — ${row.hook} (${row.ensName}) · ` +
-            `${row.pools ?? 0} pool(s) · ${row.reputation ? reputationSummary(row.reputation) : "no ENS record"} · ` +
+          `${listed} — ${row.hook} (${row.ensName})${description} · ` +
+            `${row.pools ?? 0} pool(s) · ${record} · ` +
             `flags: ${flagText(row)}`,
         );
       }
@@ -301,7 +329,9 @@ function directoryText(
   }
 
   if (chain !== "base" && snapshot && !snapshot.deployed) {
-    lines.push("Set HOOK_REGISTRY_ADDRESS to add Sepolia registry rows.");
+    lines.push(
+      "The HookRegistry address is the zero address, so it is treated as not deployed: nothing to list.",
+    );
   }
   return lines.join("\n");
 }

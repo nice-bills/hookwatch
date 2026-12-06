@@ -1,4 +1,5 @@
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
+import { askAgent, type AskDeps } from "./agent.js";
 import { createServer } from "./server.js";
 
 const CORS_HEADERS: Record<string, string> = {
@@ -8,6 +9,42 @@ const CORS_HEADERS: Record<string, string> = {
   "access-control-expose-headers": "mcp-session-id, mcp-protocol-version",
   "access-control-max-age": "86400",
 };
+
+const ASK_ORIGIN = "https://hookradar.onrender.com";
+const LOCALHOST_ORIGIN = /^http:\/\/localhost(:\d+)?$/;
+
+/** `POST /ask` CORS: the deployed site and any localhost port, nothing else. */
+export function askCorsHeaders(origin: string | null): Record<string, string> {
+  const allowed = origin !== null && (origin === ASK_ORIGIN || LOCALHOST_ORIGIN.test(origin));
+  const headers: Record<string, string> = {
+    "access-control-allow-methods": "POST, OPTIONS",
+    "access-control-allow-headers": "content-type",
+    "access-control-max-age": "86400",
+    vary: "origin",
+  };
+  if (allowed) headers["access-control-allow-origin"] = origin;
+  return headers;
+}
+
+function askResponse(data: unknown, status: number, origin: string | null): Response {
+  const headers = new Headers(askCorsHeaders(origin));
+  headers.set("content-type", "application/json; charset=utf-8");
+  return new Response(JSON.stringify(data), { status, headers });
+}
+
+/** Visitor IP for the best-effort per-visitor cap. Render sets x-forwarded-for. */
+function clientIp(req: Request, server: ReturnType<typeof Bun.serve>): string {
+  const forwarded = req.headers.get("x-forwarded-for");
+  if (forwarded) {
+    const first = forwarded.split(",")[0]?.trim();
+    if (first) return first;
+  }
+  try {
+    return server.requestIP(req)?.address ?? "unknown";
+  } catch {
+    return "unknown";
+  }
+}
 
 function withCors(response: Response): Response {
   const headers = new Headers(response.headers);
@@ -21,13 +58,18 @@ export type StartedServer = {
   url: string;
 };
 
+/** Optional dependencies, used by tests to inject the model and fresh budgets. */
+export type ServerDeps = { ask?: AskDeps };
+
 /**
  * Streamable HTTP MCP endpoint at /mcp, stateless: one server + transport per
  * request, so any number of remote connectors can share it with no session state.
+ * `POST /ask` is the hosted chat agent; its model is injected in tests.
  */
 export function startServer(
   port: number = Number(process.env.PORT ?? 8787),
   hostname = "0.0.0.0",
+  deps: ServerDeps = {},
 ): StartedServer {
   const server = Bun.serve({
     port,
@@ -35,6 +77,32 @@ export function startServer(
     idleTimeout: 120,
     async fetch(req) {
       const url = new URL(req.url);
+      const origin = req.headers.get("origin");
+
+      if (url.pathname === "/ask") {
+        if (req.method === "OPTIONS") {
+          return new Response(null, { status: 204, headers: askCorsHeaders(origin) });
+        }
+        if (req.method !== "POST") {
+          return askResponse(
+            { answer: "Method not allowed", toolCalls: [], refused: true },
+            405,
+            origin,
+          );
+        }
+        let payload: unknown;
+        try {
+          payload = await req.json();
+        } catch {
+          return askResponse(
+            { answer: "Send a JSON body with a message string.", toolCalls: [], refused: true },
+            400,
+            origin,
+          );
+        }
+        const result = await askAgent(payload, { ...deps.ask, ip: clientIp(req, server) });
+        return askResponse(result.body, result.status, origin);
+      }
 
       if (req.method === "OPTIONS") {
         return new Response(null, { status: 204, headers: CORS_HEADERS });
@@ -51,6 +119,7 @@ export function startServer(
           Response.json({
             name: "Hook Radar MCP",
             endpoint: "/mcp",
+            ask: "/ask",
             health: "/health",
             transport: "streamable-http (stateless)",
             tools: [

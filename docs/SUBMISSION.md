@@ -16,15 +16,15 @@ A Uniswap v4 hook can quote one price and pay another. The trader signs the quot
 
 On every guarded swap, the Hook Radar router pulls the input, asks the canonical `V4Quoter` for a quote at that exact state, executes the swap, and compares the quote with what the `PoolManager` actually paid. If the hook paid less, Report mode writes a `ShortfallProof` on chain; Protect mode reverts with `Shortfall` and the trader keeps the input. The same transaction produces the evidence, so there is no report to dispute and no keeper to trust.
 
-Each hook also gets an ENS name, `<hook>.hooks.hookwatch.eth`. Its `hookwatch.status` record is computed by a wildcard resolver that reads the router at lookup time. No owner, no storage writes, nothing to edit. An AI agent can check that name before routing; our trader does, and walks away from flagged hooks.
+Each hook also gets an ENS name, `<hook>.hooks.hookwatch.eth`. Its `hookwatch.status` record is computed by a wildcard resolver that reads the router at lookup time. No owner, no storage writes: no one can edit the resolver's answer. The honest limits are that the name owner (us, on testnet) could repoint the resolver, and `hookwatch.pools` is a plain text record the owner writes. An AI agent can check that name before routing; our trader does, and walks away from flagged hooks.
 
-Hooks also need a place to be found. The Hook Registry is "ERC-8004, but for Uniswap v4 hooks": anyone can list a hook and the pools it owns, with no admin, no delete, and no curation. The entry is identity, Hook Radar's proof record is reputation, and the in-swap check is validation. Listing earns no trust — a listed stranger is still a stranger — but it gives an agent a directory to start from: `list_hooks`.
+Hooks also need a place to be found. The Hook Registry is inspired by ERC-8004 and applied to Uniswap v4 hooks: anyone can list a hook and the pools it owns, with no admin, no delete, and no curation. The entry is identity, Hook Radar's proof record is reputation, and the in-swap check is validation. Listing earns no trust — a listed stranger is still a stranger — but it gives an agent a directory to start from: `list_hooks`.
 
 ENS is also how an agent finds Hook Radar in the first place. `hookwatch.eth` publishes an ENSIP-26 `agent-endpoint` record pointing at the MCP server. `find_route` then reads the candidate pools from `hookwatch.pools` on the same name, reads each hook's status from its `.hooks.hookwatch.eth` name, and returns the safest pool. Any agent needs no address to start, only the name.
 
 It is live on Ethereum Sepolia. Proof #4 shows a planted hook paying 82.00% of its own quote (17.99% short), with the trader refusing the same hook by its ENS name and settling a clean pool at the quoted amount. We also replayed 476 real Base swaps: of 159 hooks with real trades, 0 made the pool itself pay less than quoted, 72 settled clean at pool level, and 87 could not be checked. That last number is in the headline on purpose. The Base scan is information, not proof.
 
-The AI side is a read-only MCP server, so Claude, ChatGPT or Cursor can check a hook before a swap. `find_route` takes only the token pair and amount: it reads the candidate pools from ENS (`hookwatch.pools` on `hookwatch.eth`), reads each hook's status from its own ENS name (`<hex>.hooks.hookwatch.eth`, computed live by `HookStatusResolver`), checks each pool live, and returns the safest pool. In the live Sepolia run it refused the planted hook (a normal swap was paid 1799.99 bps less than the quote) and picked the no-hook pool. `safe_quote` does the same live check on Uniswap's own route: it asks `V4Quoter` for a quote, simulates the same swap as an ordinary caller at one pinned block, and compares, so a hook with no record gets an answer instead of "unknown". The two demo agents are rule-based on purpose: a language model should not be able to talk itself into a flagged hook.
+The AI side is a read-only MCP server, so Claude, ChatGPT or Cursor can check a hook before a swap. `find_route` takes only the token pair and amount: it reads the candidate pools from ENS (`hookwatch.pools` on `hookwatch.eth`) and the Hook Registry, reads each hook's status from its own ENS name (`<hex>.hooks.hookwatch.eth`, computed live by `HookStatusResolver`), checks each pool live, and returns the safest pool. In the live Sepolia run it refused the planted hook (a normal swap was paid 1799.99 bps less than the quote) and picked the no-hook pool. `safe_quote` does the same live check on Uniswap's own route: it asks `V4Quoter` for a quote, simulates the same swap as an ordinary caller at one pinned block, and compares, so a hook with no record gets an answer instead of "unknown". The two demo agents are rule-based on purpose: a language model should not be able to talk itself into a flagged hook.
 
 ## How it's made
 
@@ -59,7 +59,7 @@ ENS is the read path, not a badge on the site. It is also the discovery path, en
 
 - **`hookwatch.eth` on ENSv2 (Sepolia)**, with its own subregistry: [sepolia.app.ens.domains/hookwatch.eth](https://sepolia.app.ens.domains/hookwatch.eth). Registered in [tx `0x22e6dd99…`](https://sepolia.etherscan.io/tx/0x22e6dd99dcba8b97319db8dfacd6693aefe52ae36edae8e4a2bb4fa302935033).
 - **A name for every hook.** `<hook hex>.hooks.hookwatch.eth` answers `hookwatch.status`, `hookwatch.clean`, `hookwatch.shortfalls`, `hookwatch.worst-gap-bps`, `hookwatch.last-proof` and an ENSIP-26 `agent-context`. The flagged and clean examples resolve today: `191339c561f3cd9e05e71c235859467f3d544044.hooks.hookwatch.eth` → `flagged`; `fe0f9f28128bfcbb1f4e3da46a68faa510490044.hooks.hookwatch.eth` → `clean`.
-- **The name is the registry entry.** The Hook Registry gives each listed hook its identity on chain; the same hook's `.hooks.hookwatch.eth` name carries its reputation as five computed records. Both are live for the two listed hooks: the disclosed-fee hook and the planted quote-dodger. Identity is on chain, reputation is read through ENS, and neither can be edited.
+- **The name is the registry entry.** The Hook Registry gives each listed hook its identity on chain; the same hook's `.hooks.hookwatch.eth` name carries its reputation as five computed records. Both are live for the two listed hooks: the disclosed-fee hook and the planted quote-dodger. Identity is on chain and reputation is read through ENS. No one can edit the resolver's answer; the name owner (us, on testnet) could repoint the resolver, and `hookwatch.pools` is a text record we write.
 - **Computed live, no keeper.** [`contracts/src/ens/HookStatusResolver.sol`](../contracts/src/ens/HookStatusResolver.sol) is an ENSIP-10 wildcard resolver deployed at [`0xb8fc194b3912744c5fe21f10e61cf23d114aa996`](https://sepolia.etherscan.io/address/0xb8fc194b3912744c5fe21f10e61cf23d114aa996). It has no owner and writes no storage; every read goes to the router. `ens/src/liveResolver.ts` points the `hooks` registry and each registered hook label at it.
 - **Agent seats.** `canary.hookwatch.eth` (ERC-8004 agent 11731) and `trader.hookwatch.eth` (ERC-8004 agent 11732) publish ENSIP-26 `agent-context`, ENSIP-25 `agent-registration` and an address record (`ens/src/seats.ts`). The trader refuses flagged hooks by ENS name, and the SDK merges ENS with the on-chain record (`sdk/src/check.ts`).
 - **Any ENS client works.** No Hook Radar code is needed to read the status; [`docs/INTEGRATE.md`](INTEGRATE.md) shows the five-line `viem` lookup through the Universal Resolver. The MCP tools read the same names: `check_hook` in `mcp/src/tools.ts`, `find_route` in `mcp/src/find-route.ts` (pools from `hookwatch.pools`, status per hook from `.hooks.hookwatch.eth`).
@@ -68,7 +68,7 @@ Evidence: resolver deploy [tx `0x18d2e88f…`](https://sepolia.etherscan.io/tx/0
 
 ## Demo video script (about 2:30)
 
-The full script, with each beat and the shot list, is in [VIDEO-SCRIPT.md](VIDEO-SCRIPT.md). It opens on "Hey Claude, find me the safest pool", holds back which pool pays 18% less, pays that off with proof #4 on chain, and ends on one line: *Hook Radar gives every Uniswap hook an ENS name your AI agent can ask before it swaps.*
+The full script, with each beat and the shot list, is in [VIDEO-SCRIPT.md](VIDEO-SCRIPT.md). It opens on "Swap 1 hwETH for hwUSD. Find me the safest pool", holds back which pool pays 18% less, pays that off with proof #4 on chain, and ends on one line: *Hook Radar gives every Uniswap hook an ENS name your AI agent can ask before it swaps.*
 
 ## YouTube
 
@@ -88,12 +88,11 @@ Router (Sepolia): https://sepolia.etherscan.io/address/0x4d8Cec2Cb392CcE18bb3322
 ENS: https://sepolia.app.ens.domains/hookwatch.eth
 
 Chapters
-0:00 The problem: a hook can pay less than it quoted
-0:12 Look up a flagged hook and see proof #4
-0:38 Claude asks for the safest pool and refuses the planted hook
-1:14 The agent run: canary proof, trader swap
-1:52 The Base scan: 159 hooks, 0 pool-level shortfalls, 87 unchecked
-2:18 What Hook Radar is and where to find it
+0:00 The question: one pool pays 18% less than it quotes
+0:10 Quote vs settled: proof #4's 18% gap
+0:30 The agent asks ENS and skips the flagged hook
+1:05 Proof #4 on chain, the registry, and Base
+1:55 What Hook Radar is, and one line to connect
 
 Built for ETHGlobal Agentic Markets with Uniswap v4 (hooks, V4Quoter, Trading API route cross-check, Hook Registry) and ENS (ENSv2, HookStatusResolver wildcard names, ENSIP-26 agent seats with ERC-8004 links). Testnet only: Ethereum Sepolia. "Clean" means clean on trades through Hook Radar, not a guarantee. The Base scan is information, not proof.
 

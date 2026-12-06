@@ -12,11 +12,11 @@ observed history, not a guarantee: keep a `minOut` guard. Sepolia (11155111) onl
 ## MCP server (no code)
 
 Point any MCP client at `https://hookradar-mcp.onrender.com/mcp`. Tools:
-`find_route`, `check_hook`, `safe_quote`, `get_proof`, `recent_proofs`, `about`; prompt: `before_swap`.
+`list_hooks`, `find_route`, `check_hook`, `safe_quote`, `get_proof`, `recent_proofs`, `about`; prompt: `before_swap`.
 `find_route` is the one to start with when the user has named only a token pair: it reads the pools
-from `hookwatch.pools` on `hookwatch.eth`, reads each hook's status from ENS, and returns the safest
-pool. `safe_quote` and `find_route` need `UNISWAP_API_KEY` on the server only for Base; Sepolia needs
-no key.
+from `hookwatch.pools` on `hookwatch.eth` and the Hook Registry, reads each hook's status from ENS,
+and returns the safest pool. `safe_quote` needs `UNISWAP_API_KEY` on the server on every chain,
+including Sepolia; `find_route` needs it only on Base. `check_hook` and `list_hooks` need no key.
 
 ## Vercel AI SDK (`ai` 7.1.1)
 

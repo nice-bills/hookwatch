@@ -110,11 +110,41 @@ describe("list_hooks: Sepolia registry rows (offline)", () => {
     expect((planted.reputation as HookReputation).lastProof).toBe(7);
 
     expect(text).toContain("Sepolia registry: 2 of 2 entries.");
+    expect(text).toContain('"Honest Hook" (listed by registrant)');
     expect(text).toContain("ENS record: 4 clean trades, 0 shortfalls, worst gap 0 bps");
     expect(text).toContain("ENS record: 0 clean trades, 2 shortfalls, worst gap 1800 bps");
-    expect(text).toContain(
+    expect(
+      text,
+    ).toContain(
       "flags: afterSwap, afterSwapReturnsDelta · can: runs code after every swap, can change swap amounts",
     );
+  });
+
+  test("marks names and descriptions as registrant-supplied and strips newlines", async () => {
+    const { text, json } = await listHooksTool(
+      { chain: "sepolia" },
+      {
+        ...deps,
+        registry: async () => ({
+          ...registrySnapshot(),
+          entries: [
+            {
+              hook: HONEST,
+              registrant: REGISTRANT,
+              registeredAt: 1n,
+              name: "no\nhook",
+              description: "line one\nline two",
+            },
+          ],
+        }),
+      },
+    );
+    const row = (json.hooks as Array<Record<string, unknown>>)[0];
+    expect(row.name).toBe("no hook");
+    expect(row.description).toBe("line one line two");
+    expect(row.listedBy).toBe("registrant");
+    expect(text).toContain('"no hook" (listed by registrant)');
+    expect(text).toContain('description: "line one line two" (listed by registrant)');
   });
 
   test("query matches name, address and ENS name case-insensitively", async () => {
@@ -136,18 +166,37 @@ describe("list_hooks: Sepolia registry rows (offline)", () => {
     );
     expect((json.hooks as unknown[]).length).toBe(0);
     expect(text).toContain("HookRegistry is not deployed");
-    expect(text).toContain("Set HOOK_REGISTRY_ADDRESS");
+    expect(text).toContain("zero address");
+    // The live registry is the default now, so there is no env-var to-do.
+    expect(text).not.toContain("Set HOOK_REGISTRY_ADDRESS");
   });
 
-  test("a failed reputation read still lists the registry entry", async () => {
-    const { json } = await listHooksTool(
+  test("a failed reputation read says unreadable, not no record", async () => {
+    const { text, json } = await listHooksTool(
       { chain: "sepolia" },
       { ...deps, reputation: async () => null },
     );
-    const rows = json.hooks as Array<{ reputation: unknown; verdict: string }>;
+    const rows = json.hooks as Array<{
+      reputation: unknown;
+      verdict: string;
+      reputationUnreadable?: boolean;
+    }>;
     expect(rows).toHaveLength(2);
     expect(rows[0].reputation).toBeNull();
+    expect(rows[0].reputationUnreadable).toBe(true);
     expect(rows[0].verdict).toBe("unknown");
+    expect(text).toContain("record unreadable");
+    expect(text).not.toContain("no ENS record");
+  });
+
+  test("reports a capped registry as partial", async () => {
+    const snapshot = registrySnapshot();
+    const { json } = await listHooksTool(
+      { chain: "sepolia" },
+      { ...deps, registry: async () => ({ ...snapshot, total: 90, partial: true }) },
+    );
+    expect((json.registry as { total?: number; partial?: boolean }).total).toBe(90);
+    expect((json.registry as { total?: number; partial?: boolean }).partial).toBe(true);
   });
 });
 

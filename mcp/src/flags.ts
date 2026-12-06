@@ -23,7 +23,7 @@ export const HOOK_FLAGS_ALL: readonly HookFlag[] = [
   { bit: 10, name: "afterAddLiquidity", capability: "runs code after liquidity is added" },
   { bit: 9, name: "beforeRemoveLiquidity", capability: "can block or reprice liquidity removals" },
   { bit: 8, name: "afterRemoveLiquidity", capability: "runs code after liquidity is removed" },
-  { bit: 7, name: "beforeSwap", capability: "runs code before every swap" },
+  { bit: 7, name: "beforeSwap", capability: "can change the fee or price on a swap" },
   { bit: 6, name: "afterSwap", capability: "runs code after every swap" },
   { bit: 5, name: "beforeDonate", capability: "can block donations" },
   { bit: 4, name: "afterDonate", capability: "runs code after donations" },
@@ -77,7 +77,7 @@ export function hookCapabilities(hook: string): string[] {
   return out;
 }
 
-/** True when the hook's address lets it change how much a swap pays. */
+/** True when the hook's address lets it return deltas (take a cut directly) on a swap. */
 export function canChangeSwapAmounts(hook: string): boolean {
   const bits = hookFlagBits(hook);
   return (bits & (HOOK_FLAGS.beforeSwapReturnsDelta | HOOK_FLAGS.afterSwapReturnsDelta)) !== 0;

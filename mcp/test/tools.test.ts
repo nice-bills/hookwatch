@@ -88,6 +88,25 @@ describe("input validation (offline)", () => {
     expect((json.listHooks as { tool?: string }).tool).toBe("list_hooks");
     expect((json.findRoute as { does?: string }).does).toContain("safety tiers");
   });
+
+  test("about() uses the live registry default, not the stale env-var to-do", () => {
+    const { text, json } = aboutTool();
+    const findRoute = json.findRoute as { poolList: string };
+    const listHooks = json.listHooks as { noRegistry: string };
+    expect(findRoute.poolList).toContain("every poolsOf(hook) in the HookRegistry");
+    expect(findRoute.poolList).not.toContain("when HOOK_REGISTRY_ADDRESS is set");
+    expect(listHooks.noRegistry).not.toContain("Until HOOK_REGISTRY_ADDRESS is set");
+    expect(listHooks.noRegistry).toContain("default live Sepolia address");
+    expect(text).not.toContain("Until HOOK_REGISTRY_ADDRESS is set");
+  });
+
+  test("about() says a hook with no record is live-clean, never clean", () => {
+    const { text, json } = aboutTool();
+    const findRoute = json.findRoute as { does: string };
+    expect(findRoute.does).toContain("live-clean, never clean");
+    expect((json.safeQuote as { liveCheck: string }).liveCheck).toContain("live-clean");
+    expect(text).toContain("reported as live-clean");
+  });
 });
 
 describe("check_hook Sepolia reputation (offline)", () => {
@@ -156,25 +175,26 @@ const unknownCheck = (hook: Address): HookCheck => ({
 });
 
 describe("check_hook unknown answers add the permission-bit line (offline)", () => {
-  test("Sepolia: a hook with no delta bits cannot change swap amounts", async () => {
+  test("Sepolia: a hook with no delta bits cannot take a cut directly, but beforeSwap can change the fee", async () => {
     const { text, json } = await checkHookTool(CANNOT_CHANGE, {
       chain: "sepolia",
       deps: { checkSepolia: async (hook) => unknownCheck(hook) },
     });
     expect(json.verdict).toBe("unknown");
     expect(json.canChangeSwapAmounts).toBe(false);
-    expect(text).toContain("do not let it change swap amounts");
+    expect(text).toContain("do not let it return deltas (it cannot take a cut directly)");
+    expect(text).toContain("beforeSwap hook can still change the fee or move the price");
     expect(text).not.toContain("run safe_quote");
   });
 
-  test("Sepolia: a hook with a delta bit can change swap amounts, points to safe_quote", async () => {
+  test("Sepolia: a hook with a delta bit can take a cut directly, points to safe_quote", async () => {
     const { text, json } = await checkHookTool(CAN_CHANGE, {
       chain: "sepolia",
       deps: { checkSepolia: async (hook) => unknownCheck(hook) },
     });
     expect(json.verdict).toBe("unknown");
     expect(json.canChangeSwapAmounts).toBe(true);
-    expect(text).toContain("let it change swap amounts");
+    expect(text).toContain("let it return deltas, so it can take a cut directly");
     expect(text).toContain("run safe_quote on a route through it for a live check");
   });
 
@@ -188,14 +208,14 @@ describe("check_hook unknown answers add the permission-bit line (offline)", () 
     expect(text).toContain("run safe_quote on a route through it for a live check");
   });
 
-  test("Base: no delta bits means it cannot change swap amounts", async () => {
+  test("Base: no delta bits means it cannot take a cut directly", async () => {
     const { text, json } = await checkHookTool(CANNOT_CHANGE, {
       chain: "base",
       deps: { lookupBase: () => null },
     });
     expect(json.verdict).toBe("unknown");
     expect(json.canChangeSwapAmounts).toBe(false);
-    expect(text).toContain("do not let it change swap amounts");
+    expect(text).toContain("it cannot take a cut directly");
   });
 });
 
