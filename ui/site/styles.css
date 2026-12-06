@@ -695,3 +695,7 @@ a.tn { text-decoration: none; }
   .seg { width: 100%; } .seg button { flex: 1; padding: 0 6px; }
 }
 @media (prefers-reduced-motion: reduce) { .ex-st.loading { animation: none; } }
+/* Hold space while the directory loads so the cards don't push the page. */
+.ex-grid[data-sepolia] { min-height: 300px; }
+.ex-grid.base { min-height: 640px; }
+@media (max-width: 560px) { .ex-grid[data-sepolia] { min-height: 760px; } }
