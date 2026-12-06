@@ -10,3 +10,7 @@ broadcast/
 # Local fork runs write deployments/11155111.json with addresses that exist only on the fork.
 # Commit a deployment record only after a real Sepolia broadcast (git add -f).
 deployments/
+video/out/
+video/*.wav
+video/hookradar-demo.mp4
+submission/*.mp4

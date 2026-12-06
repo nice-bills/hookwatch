@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>terminal replay</title>
+<style>
+  :root { --bg:#07090a; --win:#0d1110; --line:#1c2420; --fg:#d9e2dc; --dim:#7d8a83; --lime:#a3ff4f; --red:#ff5a4f; --amber:#ffb020; }
+  html,body { margin:0; height:100%; background:var(--bg); }
+  body { display:grid; place-items:center; font-family:"JetBrainsMono Nerd Font","JetBrains Mono",ui-monospace,monospace; color:var(--fg); overflow:hidden; }
+  .win { width:1640px; height:930px; background:var(--win); border:1px solid var(--line); border-radius:16px; box-shadow:0 40px 120px rgba(0,0,0,.6); display:flex; flex-direction:column; overflow:hidden; }
+  .bar { height:52px; display:flex; align-items:center; gap:10px; padding:0 20px; border-bottom:1px solid var(--line); color:var(--dim); font-size:18px; flex:none; }
+  .bar i { width:14px; height:14px; border-radius:50%; background:#2a332e; display:inline-block; }
+  .bar .t { margin-left:14px; }
+  .bar .src { margin-left:auto; font-size:15px; border:1px solid var(--line); padding:4px 10px; border-radius:6px; }
+  .scr { flex:1; overflow:hidden; position:relative; }
+  .out { position:absolute; left:0; right:0; top:0; padding:28px 34px 40px; font-size:25px; line-height:1.5; will-change:transform; }
+  .ln { white-space:pre-wrap; word-break:break-word; margin:0 0 6px; }
+  .cmd .ps { color:var(--lime); }
+  .dim { color:var(--dim); }
+  .box { border:1.5px solid #34413a; border-radius:10px; padding:12px 18px; margin:16px 0 18px; }
+  .box .ps { color:var(--dim); }
+  .tool { margin:18px 0 4px; }
+  .tool .dot { color:var(--lime); }
+  .tool .nm { color:#fff; font-weight:700; }
+  .tool .args { color:var(--dim); }
+  .tool.builtin .dot { color:var(--dim); }
+  .res { color:#b8c4bd; margin:2px 0 8px 38px; font-size:21px; line-height:1.45; border-left:2px solid #26302b; padding-left:16px; }
+  .res .more { color:var(--dim); }
+  .ans { margin:18px 0 6px; }
+  .ans .dot { color:#fff; }
+  .ans b { color:#fff; }
+  mark { background:none; color:inherit; border-radius:4px; box-shadow:0 0 0 2px transparent; transition:box-shadow .5s cubic-bezier(.65,0,.35,1), background .5s; }
+  mark.on { background:rgba(163,255,79,.16); box-shadow:0 0 0 2px var(--lime); }
+  mark.bad.on { background:rgba(255,90,79,.18); box-shadow:0 0 0 2px var(--red); }
+  .caret { display:inline-block; width:.6em; height:1.1em; background:var(--lime); vertical-align:-.18em; animation:bl 1s steps(1) infinite; margin-left:2px; }
+  @keyframes bl { 50% { opacity:0; } }
+  .win.zoom { transition: transform 1s cubic-bezier(.65,0,.35,1); }
+</style>
+</head>
+<body>
+<div class="win" id="win">
+  <div class="bar"><i></i><i></i><i></i><span class="t" id="title">~/demo</span><span class="src" id="src">replay of a captured run</span></div>
+  <div class="scr" id="scr"><div class="out" id="out"></div></div>
+</div>
+<script>
+const $ = (s) => document.querySelector(s);
+const out = $("#out"), scr = $("#scr"), win = $("#win");
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const ease = (t) => (t < .5 ? 4*t*t*t : 1 - Math.pow(-2*t + 2, 3) / 2);
+let caret = null;
+function esc(s) { return s.replace(/[&<>]/g, (c) => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;" }[c])); }
+function md(s) { return esc(s).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/`([^`]+)`/g, '<span style="color:#fff">$1</span>'); }
+let offset = 0;
+function follow(ms = 500) {
+  const over = out.scrollHeight - scr.clientHeight + 30;
+  const target = Math.max(0, over);
+  if (Math.abs(target - offset) < 2) return;
+  const from = offset, t0 = performance.now();
+  const step = (n) => { const t = Math.min(1, (n - t0) / ms); offset = from + (target - from) * ease(t); out.style.transform = `translateY(${-offset}px)`; if (t < 1) requestAnimationFrame(step); };
+  requestAnimationFrame(step);
+}
+function setCaret(el) { caret?.remove(); caret = document.createElement("span"); caret.className = "caret"; el.append(caret); }
+window.term = {
+  meta({ title, src }) { if (title) $("#title").textContent = title; if (src) $("#src").textContent = src; },
+  clear() { out.innerHTML = ""; offset = 0; out.style.transform = ""; },
+  /** Type a line char by char (human pace). kind: cmd ($ prompt) or box (> prompt in an input box). */
+  async typeLine(text, { kind = "cmd", cps = 16, jitter = 40 } = {}) {
+    const ln = document.createElement("div");
+    ln.className = kind === "box" ? "ln box" : "ln cmd";
+    ln.innerHTML = `<span class="ps">${kind === "box" ? "&gt; " : "$ "}</span><span class="tx"></span>`;
+    out.append(ln); follow();
+    const tx = ln.querySelector(".tx"); setCaret(ln);
+    for (const ch of text) { tx.textContent += ch; await sleep(1000 / cps + Math.random() * jitter + (ch === " " ? 40 : 0)); }
+    return ln;
+  },
+  endTyping() { caret?.remove(); caret = null; },
+  idle(kind = "cmd") { const ln = document.createElement("div"); ln.className = "ln " + kind; ln.innerHTML = `<span class="ps">${kind === "box" ? "&gt; " : "$ "}</span>`; out.append(ln); setCaret(ln); follow(); return ln; },
+  tool({ name, args, builtin }) {
+    const d = document.createElement("div"); d.className = "ln tool" + (builtin ? " builtin" : "");
+    d.innerHTML = `<span class="dot">●</span> <span class="nm">${esc(name)}</span><span class="args">(${esc(args)})</span>`;
+    out.append(d); follow(); return d;
+  },
+  result(text, maxLines = 8) {
+    const lines = text.split("\n");
+    const shown = lines.slice(0, maxLines);
+    const d = document.createElement("div"); d.className = "ln res";
+    d.innerHTML = `⎿ ${esc(shown.join("\n"))}` + (lines.length > maxLines ? `\n<span class="more">… +${lines.length - maxLines} lines</span>` : "");
+    out.append(d); follow(); return d;
+  },
+  async answer(text, wps = 14) {
+    const d = document.createElement("div"); d.className = "ln ans";
+    d.innerHTML = `<span class="dot">●</span> <span class="tx"></span>`;
+    out.append(d);
+    const tx = d.querySelector(".tx");
+    const words = text.split(/(\s+)/);
+    let acc = "";
+    for (const w of words) { acc += w; tx.innerHTML = md(acc); if (w.trim()) { follow(260); await sleep(1000 / wps); } }
+    follow(); return d;
+  },
+  /** Wrap exact matches of `re` in <mark> without changing the text, then light them up. */
+  mark(re, cls = "") {
+    const walker = document.createTreeWalker(out, NodeFilter.SHOW_TEXT);
+    const hits = []; let n;
+    while ((n = walker.nextNode())) { if (n.parentElement.closest("mark")) continue; re.lastIndex = 0; if (re.test(n.nodeValue)) hits.push(n); }
+    const marks = [];
+    for (const node of hits) {
+      const frag = document.createDocumentFragment(); let last = 0; const s = node.nodeValue; re.lastIndex = 0; let m;
+      const g = new RegExp(re.source, re.flags.includes("g") ? re.flags : re.flags + "g");
+      while ((m = g.exec(s))) { frag.append(s.slice(last, m.index)); const mk = document.createElement("mark"); mk.className = cls; mk.textContent = m[0]; frag.append(mk); marks.push(mk); last = m.index + m[0].length; if (!m[0]) g.lastIndex++; }
+      frag.append(s.slice(last)); node.replaceWith(frag);
+    }
+    requestAnimationFrame(() => marks.forEach((m) => m.classList.add("on")));
+    return marks.length;
+  },
+  /** Eased zoom of the whole window onto an element (scale 1 resets). */
+  async zoom(el, s = 1.5, ms = 1000) {
+    win.classList.add("zoom"); win.style.transitionDuration = ms + "ms";
+    if (!el || s === 1) { win.style.transform = ""; await sleep(ms); return; }
+    const r = el.getBoundingClientRect(), w = win.getBoundingClientRect();
+    const cur = win.style.transform ? null : 1;
+    const cx = r.left + r.width / 2 - (w.left + w.width / 2), cy = r.top + r.height / 2 - (w.top + w.height / 2);
+    const maxX = (w.width * s - innerWidth) / 2, maxY = (w.height * s - innerHeight) / 2;
+    const tx = Math.max(-maxX, Math.min(maxX, -cx * s)), ty = Math.max(-maxY, Math.min(maxY, -cy * s));
+    win.style.transform = `translate(${tx}px, ${ty}px) scale(${s})`;
+    await sleep(ms);
+  },
+  last(sel) { const all = out.querySelectorAll(sel); return all[all.length - 1]; },
+};
+</script>
+</body>
+</html>

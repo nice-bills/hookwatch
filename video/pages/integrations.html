@@ -1,0 +1,27 @@
+<!doctype html><html lang="en"><head><title>integrations</title>
+<meta charset="utf-8">
+<link href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;500;700;800;900&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root { --bg:#000; --panel:#0a0a0a; --line:rgba(255,255,255,.08); --text:#fff; --dim:#8a918c; --lime:#a3ff4f; --red:#ff5a4f; --red-dim:rgba(255,90,79,.14);
+    --mono:"Geist Mono","JetBrainsMono Nerd Font",ui-monospace,monospace; --sans:Inter,system-ui,sans-serif; --io:cubic-bezier(.65,0,.35,1); }
+  html,body { margin:0; width:1920px; height:1080px; background:var(--bg); color:var(--text); font-family:var(--sans); overflow:hidden; }
+  .mono { font-family:var(--mono); }
+</style>
+<style>
+  .wrap { position:absolute; inset:0; padding:130px 150px; }
+  .k { font:600 28px/1 var(--mono); color:var(--lime); text-transform:uppercase; letter-spacing:.08em; }
+  h1 { font:800 78px/1.05 var(--sans); margin:26px 0 56px; letter-spacing:-.02em; }
+  ul { list-style:none; margin:0; padding:0; display:grid; gap:18px; }
+  li { font:600 44px/1.2 var(--mono); padding:22px 30px; border:1px solid var(--line); background:var(--panel); border-radius:14px; opacity:0; translate:-30px 0; transition:all .5s var(--io); display:flex; justify-content:space-between; }
+  li small { color:var(--dim); font-weight:500; font-size:30px; align-self:center; }
+  li.on { opacity:1; translate:0 0; }
+  .src { position:absolute; left:150px; bottom:80px; font:500 24px/1 var(--mono); color:var(--dim); }
+</style></head><body>
+<div class="wrap"><div class="k">Same question, any agent</div><h1>Drop-in Hook Radar tools</h1><ul id="u"></ul></div>
+<div class="src">from docs/INTEGRATIONS.md</div>
+<script>
+  window.integ = {
+    fill(items) { for (const it of items) { const li = document.createElement("li"); li.innerHTML = "<span></span><small></small>"; li.firstChild.textContent = it.name; li.lastChild.textContent = it.ver; u.append(li); } },
+    show(i) { u.children[i]?.classList.add("on"); },
+  };
+</script></body></html>

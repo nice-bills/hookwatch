@@ -1,0 +1,1 @@
+{ "mcpServers": { "hookradar": { "type": "http", "url": "https://hookradar-mcp.onrender.com/mcp" } } }

@@ -1,0 +1,1 @@
+An ENS name for every Uniswap v4 hook that tells your AI agent if the hook pays what it quotes.

@@ -1,0 +1,50 @@
+<!doctype html><html lang="en"><head><title>proof card</title>
+<meta charset="utf-8">
+<link href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;500;700;800;900&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root { --bg:#000; --panel:#0a0a0a; --line:rgba(255,255,255,.08); --text:#fff; --dim:#8a918c; --lime:#a3ff4f; --red:#ff5a4f; --red-dim:rgba(255,90,79,.14);
+    --mono:"Geist Mono","JetBrainsMono Nerd Font",ui-monospace,monospace; --sans:Inter,system-ui,sans-serif; --io:cubic-bezier(.65,0,.35,1); }
+  html,body { margin:0; width:1920px; height:1080px; background:var(--bg); color:var(--text); font-family:var(--sans); overflow:hidden; }
+  .mono { font-family:var(--mono); }
+</style>
+<style>
+  .wrap { position:absolute; inset:0; display:grid; grid-template-rows:auto 1fr auto; padding:90px 110px 80px; }
+  h1 { margin:0; font:800 30px/1 var(--mono); letter-spacing:.06em; text-transform:uppercase; color:var(--lime); opacity:0; translate:0 10px; transition:all .8s var(--io); }
+  .split { display:grid; grid-template-columns:1fr 1fr; gap:0; align-items:stretch; margin-top:50px; position:relative; }
+  .side { padding:60px 64px; border:1px solid var(--line); background:var(--panel); opacity:0; translate:0 24px; transition:opacity .9s var(--io), translate .9s var(--io); }
+  .side.l { border-radius:20px 0 0 20px; } .side.r { border-radius:0 20px 20px 0; border-left:none; }
+  .side.on, h1.on { opacity:1; translate:0 0; }
+  .k { font:600 26px/1.2 var(--mono); color:var(--dim); text-transform:uppercase; letter-spacing:.05em; }
+  .v { font:800 92px/1 var(--mono); margin-top:34px; letter-spacing:-.02em; }
+  .v small { font-size:40px; font-weight:600; color:var(--dim); margin-left:14px; }
+  .r .v { color:var(--red); }
+  .src { margin-top:30px; font:500 22px/1.4 var(--mono); color:var(--dim); }
+  .gap { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%) scale(.6); opacity:0; background:#000; border:3px solid var(--red); color:var(--red); border-radius:999px; padding:18px 36px; font:800 44px/1 var(--mono); transition:all .9s var(--io); white-space:nowrap; }
+  .gap.on { opacity:1; transform:translate(-50%,-50%) scale(1); animation:pulse 1.6s var(--io) .9s infinite; }
+  @keyframes pulse { 0%,100% { box-shadow:0 0 0 0 rgba(255,90,79,.55); } 50% { box-shadow:0 0 0 26px rgba(255,90,79,0); } }
+  .foot { display:flex; justify-content:space-between; font:500 24px/1.4 var(--mono); color:var(--dim); opacity:0; transition:opacity .8s var(--io); }
+  .foot.on { opacity:1; } .foot b { color:var(--text); font-weight:600; }
+</style></head><body>
+<div class="wrap">
+  <h1 id="h">quoted vs settled, on chain</h1>
+  <div class="split">
+    <div class="side l" id="l"><div class="k">The hook's quote (V4Quoter)</div><div class="v"><span id="q"></span><small>hwUSD</small></div><div class="src">GuardedSwap.quoted · <span id="qw"></span> wei</div></div>
+    <div class="side r" id="r"><div class="k">What the pool settled</div><div class="v"><span id="s"></span><small>hwUSD</small></div><div class="src">GuardedSwap.settled · <span id="sw"></span> wei</div></div>
+    <div class="gap" id="g"></div>
+  </div>
+  <div class="foot" id="f"><span>Proof <b>#4</b> · <b id="ain"></b> hwETH in · Sepolia</span><span>tx <b id="tx"></b></span></div>
+</div>
+<script>
+  // Values come from config.proof4 (the on-chain event data); the page only formats them.
+  const fmt = (wei, d = 9) => (Number(BigInt(wei)) / 1e18).toFixed(d);
+  window.card = {
+    fill(p) {
+      q.textContent = fmt(p.quotedWei); s.textContent = fmt(p.settledWei);
+      qw.textContent = p.quotedWei; sw.textContent = p.settledWei;
+      ain.textContent = String(Number(BigInt(p.amountInWei)) / 1e18);
+      g.textContent = "−" + (Number(p.gapBps) / 100).toFixed(2) + "%  ·  gapBps " + p.gapBps;
+      tx.textContent = p.tx.slice(0, 10) + "…" + p.tx.slice(-6);
+    },
+    show(id) { document.getElementById(id).classList.add("on"); },
+  };
+</script></body></html>
