@@ -402,7 +402,7 @@ export async function findRouteTool(
   };
 
   const bestLine = best
-    ? `Best pool: ${best.label} (${best.ensName ?? "no hook"}), expected out ${best.expectedOut}.`
+    ? `Best pool: ${best.label}${best.ensName ? ` (${best.ensName})` : ""}, expected out ${best.expectedOut}.`
     : "Best pool: none (no pool could be measured).";
   const sourceLine =
     poolsSource === "ens"
