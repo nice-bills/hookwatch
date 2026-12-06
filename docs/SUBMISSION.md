@@ -90,10 +90,10 @@ ENS: https://sepolia.app.ens.domains/hookwatch.eth
 Chapters
 0:00 The question: one pool pays 18% less than it quotes
 0:12 Quote vs settled: proof #4's 18% gap
-0:35 The agent asks ENS and skips the flagged hook
-1:10 No Claude? Ask the site's own agent
-1:40 Proof #4 on chain, the registry, and Base
-2:35 What Hook Radar is, and one line to connect
+0:35 One line to connect Claude; it asks ENS and skips the flagged hook
+1:10 No Claude? The site agent swaps from your own wallet
+1:50 Proof #4 on chain, the registry, and Base
+2:40 What Hook Radar is, and one line to connect
 
 Built for ETHGlobal Agentic Markets with Uniswap v4 (hooks, V4Quoter, Trading API route cross-check, Hook Registry) and ENS (ENSv2, HookStatusResolver wildcard names, ENSIP-26 agent seats with ERC-8004 links). Testnet only: Ethereum Sepolia. "Clean" means clean on trades through Hook Radar, not a guarantee. The Base scan is information, not proof.
 
