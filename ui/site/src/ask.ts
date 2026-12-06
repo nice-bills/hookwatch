@@ -184,6 +184,6 @@ export function mountAsk(root: HTMLElement, chat: ChatControl, reduce: boolean) 
     const b = (e.target as Element).closest<HTMLButtonElement>("button[data-prompt]");
     if (b) void ask(b.dataset.prompt!);
   });
-  mountWalletButton(root.querySelector<HTMLButtonElement>("[data-wallet]")!);
+  document.querySelectorAll<HTMLButtonElement>("[data-wallet]").forEach(mountWalletButton);
   setCount();
 }

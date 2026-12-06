@@ -83,9 +83,27 @@ export async function connect(): Promise<Address> {
   return account;
 }
 
+let restored = false;
+/** Shows an already-connected account without a prompt (eth_accounts never opens the wallet). */
+function restore() {
+  if (restored) return;
+  restored = true;
+  provider()
+    ?.request({ method: "eth_accounts" })
+    .then((a: string[]) => {
+      if (!account && a?.[0] && isAddress(a[0])) {
+        account = getAddress(a[0]);
+        changed();
+      }
+    })
+    .catch(() => {});
+}
+
+let watching = false;
 export function mountWalletButton(btn: HTMLButtonElement) {
+  const label = () => (btn.dataset.short && matchMedia("(max-width: 560px)").matches ? btn.dataset.short : "Connect wallet");
   const paint = () => {
-    btn.textContent = account ? short(account) : "Connect wallet";
+    btn.textContent = account ? short(account) : label();
     btn.classList.toggle("on", !!account);
     btn.title = account ? `${account} on Sepolia` : "Connect a browser wallet (Sepolia)";
   };
@@ -103,12 +121,16 @@ export function mountWalletButton(btn: HTMLButtonElement) {
     }
   });
   const p = provider();
-  p?.on?.("accountsChanged", (a: string[]) => {
-    account = a[0] && isAddress(a[0]) ? getAddress(a[0]) : null;
-    changed();
-  });
+  if (!watching) {
+    watching = true;
+    p?.on?.("accountsChanged", (a: string[]) => {
+      account = a[0] && isAddress(a[0]) ? getAddress(a[0]) : null;
+      changed();
+    });
+  }
   onWalletChange(paint);
   paint();
+  restore();
 }
 
 // ── review & sign ──────────────────────────────────────────────────────

@@ -7,6 +7,9 @@ import { getEnsText } from "viem/ens";
 import { TEXT_KEYS, hookEnsName } from "../../../sdk/src/ens.ts";
 import { client, ETHERSCAN, KNOWN, NAMESPACE, UNIVERSAL_RESOLVER, readBaseScan } from "./chain.ts";
 import { mountField } from "./field.ts";
+import { mountWalletButton } from "./wallet.ts";
+
+document.querySelectorAll<HTMLButtonElement>("[data-wallet]").forEach(mountWalletButton);
 
 /** HookRegistry on Sepolia. Set the address when it is deployed; the ABI matches contracts/src/registry/HookRegistry.sol. */
 export const REGISTRY = {
@@ -210,7 +213,7 @@ function render() {
   const miss = $<HTMLAnchorElement>("[data-miss]")!;
   const looksExact = /^(0x)?[0-9a-fA-F]{40}$/.test(q) || q.endsWith(".eth");
   miss.hidden = !(looksExact && !sRows.length && !bRows.length);
-  miss.href = `index.html#lookup`;
+  miss.href = `lookup.html?hook=${encodeURIComponent(q)}`;
 }
 
 function segmented(attr: string, key: "filter" | "chain") {

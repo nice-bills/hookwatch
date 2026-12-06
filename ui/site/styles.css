@@ -765,3 +765,38 @@ a.tn { text-decoration: none; }
   .swap-step { grid-template-columns: 24px 1fr auto; } .st-status { grid-column: 2 / -1; grid-row: 2; }
   .chat-top .wallet-btn { padding: 0 8px; }
 }
+
+/* ── v14: the live Ask box is the hero; lookup has its own page; wallet in the nav ── */
+.hero { padding: clamp(20px, 3vw, 44px) 0 clamp(48px, 6vw, 88px); }
+.hero-grid { align-items: start; }
+.hero-grid .mega { font-size: clamp(38px, 4.4vw, 68px); max-width: 15ch; }
+.hero .lede { margin-top: clamp(12px, 1.4vw, 18px); font-size: clamp(16px, 1.25vw, 18px); max-width: 56ch; }
+.hero-chat { margin-top: clamp(18px, 2vw, 26px); max-width: 720px; }
+.hero-chat.is-live .chat-body { min-height: 0; max-height: min(440px, 52vh); padding: 16px clamp(16px, 2vw, 22px); }
+.hero-chat .ask-sugg { margin: 0 clamp(16px, 2vw, 22px) 10px; }
+.hero-alt { margin: 14px 0 0; color: var(--text-3); font-size: 12.5px; }
+.hero-alt a { color: var(--text-2); text-decoration: underline; text-underline-offset: 3px; }
+@media (hover: hover) and (pointer: fine) { .hero-alt a:hover { color: var(--lime); } }
+.hero-grid .radar { margin-top: clamp(8px, 2vw, 28px); }
+.connect-sec { padding: clamp(80px, 11vw, 140px) 0; border-top: 1px solid var(--line); }
+.connect-sec .big { margin-bottom: 16px; }
+.lk-page { padding: clamp(28px, 5vw, 72px) 0 clamp(80px, 10vw, 140px); }
+.lk-page h1.big { margin: 0 0 14px; }
+.nav-wallet { min-height: 40px; padding: 0 14px; border: 1px solid var(--line-2); border-radius: 10px; background: none; color: #fff; font-size: 12.5px; white-space: nowrap; cursor: pointer; transition: border-color 160ms ease, color 160ms ease, transform 140ms var(--ease-out); }
+.nav-wallet.on { border-color: rgba(163,255,79,.45); color: var(--lime); }
+.nav-wallet:active { transform: scale(.97); }
+@media (hover: hover) and (pointer: fine) { .nav-wallet:hover { border-color: rgba(255,255,255,.3); } }
+@media (max-width: 1023px) { .hero-grid .radar { display: none; } }
+@media (max-width: 560px) {
+  .hero { padding-top: 14px; }
+  .hero-grid .mega { font-size: 36px; }
+  .hero .lede { font-size: 15px; line-height: 1.5; }
+  .hero-chat { margin-top: 14px; }
+  .hero-chat.is-live .chat-body { max-height: 46vh; padding: 12px 14px; }
+  .hero-chat .chat-top { min-height: 44px; }
+  .hero-chat .ask-sugg { margin: 0 14px 8px; gap: 6px; }
+  .nav-wallet { min-height: 36px; padding: 0 10px; font-size: 12px; }
+}
+@media (max-width: 420px) { .nav .brand span { display: none; } .nav-end { gap: 6px; } }
+.chat-top [data-chat-label] { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-top .wallet-btn, .chat-top .replay { flex: none; white-space: nowrap; }
