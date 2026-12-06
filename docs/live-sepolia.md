@@ -73,5 +73,5 @@ Skipped: planted quote-dodging hook — flagged (a normal swap was paid 1799.99 
 
 ## AI agent endpoint (ENSIP-26)
 
-`hookwatch.eth` now publishes `agent-endpoint = https://hookradar-mcp.onrender.com/mcp` (the read-only Hook Radar MCP server, see docs/MCP.md) and `url = https://hookwatch-2fnt.onrender.com`. Written by `ens/src/rootLive.ts`:
+`hookwatch.eth` now publishes `agent-endpoint = https://hookradar-mcp.onrender.com/mcp` (the read-only Hook Radar MCP server, see docs/MCP.md) and `url = https://hookradar.onrender.com`. Written by `ens/src/rootLive.ts`:
 https://sepolia.etherscan.io/tx/0x3fe1b48a61f137771640a260a7b6bbdca1e3edef1b1642cb148a6b8148b68820

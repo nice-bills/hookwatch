@@ -2,7 +2,7 @@
 
 **See if a Uniswap v4 hook paid what it quoted. Proven on chain.**
 
-[Live site](https://hookwatch-2fnt.onrender.com) · [MCP endpoint](https://hookradar-mcp.onrender.com/mcp) · Ethereum Sepolia only
+[Live site](https://hookradar.onrender.com) · [MCP endpoint](https://hookradar-mcp.onrender.com/mcp) · Ethereum Sepolia only
 
 ![Hook Radar: live radar of Uniswap v4 hooks](ui/mockups/shots/live-hero-1440.png)
 

@@ -81,7 +81,7 @@ The full script, with each beat and the shot list, is in [VIDEO-SCRIPT.md](VIDEO
 ```text
 A Uniswap v4 hook can quote one price and pay another. Hook Radar checks the quote against what the pool actually paid, in the same transaction, and writes a proof on chain when the hook shorts the trader. Every hook also gets an ENS name whose status is computed live, so an AI agent can check it before routing.
 
-Live site: https://hookwatch-2fnt.onrender.com
+Live site: https://hookradar.onrender.com
 MCP endpoint: https://hookradar-mcp.onrender.com/mcp
 Claude Code: claude mcp add --transport http hookradar https://hookradar-mcp.onrender.com/mcp
 Router (Sepolia): https://sepolia.etherscan.io/address/0x4d8Cec2Cb392CcE18bb3322461e7F42102F7b732
