@@ -315,7 +315,7 @@ main > section:not(.hero) { position: relative; z-index: 1; background: var(--bg
 .dot.red { background: var(--red); } .dot.lime { background: var(--lime); } .dot.ring { border: 1px solid rgba(255,255,255,.55); }
 
 /* Lookup: the name resolves label by label before the verdict lands. */
-.result { min-height: 384px; }
+.result { min-height: 424px; }
 .rpath { display: flex; flex-wrap: wrap; align-items: center; row-gap: 6px; margin: 0 0 18px; font-size: 12px; }
 .rg { display: inline-flex; align-items: center; }
 .rn { padding: 5px 9px; border-radius: 7px; border: 1px solid var(--line-2); color: var(--text-3); white-space: nowrap; }
@@ -404,7 +404,7 @@ main > section:not(.hero) { position: relative; z-index: 1; background: var(--bg
 [data-copy].ok .i-ok { opacity: 1; transform: none; }
 
 @media (max-width: 560px) {
-  .result { min-height: 500px; }
+  .result { min-height: 584px; }
   .rpath { font-size: 11px; } .rn { padding: 4px 7px; } .rl { width: 10px; }
   .msg.user { max-width: 92%; }
   .tool-out { font-size: 11.5px; padding: 12px; }
@@ -467,7 +467,7 @@ html.field-off main > section::before, html.field-off main > section::after { an
 .ens-word .ens-ic { margin-right: .3em; }
 
 /* Lookup: the ENS name leads, then the raw text record it returned */
-.ens-line { display: flex; gap: 8px; align-items: baseline; margin: 0 0 10px; font-size: 13px; color: var(--text-3); overflow-wrap: anywhere; }
+.ens-line { display: flex; gap: 8px; align-items: baseline; margin: 0 0 10px; font-size: 14px; color: var(--text-3); overflow-wrap: anywhere; }
 .ens-line b { color: #fff; font-weight: 600; }
 .ens-line .ens-ic { width: 12px; height: 14px; transform: translateY(2px); }
 .rec-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin: 14px 0 0; font-size: 13px; }
@@ -531,9 +531,8 @@ a.tn { text-decoration: none; }
   .built a:hover, .fcopy:hover { color: #fff; }
 }
 .foot-word { display: grid; margin-top: clamp(36px, 5vw, 64px); padding: 0 var(--gutter); height: .74em; overflow: clip;
-  font: 900 clamp(56px, 15.6vw, 250px)/.8 var(--mono); letter-spacing: -.06em; text-transform: uppercase; white-space: nowrap; }
-.fw-o, .fw-f { grid-area: 1 / 1; }
-.fw-o { color: transparent; -webkit-text-stroke: 1px rgba(163,255,79,.3); }
+  font: 900 clamp(56px, 17.4vw, 280px)/.8 var(--mono); letter-spacing: -.06em; word-spacing: -.42em; text-transform: uppercase; white-space: nowrap; }
+.fw-f { grid-area: 1 / 1; }
 .fw-f { background: linear-gradient(180deg, var(--lime) 10%, rgba(163,255,79,.12) 92%); -webkit-background-clip: text; background-clip: text; color: transparent;
   clip-path: inset(0 0 0 0); transition: clip-path 1600ms cubic-bezier(0.77, 0, 0.175, 1); }
 .js .foot-word:not(.seen) .fw-f { clip-path: inset(0 100% 0 0); }
