@@ -69,12 +69,12 @@ function fakeClient(overrides: { count?: () => Promise<bigint>; entryAt?: (index
 }
 
 describe("HookRegistry address and ABI (offline)", () => {
-  test("falls back to the zero address when the env var is unset or invalid", () => {
+  test("falls back to the live Sepolia registry when the env var is unset or invalid", () => {
     delete process.env.HOOK_REGISTRY_ADDRESS;
     expect(registryAddress()).toBe(DEFAULT_REGISTRY_ADDRESS);
-    expect(registryAddress()).toBe(ZERO_ADDRESS);
+    expect(DEFAULT_REGISTRY_ADDRESS).toBe("0xc462Ba172F57e8A8a735a4e9DAD296E1C550Bd2d");
     process.env.HOOK_REGISTRY_ADDRESS = "0x1234";
-    expect(registryAddress()).toBe(ZERO_ADDRESS);
+    expect(registryAddress()).toBe(DEFAULT_REGISTRY_ADDRESS);
   });
 
   test("reads and checksums HOOK_REGISTRY_ADDRESS", () => {
@@ -90,8 +90,7 @@ describe("HookRegistry address and ABI (offline)", () => {
   });
 
   test("treats zero as not deployed without touching the network", async () => {
-    delete process.env.HOOK_REGISTRY_ADDRESS;
-    expect(emptyRegistry()).toEqual({
+    expect(emptyRegistry(ZERO_ADDRESS)).toEqual({
       address: ZERO_ADDRESS,
       deployed: false,
       entries: [],

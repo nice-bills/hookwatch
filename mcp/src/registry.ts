@@ -16,14 +16,14 @@ import { SEPOLIA_DEFAULTS, type PoolKey } from "@hookwatch/sdk";
  * Identity is a registry entry plus an ENS name, reputation is the on-chain
  * `ShortfallProof` record, validation is the live in-swap check. The contract is
  * deployed separately and its address is injected with `HOOK_REGISTRY_ADDRESS`.
- * Until then `DEFAULT_REGISTRY_ADDRESS` is the zero address, which means "not
+ * `DEFAULT_REGISTRY_ADDRESS` is the live Sepolia registry; the zero address means "not
  * deployed": every reader treats it as an empty registry, never as an error.
  */
 
 export const ZERO_ADDRESS: Address = "0x0000000000000000000000000000000000000000";
 
 /** Filled in by the orchestrator once the contract is deployed. */
-export const DEFAULT_REGISTRY_ADDRESS: Address = ZERO_ADDRESS;
+export const DEFAULT_REGISTRY_ADDRESS: Address = "0xc462Ba172F57e8A8a735a4e9DAD296E1C550Bd2d";
 
 export type RegistryEntry = {
   hook: Address;
