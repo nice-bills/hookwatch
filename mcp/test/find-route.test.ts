@@ -510,6 +510,32 @@ describe("find_route on Sepolia (offline)", () => {
     expect(String(json.advice)).toContain('registry: "no hook"');
   });
 
+  test("quotes in a registry name cannot close the registry label", async () => {
+    const registry: RegistrySnapshot = {
+      address: ZERO_ADDRESS,
+      deployed: true,
+      entries: [
+        { hook: NEW_HOOK, registrant: HWETH, registeredAt: 1n, name: 'evil" hook `x`', description: "" },
+      ],
+      pools: new Map([
+        [NEW_HOOK.toLowerCase(), [{ currency0: HWETH, currency1: HWUSD, fee: 500, tickSpacing: 10, hooks: NEW_HOOK }]],
+      ]),
+    };
+    const { json } = await findRouteTool(swap, {
+      readPools: async () => [],
+      bundledPools: [],
+      checkHook: recordedVerdicts({ [NEW_HOOK.toLowerCase()]: "unknown" }),
+      reputation: reputationFor({ [NEW_HOOK.toLowerCase()]: NO_RECORD }),
+      registry: async () => registry,
+      probe: fakeProbe({
+        [NEW_HOOK.toLowerCase()]: { sim: "998000", quoted: "998000", gapBps: 0, verdict: "clean" },
+      }).probe,
+    });
+    const label = (json.candidates as Array<{ label: string }>)[0].label;
+    expect(label).toBe('registry: "evil\' hook \'x\'" (0x0000…0064)');
+    expect(label.match(/"/g)).toHaveLength(2);
+  });
+
   test("a failed record read is unreadable, not a no-record live-only tier", async () => {
     const pools: RoutePool[] = [
       { label: "honest hook", currency0: HWETH, currency1: HWUSD, fee: 3000, tickSpacing: 60, hooks: HONEST },

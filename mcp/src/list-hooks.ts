@@ -265,7 +265,7 @@ function directoryText(
   rows: DirectoryRow[],
   counts: { sepolia: { available: number; returned: number }; base: { available: number; returned: number } },
 ): string {
-  const filter = rawQuery === "" ? "" : ` matching "${rawQuery}"`;
+  const filter = rawQuery === "" ? "" : ` matching "${sanitizeRegistryText(rawQuery, 80)}"`;
   const scope = chain === "all" ? `, up to ${limit} per chain` : "";
   const lines: string[] = [
     `Hook directory${filter}: ${rows.length} hook(s) shown${scope}.`,

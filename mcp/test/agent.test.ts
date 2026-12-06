@@ -1,11 +1,16 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import {
   askAgent,
   askLimitsFromEnv,
   createAskState,
+  TOOL_CONTENT_LIMIT,
+  TOOL_DATA_PREFIX,
   type AskOptions,
 } from "../src/agent.js";
-import { askCorsHeaders, startServer, type StartedServer } from "../src/http.js";
+import { askCorsHeaders, resolveClientIp, startServer, type StartedServer } from "../src/http.js";
 
 /**
  * Every test injects `fetch`, so the model is never called over the network.
@@ -400,15 +405,19 @@ describe("POST /ask agent", () => {
 
   test("askLimitsFromEnv defaults and overrides are sane", () => {
     const defaults = askLimitsFromEnv({});
-    expect(defaults.daily).toBe(300);
+    expect(defaults.daily).toBe(400);
     expect(defaults.perMinute).toBe(20);
     expect(defaults.perVisitor).toBe(10);
     expect(defaults.maxTokens).toBe(1200);
     expect(defaults.toolRounds).toBe(4);
+    expect(defaults.maxToolCalls).toBe(4);
     expect(defaults.timeoutMs).toBe(25_000);
-    const overridden = askLimitsFromEnv({ AGENT_DAILY_LIMIT: "7", AGENT_MINUTE_LIMIT: "nope" });
+    const overridden = askLimitsFromEnv({ AGENT_DAILY_CALLS: "7", AGENT_MINUTE_LIMIT: "nope" });
     expect(overridden.daily).toBe(7);
     expect(overridden.perMinute).toBe(20);
+    // The older name still works for existing deployments.
+    expect(askLimitsFromEnv({ AGENT_DAILY_LIMIT: "9" }).daily).toBe(9);
+    expect(askLimitsFromEnv({ AGENT_DAILY_CALLS: "3", AGENT_DAILY_LIMIT: "9" }).daily).toBe(3);
   });
 
   test("askCorsHeaders allows only the site origin and localhost", () => {
@@ -424,6 +433,331 @@ describe("POST /ask agent", () => {
     expect(askCorsHeaders("https://hookradar.onrender.com")["access-control-allow-methods"]).toBe(
       "POST, OPTIONS",
     );
+  });
+});
+
+const aboutPayload = () => ({ text: "Hook Radar checks hooks.", json: { name: "Hook Radar" } });
+
+describe("POST /ask tool limits and one deadline", () => {
+  test("at most four tool calls run per request; extra tool_calls are ignored", async () => {
+    let executed = 0;
+    const model = fakeModel([
+      { toolCalls: Array.from({ length: 6 }, () => ({ name: "about", args: {} })) },
+      { content: "Only four checks fit." },
+    ]);
+    const result = await ask("Tell me about Hook Radar", {
+      fetchImpl: model.fetchImpl,
+      tools: {
+        about: async () => {
+          executed += 1;
+          return aboutPayload();
+        },
+      },
+    });
+
+    expect(executed).toBe(4);
+    expect(result.body.toolCalls).toHaveLength(4);
+    expect(result.body.answer).toBe("Only four checks fit.");
+    const toolMessages = (model.requests[1]!.messages as Array<Record<string, unknown>>).filter(
+      (entry) => entry.role === "tool",
+    );
+    expect(toolMessages).toHaveLength(6);
+    expect(toolMessages.filter((entry) => String(entry.content).includes("tool limit"))).toHaveLength(2);
+  });
+
+  test("the four-call cap spans rounds: a later round cannot run more", async () => {
+    let executed = 0;
+    const model = fakeModel([
+      { toolCalls: Array.from({ length: 3 }, () => ({ name: "about", args: {} })) },
+      { toolCalls: Array.from({ length: 3 }, () => ({ name: "about", args: {} })) },
+      { content: "Done." },
+    ]);
+    const result = await ask("Tell me about Hook Radar", {
+      fetchImpl: model.fetchImpl,
+      tools: {
+        about: async () => {
+          executed += 1;
+          return aboutPayload();
+        },
+      },
+    });
+
+    expect(executed).toBe(4);
+    expect(result.body.toolCalls).toHaveLength(4);
+    expect(model.requests).toHaveLength(3);
+    const lastRequestTools = (model.requests[2]!.messages as Array<Record<string, unknown>>).filter(
+      (entry) => entry.role === "tool",
+    );
+    expect(lastRequestTools).toHaveLength(6);
+    expect(lastRequestTools.filter((entry) => String(entry.content).includes("tool limit"))).toHaveLength(2);
+  });
+
+  test("a hanging tool is abandoned when the request deadline passes", async () => {
+    const model = fakeModel([{ toolCalls: [{ name: "about", args: {} }] }]);
+    const started = Date.now();
+    const result = await ask("Tell me about Hook Radar", {
+      fetchImpl: model.fetchImpl,
+      limits: { timeoutMs: 40 },
+      tools: { about: () => new Promise(() => {}) },
+    });
+
+    expect(result.status).toBe(200);
+    expect(result.body.refused).toBe(true);
+    expect(result.body.answer).toContain("took too long");
+    expect(result.body.toolCalls).toEqual([]);
+    expect(model.requests).toHaveLength(1);
+    expect(Date.now() - started).toBeLessThan(5_000);
+  });
+
+  test("time spent in tools counts against the same deadline", async () => {
+    let clock = 1_000_000;
+    const model = fakeModel([
+      { toolCalls: [{ name: "about", args: {} }] },
+      { content: "Never reached." },
+    ]);
+    const result = await ask("Tell me about Hook Radar", {
+      fetchImpl: model.fetchImpl,
+      now: () => clock,
+      limits: { timeoutMs: 25_000 },
+      tools: {
+        about: async () => {
+          // More than the whole request budget, spent inside a tool call.
+          clock += 26_000;
+          return aboutPayload();
+        },
+      },
+    });
+
+    expect(result.body.answer).toContain("took too long");
+    expect(result.body.refused).toBe(true);
+    expect(model.requests).toHaveLength(1);
+  });
+
+  test("a tool result is labelled as data and truncated before the model sees it", async () => {
+    const huge = "H".repeat(20_000);
+    const model = fakeModel([
+      { toolCalls: [{ name: "about", args: {} }] },
+      { content: "ok" },
+    ]);
+    await ask("Tell me about Hook Radar", {
+      fetchImpl: model.fetchImpl,
+      tools: { about: async () => ({ text: huge, json: { note: huge } }) },
+    });
+
+    const toolMessage = (model.requests[1]!.messages as Array<Record<string, unknown>>).find(
+      (entry) => entry.role === "tool",
+    );
+    const content = String(toolMessage?.content);
+    expect(content.startsWith(TOOL_DATA_PREFIX)).toBe(true);
+    expect(content.length).toBeLessThanOrEqual(TOOL_CONTENT_LIMIT + TOOL_DATA_PREFIX.length);
+  });
+
+  test("tool errors are labelled as data too", async () => {
+    const model = fakeModel([
+      { toolCalls: [{ name: "about", args: {} }] },
+      { content: "Could not read it." },
+    ]);
+    await ask("Tell me about Hook Radar", {
+      fetchImpl: model.fetchImpl,
+      tools: {
+        about: async () => {
+          throw new Error("rpc exploded");
+        },
+      },
+    });
+    const toolMessage = (model.requests[1]!.messages as Array<Record<string, unknown>>).find(
+      (entry) => entry.role === "tool",
+    );
+    expect(String(toolMessage?.content).startsWith(TOOL_DATA_PREFIX)).toBe(true);
+    expect(String(toolMessage?.content)).toContain("rpc exploded");
+  });
+});
+
+describe("POST /ask budget counts model calls", () => {
+  test("the daily cap counts model calls, not requests", async () => {
+    const state = createAskState();
+    const model = fakeModel([
+      { toolCalls: [{ name: "about", args: {} }] },
+      { content: "One answer." },
+      { content: "Second answer." },
+    ]);
+    const limits = { daily: 2 };
+    const tools = { about: async () => aboutPayload() };
+
+    const first = await ask("Tell me about Hook Radar", {
+      fetchImpl: model.fetchImpl,
+      state,
+      limits,
+      tools,
+    });
+    expect(first.body.answer).toBe("One answer.");
+    // Two model calls: the tool round and the final answer.
+    expect(model.requests).toHaveLength(2);
+
+    const second = await ask("Tell me about Hook Radar", {
+      fetchImpl: model.fetchImpl,
+      state,
+      limits,
+      tools,
+    });
+    expect(second.body.limited).toBe(true);
+    expect(second.body.toolCalls).toEqual([]);
+    expect(model.requests).toHaveLength(2);
+  });
+
+  test("the per-minute cap counts model calls too", async () => {
+    const state = createAskState();
+    const model = fakeModel([
+      { toolCalls: [{ name: "about", args: {} }] },
+      { content: "One answer." },
+      { content: "Second answer." },
+    ]);
+    const limits = { perMinute: 2 };
+    const tools = { about: async () => aboutPayload() };
+
+    const first = await ask("Tell me about Hook Radar", {
+      fetchImpl: model.fetchImpl,
+      state,
+      limits,
+      tools,
+    });
+    expect(first.body.limited).toBeUndefined();
+    expect(model.requests).toHaveLength(2);
+
+    const second = await ask("Tell me about Hook Radar", {
+      fetchImpl: model.fetchImpl,
+      state,
+      limits,
+      tools,
+    });
+    expect(second.body.limited).toBe(true);
+    expect(model.requests).toHaveLength(2);
+  });
+
+  test("the daily count survives a restart through the budget file", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "hookwatch-budget-"));
+    const file = join(dir, "agent-budget.json");
+    try {
+      const model = fakeModel([{ content: "ok" }]);
+      const limits = { daily: 2 };
+      const call = () =>
+        ask("Is this hook safe?", {
+          fetchImpl: model.fetchImpl,
+          state: createAskState(),
+          budgetFile: file,
+          limits,
+        });
+
+      expect((await call()).body.limited).toBeUndefined();
+      // A restart builds a fresh in-memory state; the file still says one call was spent.
+      expect((await call()).body.limited).toBeUndefined();
+      const third = await call();
+      expect(third.body.limited).toBe(true);
+      expect(model.requests).toHaveLength(2);
+
+      const written = JSON.parse(readFileSync(file, "utf8")) as { date: string; count: number };
+      expect(written.date).toBe(new Date().toISOString().slice(0, 10));
+      expect(written.count).toBe(2);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("an unreadable budget file never fails a request", async () => {
+    const model = fakeModel([{ content: "ok" }]);
+    const file = join(tmpdir(), `hookwatch-missing-${Date.now()}`, "nested", "budget.json");
+    const result = await ask("Is this hook safe?", {
+      fetchImpl: model.fetchImpl,
+      state: createAskState(),
+      budgetFile: file,
+    });
+    expect(result.status).toBe(200);
+    expect(result.body.answer).toBe("ok");
+    expect(result.body.limited).toBeUndefined();
+  });
+});
+
+describe("client IP for the per-visitor cap", () => {
+  const headers = (entries: Record<string, string>) => new Headers(entries);
+
+  test("ignores a spoofed leftmost X-Forwarded-For and uses the proxy entry", () => {
+    expect(
+      resolveClientIp(headers({ "x-forwarded-for": "9.9.9.9, 10.0.0.1, 203.0.113.7" }), "10.0.0.5"),
+    ).toBe("203.0.113.7");
+    expect(resolveClientIp(headers({ "x-forwarded-for": " 203.0.113.8 " }), null)).toBe("203.0.113.8");
+  });
+
+  test("prefers cf-connecting-ip, then true-client-ip, over X-Forwarded-For", () => {
+    expect(
+      resolveClientIp(
+        headers({ "x-forwarded-for": "1.2.3.4", "cf-connecting-ip": "198.51.100.9" }),
+        "socket",
+      ),
+    ).toBe("198.51.100.9");
+    expect(
+      resolveClientIp(
+        headers({
+          "x-forwarded-for": "1.2.3.4",
+          "cf-connecting-ip": " ",
+          "true-client-ip": "198.51.100.10",
+        }),
+        "socket",
+      ),
+    ).toBe("198.51.100.10");
+  });
+
+  test("falls back to the socket address, then to unknown", () => {
+    expect(resolveClientIp(headers({}), "10.1.2.3")).toBe("10.1.2.3");
+    expect(resolveClientIp(headers({ "x-forwarded-for": " , " }), "10.0.0.5")).toBe("10.0.0.5");
+    expect(resolveClientIp(headers({}), null)).toBe("unknown");
+  });
+});
+
+describe("POST /ask answer caps", () => {
+  test("a backed answer is hard-capped at 700 characters, cut at a sentence end", async () => {
+    const sentence = "The hook is clean. ";
+    const model = fakeModel([
+      { toolCalls: [{ name: "about", args: {} }] },
+      { content: sentence.repeat(80) },
+    ]);
+    const result = await ask("Tell me about Hook Radar", {
+      fetchImpl: model.fetchImpl,
+      tools: { about: async () => aboutPayload() },
+    });
+
+    const kept = result.body.answer;
+    expect(kept.length).toBeLessThanOrEqual(700);
+    expect(kept.length).toBeGreaterThan(600);
+    expect(kept.endsWith("clean.")).toBe(true);
+    // Only whole sentences are kept.
+    expect(kept).toMatch(/^(?:The hook is clean\.[ ]?)+$/);
+    expect(kept.length + sentence.length).toBeGreaterThan(700);
+    expect(result.body.refused).toBeUndefined();
+  });
+
+  test("a backed answer with no sentence break is cut at exactly 700 characters", async () => {
+    const model = fakeModel([
+      { toolCalls: [{ name: "about", args: {} }] },
+      { content: "z".repeat(900) },
+    ]);
+    const result = await ask("Tell me about Hook Radar", {
+      fetchImpl: model.fetchImpl,
+      tools: { about: async () => aboutPayload() },
+    });
+    expect(result.body.answer).toBe("z".repeat(700));
+  });
+
+  test("an answer containing a fenced code block is refused, even with a tool result", async () => {
+    const model = fakeModel([
+      { toolCalls: [{ name: "about", args: {} }] },
+      { content: "Sure:\n```python\nprint('hi')\n```" },
+    ]);
+    const result = await ask("Tell me about Hook Radar", {
+      fetchImpl: model.fetchImpl,
+      tools: { about: async () => aboutPayload() },
+    });
+    expect(result.body.refused).toBe(true);
+    expect(result.body.answer).toContain("I can only help with Uniswap v4 hooks");
   });
 });
 
@@ -490,5 +824,42 @@ describe("POST /ask over HTTP", () => {
       body: "{not json",
     });
     expect(bad.status).toBe(400);
+  });
+
+  test("a spoofed leftmost X-Forwarded-For does not reset the per-visitor cap", async () => {
+    const spoofModel = fakeModel([{ content: "ok" }]);
+    const spoofed = startServer(0, "127.0.0.1", {
+      ask: {
+        env: TEST_ENV,
+        state: createAskState(),
+        fetchImpl: spoofModel.fetchImpl,
+        limits: { perVisitor: 1 },
+      },
+    });
+    try {
+      const post = (headers: Record<string, string>) =>
+        fetch(`${spoofed.url}/ask`, {
+          method: "POST",
+          headers: { "content-type": "application/json", ...headers },
+          body: JSON.stringify({ message: "Is this hook safe?" }),
+        });
+      const first = (await (await post({ "x-forwarded-for": "1.1.1.1, 203.0.113.50" })).json()) as {
+        limited?: boolean;
+      };
+      expect(first.limited).toBeUndefined();
+      // Different spoofed left entry, same proxy-appended address: same visitor.
+      const second = (await (await post({ "x-forwarded-for": "2.2.2.2, 203.0.113.50" })).json()) as {
+        limited?: boolean;
+      };
+      expect(second.limited).toBe(true);
+      // A different real visitor still gets through.
+      const other = (await (await post({ "cf-connecting-ip": "203.0.113.51" })).json()) as {
+        limited?: boolean;
+      };
+      expect(other.limited).toBeUndefined();
+      expect(spoofModel.requests).toHaveLength(2);
+    } finally {
+      spoofed.server.stop(true);
+    }
   });
 });

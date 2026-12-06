@@ -32,18 +32,38 @@ function askResponse(data: unknown, status: number, origin: string | null): Resp
   return new Response(JSON.stringify(data), { status, headers });
 }
 
-/** Visitor IP for the best-effort per-visitor cap. Render sets x-forwarded-for. */
-function clientIp(req: Request, server: ReturnType<typeof Bun.serve>): string {
-  const forwarded = req.headers.get("x-forwarded-for");
+/**
+ * Visitor IP for the best-effort per-visitor cap.
+ *
+ * `x-forwarded-for` is caller-controlled on its left: only the rightmost entry is
+ * added by the proxy in front of us, so that is the one we can use. Cloudflare and
+ * Render's own headers are better when present; the socket address is the fallback.
+ */
+export function resolveClientIp(headers: Headers, socketAddress: string | null): string {
+  for (const name of ["cf-connecting-ip", "true-client-ip"]) {
+    const value = headers.get(name)?.trim();
+    if (value) return value;
+  }
+  const forwarded = headers.get("x-forwarded-for");
   if (forwarded) {
-    const first = forwarded.split(",")[0]?.trim();
-    if (first) return first;
+    const entries = forwarded
+      .split(",")
+      .map((part) => part.trim())
+      .filter((part) => part !== "");
+    const last = entries.at(-1);
+    if (last) return last;
   }
+  return socketAddress?.trim() || "unknown";
+}
+
+function clientIp(req: Request, server: ReturnType<typeof Bun.serve>): string {
+  let socketAddress: string | null = null;
   try {
-    return server.requestIP(req)?.address ?? "unknown";
+    socketAddress = server.requestIP(req)?.address ?? null;
   } catch {
-    return "unknown";
+    socketAddress = null;
   }
+  return resolveClientIp(req.headers, socketAddress);
 }
 
 function withCors(response: Response): Response {

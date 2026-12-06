@@ -17,7 +17,12 @@ import {
   reputationSummary,
   type HookReputation,
 } from "./reputation.js";
-import { loadRegistry, DYNAMIC_FEE_FLAG, type RegistrySnapshot } from "./registry.js";
+import {
+  loadRegistry,
+  sanitizeRegistryText,
+  DYNAMIC_FEE_FLAG,
+  type RegistrySnapshot,
+} from "./registry.js";
 import {
   LIVE_CAVEAT,
   UserInputError,
@@ -367,12 +372,15 @@ export function dedupePools(pools: RoutePool[]): RoutePool[] {
  *
  * The name is registrant-supplied text: it is always quoted and prefixed with
  * `registry:`, so it can never stand in for the "no hook" label or read as a
- * Hook Radar statement.
+ * Hook Radar statement. Quotes and backticks inside it are already flattened to
+ * single quotes by `sanitizeRegistryText`; sanitising again here keeps a caller-built
+ * snapshot (tests, an older cache) from closing the label early.
  */
 export function registryRoutePools(snapshot: RegistrySnapshot): RoutePool[] {
   const pools: RoutePool[] = [];
   for (const entry of snapshot.entries) {
-    const label = `registry: "${entry.name || "unnamed hook"}" (${short(entry.hook)})`;
+    const name = sanitizeRegistryText(entry.name || "unnamed hook", 32);
+    const label = `registry: "${name}" (${short(entry.hook)})`;
     for (const key of snapshot.pools.get(entry.hook.toLowerCase()) ?? []) {
       pools.push({ label, ...key });
     }
