@@ -179,6 +179,11 @@ type CandidateVerdict = "flagged" | "clean" | "live-clean" | "unknown";
 
 type Candidate = {
   label: string;
+  /** The full v4 pool key, so callers (prepare_swap) can build calldata without re-reading pools. */
+  currency0: Address;
+  currency1: Address;
+  fee: number;
+  tickSpacing: number;
   hooks: Address;
   ensName: string | null;
   recorded: HookStatus;
@@ -593,6 +598,10 @@ export async function findRouteTool(
 
     const candidate: Candidate = {
       label: pool.label,
+      currency0: pool.currency0,
+      currency1: pool.currency1,
+      fee: pool.fee,
+      tickSpacing: pool.tickSpacing,
       hooks: pool.hooks,
       ensName,
       recorded,
@@ -627,6 +636,13 @@ export async function findRouteTool(
       ? {
           label: best.label,
           hooks: best.hooks,
+          pool: {
+            currency0: best.currency0,
+            currency1: best.currency1,
+            fee: best.fee,
+            tickSpacing: best.tickSpacing,
+            hooks: best.hooks,
+          },
           ensName: best.ensName,
           expectedOut: best.expectedOut!.toString(),
           verdict: best.verdict,

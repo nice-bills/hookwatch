@@ -217,6 +217,7 @@ describe("POST /ask agent", () => {
     // The model never sees anything but the read-only tool list.
     expect(model.requests[0]!.tools.map((tool: any) => tool.function.name)).toEqual([
       "find_route",
+      "prepare_swap",
       "check_hook",
       "safe_quote",
       "list_hooks",
@@ -861,5 +862,128 @@ describe("POST /ask over HTTP", () => {
     } finally {
       spoofed.server.stop(true);
     }
+  });
+});
+
+describe("POST /ask wallet swaps", () => {
+  const WALLET = "0xaBCdEf0000000000000000000000000000000001";
+
+  test("rejects a malformed wallet before any model call", async () => {
+    const model = fakeModel([{ content: "never sent" }]);
+    const result = await askAgent(
+      { message: "swap 1 hwETH for hwUSD", wallet: "0x1234" },
+      { env: TEST_ENV, state: createAskState(), fetchImpl: model.fetchImpl },
+    );
+    expect(result.status).toBe(400);
+    expect(result.body.refused).toBe(true);
+    expect(String(result.body.answer)).toContain("wallet");
+    expect(model.requests).toHaveLength(0);
+  });
+
+  test("prepare_swap gets the validated wallet and its result comes back as swap", async () => {
+    const swapJson = { chainId: 11155111, mode: 1, steps: [{ label: "swap", to: "0xr", data: "0x1", value: "0" }] };
+    const seen: Array<Record<string, unknown>> = [];
+    const model = fakeModel([
+      {
+        toolCalls: [
+          {
+            name: "prepare_swap",
+            args: { tokenIn: TOKEN_IN, tokenOut: TOKEN_OUT, amount: "1" },
+          },
+        ],
+      },
+      { content: "Approve the swap in your wallet." },
+    ]);
+
+    const result = await askAgent(
+      { message: "swap 1 hwETH for hwUSD", wallet: WALLET.toLowerCase() },
+      {
+        env: TEST_ENV,
+        state: createAskState(),
+        fetchImpl: model.fetchImpl,
+        tools: {
+          prepare_swap: async (args) => {
+            seen.push(args);
+            return { text: "Prepared a Sepolia swap.", json: swapJson };
+          },
+        },
+      },
+    );
+
+    expect(result.status).toBe(200);
+    expect(result.body.answer).toBe("Approve the swap in your wallet.");
+    // The visitor's wallet is checksummed and injected, whatever the model sent.
+    expect(seen).toEqual([
+      { tokenIn: TOKEN_IN, tokenOut: TOKEN_OUT, amount: "1", wallet: "0xaBCdEf0000000000000000000000000000000001" },
+    ]);
+    expect(result.body.swap).toEqual(swapJson);
+    expect(result.body.toolCalls).toEqual([
+      {
+        name: "prepare_swap",
+        args: {
+          tokenIn: TOKEN_IN,
+          tokenOut: TOKEN_OUT,
+          amount: "1",
+          wallet: "0xaBCdEf0000000000000000000000000000000001",
+        },
+        result: swapJson,
+      },
+    ]);
+  });
+
+  test("prepare_swap counts toward the four-tool cap", async () => {
+    let executed = 0;
+    const model = fakeModel([
+      {
+        toolCalls: Array.from({ length: 6 }, () => ({
+          name: "prepare_swap",
+          args: { tokenIn: TOKEN_IN, tokenOut: TOKEN_OUT, amount: "1" },
+        })),
+      },
+      { content: "Only four preparations fit." },
+    ]);
+    const result = await ask("swap 1 hwETH for hwUSD", {
+      fetchImpl: model.fetchImpl,
+      tools: {
+        prepare_swap: async () => {
+          executed += 1;
+          return { text: "Prepared a Sepolia swap.", json: { chainId: 11155111, mode: 1, steps: [] } };
+        },
+      },
+    });
+
+    expect(executed).toBe(4);
+    expect(result.body.toolCalls).toHaveLength(4);
+    expect(result.body.swap).toEqual({ chainId: 11155111, mode: 1, steps: [] });
+    const toolMessages = (model.requests[1]!.messages as Array<Record<string, unknown>>).filter(
+      (entry) => entry.role === "tool",
+    );
+    expect(toolMessages).toHaveLength(6);
+    expect(toolMessages.filter((entry) => String(entry.content).includes("tool limit"))).toHaveLength(2);
+  });
+
+  test("a refused prepare_swap sets no swap card", async () => {
+    const model = fakeModel([
+      { toolCalls: [{ name: "prepare_swap", args: { tokenIn: TOKEN_IN, tokenOut: TOKEN_OUT, amount: "1" } }] },
+      { content: "That pool is flagged, so I will not prepare the swap." },
+    ]);
+    const result = await ask("swap 1 hwETH for hwUSD", {
+      fetchImpl: model.fetchImpl,
+      tools: {
+        prepare_swap: async () => {
+          throw new Error("The best pool for this pair is flagged, so Hook Radar will not prepare this swap.");
+        },
+      },
+    });
+    expect(result.body.swap).toBeUndefined();
+    expect(result.body.toolCalls).toEqual([
+      {
+        name: "prepare_swap",
+        args: { tokenIn: TOKEN_IN, tokenOut: TOKEN_OUT, amount: "1" },
+        result: {
+          error: "The best pool for this pair is flagged, so Hook Radar will not prepare this swap.",
+        },
+      },
+    ]);
   });
 });

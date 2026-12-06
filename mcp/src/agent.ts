@@ -1,6 +1,8 @@
 import { readFileSync, writeFileSync } from "node:fs";
+import { getAddress, isAddress } from "viem";
 import { findRouteTool } from "./find-route.js";
 import { listHooksTool } from "./list-hooks.js";
+import { prepareSwapTool, type PrepareSwapDeps } from "./prepare-swap.js";
 import {
   aboutTool,
   checkHookTool,
@@ -33,6 +35,7 @@ export const SYSTEM_PROMPT = [
   "Keep every answer short: a few sentences, with the verdict and the advice. Never write code or a fenced code block.",
   "Known Sepolia demo tokens (both 18 decimals): hwETH = 0x7F6af2CFdB054DC2aEa53F080ea21E8af92251aB, hwUSD = 0xBFF633e3b4e1F0C9bD76F734062AeD0fa677ce8E. Amounts for tools are raw units, so 1 hwETH = 1000000000000000000.",
   "For 'safest pool' or 'best route' requests, call find_route (chainId 11155111 for Sepolia) instead of asking the user for addresses.",
+  "When the user asks you to make a swap on Sepolia, call prepare_swap with the token pair, the amount in whole tokens (at most 5) and their wallet address if you have it. It returns unsigned transactions and never signs or sends: say the visitor will approve each step in their own wallet, and never say the swap is done.",
 ].join(" ");
 
 export const REFUSAL =
@@ -85,6 +88,8 @@ export type AskBody = {
   toolCalls: AskToolCall[];
   refused?: true;
   limited?: true;
+  /** Set when prepare_swap ran: the unsigned swap the UI shows as "Review & sign". */
+  swap?: unknown;
 };
 
 export type AskResult = { status: number; body: AskBody };
@@ -94,6 +99,7 @@ export type ToolPayload = { text: string; json: unknown };
 /** Every tool the model is allowed to call. All read-only. */
 export type AgentToolset = {
   find_route: (args: Record<string, unknown>) => Promise<ToolPayload>;
+  prepare_swap: (args: Record<string, unknown>) => Promise<ToolPayload>;
   check_hook: (args: Record<string, unknown>) => Promise<ToolPayload>;
   safe_quote: (args: Record<string, unknown>) => Promise<ToolPayload>;
   list_hooks: (args: Record<string, unknown>) => Promise<ToolPayload>;
@@ -261,6 +267,8 @@ export type AskDeps = {
   limits?: Partial<AskLimits>;
   /** Tests: replace individual tools. */
   tools?: Partial<AgentToolset>;
+  /** Tests: replace prepare_swap's find_route, quote and RPC client. */
+  prepareSwap?: PrepareSwapDeps;
   /** Tests: clock. Defaults to Date.now. */
   now?: () => number;
   /**
@@ -312,6 +320,28 @@ const TOOL_SCHEMAS = [
           tokenOut: { type: "string", description: "Output token, 0x-prefixed 20-byte address." },
           amount: { type: "string", description: "Exact-input amount in raw token units (whole number)." },
           chain: { type: "string", enum: ["sepolia", "base"], description: "Default sepolia." },
+        },
+        required: ["tokenIn", "tokenOut", "amount"],
+        additionalProperties: false,
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "prepare_swap",
+      description:
+        "Prepare (never sign or send) a Sepolia demo swap: picks the safest pool with find_route and returns unsigned transactions to approve in the visitor's wallet. Demo tokens only: hwETH and hwUSD, amount in whole tokens, at most 5.",
+      parameters: {
+        type: "object",
+        properties: {
+          tokenIn: { type: "string", description: "Input demo token, 0x-prefixed 20-byte address." },
+          tokenOut: { type: "string", description: "Output demo token, 0x-prefixed 20-byte address." },
+          amount: { type: "string", description: 'Whole demo tokens, e.g. "1". At most 5.' },
+          wallet: {
+            type: "string",
+            description: "Visitor wallet address, when known: adds the allowance and balance checks.",
+          },
         },
         required: ["tokenIn", "tokenOut", "amount"],
         additionalProperties: false,
@@ -431,6 +461,13 @@ const defaultTools: AgentToolset = {
       tokenOut: textArg(args.tokenOut),
       amount: textArg(args.amount),
       chain: args.chain === "base" ? "base" : "sepolia",
+    }),
+  prepare_swap: (args) =>
+    prepareSwapTool({
+      tokenIn: textArg(args.tokenIn),
+      tokenOut: textArg(args.tokenOut),
+      amount: textArg(args.amount),
+      ...(typeof args.wallet === "string" && args.wallet.trim() !== "" ? { wallet: args.wallet } : {}),
     }),
   check_hook: (args) =>
     checkHookTool(textArg(args.hook), {
@@ -646,6 +683,17 @@ export async function askAgent(input: unknown, deps: AskOptions = {}): Promise<A
     return refused(400, `Keep the message to ${limits.messageChars} characters or fewer.`);
   }
 
+  // An optional visitor wallet, validated here so prepare_swap never receives junk. It is
+  // never used to sign anything: it only turns on the allowance and balance reads.
+  const walletRaw = body.wallet;
+  let wallet: string | undefined;
+  if (walletRaw !== undefined && walletRaw !== null) {
+    if (typeof walletRaw !== "string" || !isAddress(walletRaw, { strict: false })) {
+      return refused(400, "wallet must be a 0x-prefixed 20-byte address.");
+    }
+    wallet = getAddress(walletRaw.toLowerCase());
+  }
+
   const key = (env.AGENT_API_KEY ?? "").trim();
   if (key === "") {
     return { status: 503, body: { answer: OFFLINE_REPLY, toolCalls: [], refused: true } };
@@ -670,13 +718,31 @@ export async function askAgent(input: unknown, deps: AskOptions = {}): Promise<A
     { role: "user", content: message },
   ];
 
-  const tools: AgentToolset = { ...defaultTools, ...deps.tools };
+  const tools: AgentToolset = {
+    ...defaultTools,
+    // Tests can inject prepare_swap's find_route, quote and RPC client without touching its logic.
+    prepare_swap: (args) =>
+      prepareSwapTool(
+        {
+          tokenIn: textArg(args.tokenIn),
+          tokenOut: textArg(args.tokenOut),
+          amount: textArg(args.amount),
+          ...(typeof args.wallet === "string" && args.wallet.trim() !== "" ? { wallet: args.wallet } : {}),
+        },
+        deps.prepareSwap,
+      ),
+    ...deps.tools,
+  };
   const toolNames = new Set(Object.keys(defaultTools));
   const fetchImpl = deps.fetchImpl ?? fetch;
   const base = (env.AGENT_API_BASE ?? DEFAULT_API_BASE).trim().replace(/\/+$/, "") || DEFAULT_API_BASE;
   const model = (env.AGENT_MODEL ?? DEFAULT_MODEL).trim() || DEFAULT_MODEL;
   const url = `${base}/chat/completions`;
   const toolCalls: AskToolCall[] = [];
+  /** Set when prepare_swap ran: the response carries it so the UI can show a sign card. */
+  let swap: unknown;
+  const withSwap = (result: AskResult): AskResult =>
+    swap === undefined ? result : { status: result.status, body: { ...result.body, swap } };
 
   const deadline = clock() + limits.timeoutMs;
   const controller = new AbortController();
@@ -686,12 +752,12 @@ export async function askAgent(input: unknown, deps: AskOptions = {}): Promise<A
     for (let round = 0; round < limits.toolRounds; round += 1) {
       // The deadline covers tool time too: a slow tool can use up the whole request.
       if (clock() >= deadline) {
-        return { status: 200, body: { answer: TIMEOUT_REPLY, toolCalls, refused: true } };
+        return withSwap({ status: 200, body: { answer: TIMEOUT_REPLY, toolCalls, refused: true } });
       }
       // One budget unit per model call, not per request: rounds are what cost money.
       const budget = takeBudget(state, limits, deps.ip ?? "unknown", clock(), budgetFile);
       if (!budget.allowed) {
-        return { status: 200, body: { answer: LIMIT_REPLY, toolCalls, limited: true } };
+        return withSwap({ status: 200, body: { answer: LIMIT_REPLY, toolCalls, limited: true } });
       }
 
       const request: ModelRequest = {
@@ -705,12 +771,14 @@ export async function askAgent(input: unknown, deps: AskOptions = {}): Promise<A
       const reply = await callModel(url, key, request, fetchImpl, controller.signal);
       const response = reply.choices?.[0]?.message;
       if (!response) {
-        return { status: 502, body: { answer: ERROR_REPLY, toolCalls, refused: true } };
+        return withSwap({ status: 502, body: { answer: ERROR_REPLY, toolCalls, refused: true } });
       }
 
       const requested = Array.isArray(response.tool_calls) ? response.tool_calls : [];
       if (requested.length === 0) {
-        return finalAnswer(typeof response.content === "string" ? response.content.trim() : "", toolCalls);
+        return withSwap(
+          finalAnswer(typeof response.content === "string" ? response.content.trim() : "", toolCalls),
+        );
       }
 
       messages.push({
@@ -742,10 +810,14 @@ export async function askAgent(input: unknown, deps: AskOptions = {}): Promise<A
           continue;
         }
         const args = parseToolArgs(call.function?.arguments);
+        // The visitor's connected wallet wins over anything the model supplied: prepare_swap
+        // only reads its balance and allowance, and the UI must prepare for the real signer.
+        if (name === "prepare_swap" && wallet) args.wallet = wallet;
         const executor = tools[name as keyof AgentToolset];
         try {
           const payload = await withinDeadline(Promise.resolve().then(() => executor(args)), deadline, clock);
           toolCalls.push({ name, args, result: payload.json });
+          if (name === "prepare_swap") swap = payload.json;
           messages.push({ role: "tool", tool_call_id: toolCallId, content: dataMessage(toolContent(payload)) });
         } catch (error) {
           if (error instanceof DeadlineExceeded) {
@@ -762,16 +834,16 @@ export async function askAgent(input: unknown, deps: AskOptions = {}): Promise<A
         }
       }
       if (timedOut) {
-        return { status: 200, body: { answer: TIMEOUT_REPLY, toolCalls, refused: true } };
+        return withSwap({ status: 200, body: { answer: TIMEOUT_REPLY, toolCalls, refused: true } });
       }
     }
 
-    return { status: 200, body: { answer: ROUND_LIMIT_REPLY, toolCalls, refused: true } };
+    return withSwap({ status: 200, body: { answer: ROUND_LIMIT_REPLY, toolCalls, refused: true } });
   } catch (error) {
     if (controller.signal.aborted) {
-      return { status: 200, body: { answer: TIMEOUT_REPLY, toolCalls, refused: true } };
+      return withSwap({ status: 200, body: { answer: TIMEOUT_REPLY, toolCalls, refused: true } });
     }
-    return { status: 502, body: { answer: ERROR_REPLY, toolCalls, refused: true } };
+    return withSwap({ status: 502, body: { answer: ERROR_REPLY, toolCalls, refused: true } });
   } finally {
     clearTimeout(timer);
   }

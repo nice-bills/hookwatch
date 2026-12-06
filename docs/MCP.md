@@ -20,7 +20,8 @@ the server keeps working. `find_route` needs no key on Sepolia; on Base it uses 
 route and so needs the key too. The same server definition is served over Streamable HTTP at `/mcp`
 (stateless) and stdio.
 
-Tools: `list_hooks`, `find_route`, `check_hook`, `safe_quote`, `get_proof`, `recent_proofs`, `about`. Prompt:
+Tools: `list_hooks`, `find_route`, `prepare_swap`, `check_hook`, `safe_quote`, `get_proof`,
+`recent_proofs`, `about`. Prompt:
 `before_swap`. There is no `check_pool`: no tool takes a pool id. `list_hooks` shows each listed hook's
 pool count; pass the hook address to `check_hook`, or the token pair to `find_route` and let ENS
 supply the pools.
@@ -39,7 +40,10 @@ content-type: application/json
 ```
 
 Response: `{ "answer": string, "toolCalls": [{ "name", "args", "result" }], "refused"?: true,
-"limited"?: true }`. The model is an OpenAI-compatible chat-completions endpoint with tool calling
+"limited"?: true, "swap"?: {...} }`. An optional `wallet` field (a validated address) lets the agent
+prepare a swap for the visitor's own wallet; when `prepare_swap` ran, `swap` carries its unsigned
+transactions for a "Review & sign" card. The model is an OpenAI-compatible chat-completions endpoint
+with tool calling
 (Dolphin by default; its `reasoning` field is ignored). Env: `AGENT_API_KEY` (required, else `/ask`
 returns 503 "agent offline"), `AGENT_API_BASE` (default `https://lighthouse.dphn.ai/run/text-v/v1`),
 `AGENT_MODEL` (default `deepseek-ai/DeepSeek-V4.1-Flash`). Temperature is 0 and `max_tokens` 1200 per
@@ -125,6 +129,35 @@ and the combined `verdict`.
 simulation could still pass it; only the router's in-transaction comparison rules that out. If the
 `hookwatch.pools` record cannot be read, the server falls back to the committed
 `mcp/data/sepolia-pools.json` copy and says so in `poolsSource`.
+
+## `prepare_swap` — unsigned Sepolia demo swap
+
+```
+prepare_swap({ tokenIn, tokenOut, amount, wallet? })
+```
+
+Turns "swap 1 hwETH for hwUSD" into transactions the visitor signs, and nothing more. It never
+signs or sends, needs no key, and refuses anything but Sepolia. `amount` is in whole demo tokens
+(18 decimals), at most 5. Demo tokens only: hwETH `0x7F6a…51aB`, hwUSD `0xBFF6…ce8E`.
+
+The pool comes from `find_route`: the pool is refused when the best candidate is flagged or nothing
+is clean. The chosen pool is quoted with Uniswap's `V4Quoter`, and the result is:
+
+`{ chainId: 11155111, router, poolKey, zeroForOne, amountIn, quotedOut, minOut, mode: 1, wallet,
+steps }`, where `minOut` is the quote minus 1%, `mode` 1 is Protect, and `steps` is an ordered list
+of unsigned `{ label, to, data, value: "0" }` transactions:
+
+1. `claim()` on the demo faucet `0x5d39…6f35` — only when `wallet` is given and its token input
+   balance is below `amountIn`; it pays 5 hwETH + 5 hwUSD once per day.
+2. `approve(router, amountIn)` on the input token — only when the wallet's allowance is below
+   `amountIn` (without a wallet the allowance is unknown, so the approval is always included).
+3. `guardedSwap(poolKey, zeroForOne, amountIn, minOut, 1, 0x)` on the router
+   `0x4d8C…b732`.
+
+Protect mode means the router itself reverts the swap if the hook pays less than Uniswap's quote, so
+even a wrong pick cannot short-change the visitor. `/ask` accepts an optional `wallet` (validated
+address); when `prepare_swap` ran, its response carries the same object as `swap` for the site's
+"Review & sign" card. A `prepare_swap` call counts toward the four-call cap like any other tool.
 
 ## `safe_quote` — quote a route, check every hook on it
 

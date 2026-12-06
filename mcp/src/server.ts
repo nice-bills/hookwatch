@@ -11,6 +11,7 @@ import {
 } from "./tools.js";
 import { findRouteTool } from "./find-route.js";
 import { listHooksTool } from "./list-hooks.js";
+import { prepareSwapTool } from "./prepare-swap.js";
 
 const SERVER_VERSION = "0.1.0";
 
@@ -179,6 +180,46 @@ export function createServer(): McpServer {
     async ({ tokenIn, tokenOut, amount, chain }) => {
       try {
         return respond(await findRouteTool({ tokenIn, tokenOut, amount, chain }));
+      } catch (error) {
+        return fail(error);
+      }
+    },
+  );
+
+  server.registerTool(
+    "prepare_swap",
+    {
+      title: "Prepare a Sepolia demo swap (unsigned)",
+      description:
+        "Turn 'swap 1 hwETH for hwUSD' into unsigned Sepolia transactions. It picks the pool with the " +
+        "same safety checks as find_route and refuses when the best candidate is flagged or nothing " +
+        "is clean, quotes that exact pool with Uniswap's V4Quoter, and returns an ordered step list " +
+        "of {label, to, data, value} transactions: an approval when the wallet's allowance is below " +
+        "the amount, then guardedSwap in Protect mode (the router reverts if the hook pays less than " +
+        "the quote) with minOut set to the quote minus 1%. When a wallet is supplied and its token " +
+        "balance is short, a first step claims 5 hwETH + 5 hwUSD from the Sepolia demo faucet (once " +
+        "per day). Demo tokens only (hwETH, hwUSD; 18 decimals), amount in whole tokens, at most 5. " +
+        "Read-only: it never signs or sends anything; the visitor approves each step in their own " +
+        "wallet. Needs no key.",
+      inputSchema: {
+        tokenIn: z.string().trim().min(1).describe("Input demo token: 0x-prefixed 20-byte address."),
+        tokenOut: z.string().trim().min(1).describe("Output demo token: 0x-prefixed 20-byte address."),
+        amount: z
+          .union([z.string(), z.number()])
+          .describe('Amount in whole demo tokens, e.g. "1" or "0.5". At most 5.'),
+        wallet: z
+          .string()
+          .trim()
+          .optional()
+          .describe(
+            "Visitor wallet address. Turns on the allowance and balance reads and the faucet step.",
+          ),
+      },
+      annotations: { readOnlyHint: true, openWorldHint: true },
+    },
+    async ({ tokenIn, tokenOut, amount, wallet }) => {
+      try {
+        return respond(await prepareSwapTool({ tokenIn, tokenOut, amount, wallet }));
       } catch (error) {
         return fail(error);
       }
