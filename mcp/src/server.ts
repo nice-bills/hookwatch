@@ -9,6 +9,7 @@ import {
   recentProofsTool,
   safeQuoteTool,
 } from "./tools.js";
+import { findRouteTool } from "./find-route.js";
 
 const SERVER_VERSION = "0.1.0";
 
@@ -140,6 +141,43 @@ export function createServer(): McpServer {
   );
 
   server.registerTool(
+    "find_route",
+    {
+      title: "Find the safest pool for a swap",
+      description:
+        "Use this when the user wants to swap and has not named a hook/pool: Hook Radar finds the " +
+        "safest pool, refusing flagged hooks. It takes the token pair and amount, lists the known " +
+        "Sepolia pools for that pair, checks each pool's hook against Hook Radar's record (ENS), then " +
+        "simulates an ordinary swap in every pool at one pinned block and compares it with the " +
+        "V4Quoter quote. Flagged pools are dropped and the rest are ranked by what the swap would " +
+        "actually pay out. Returns the best pool with its label and ENS name, the expected output, " +
+        "each candidate's recorded and live verdicts, and a plain advice line. chain=sepolia " +
+        "(default) needs no key; chain=base asks the Uniswap Trading API for a route and checks its " +
+        "hooks, so it needs UNISWAP_API_KEY. The live check is a simulation, not the on-chain " +
+        "ShortfallProof.",
+      inputSchema: {
+        tokenIn: z.string().trim().min(1).describe("Input token: 0x-prefixed 20-byte address."),
+        tokenOut: z.string().trim().min(1).describe("Output token: 0x-prefixed 20-byte address."),
+        amount: z
+          .union([z.string(), z.number()])
+          .describe("Exact-input amount in raw token units (whole number, no decimals)."),
+        chain: z
+          .enum(["sepolia", "base"])
+          .default("sepolia")
+          .describe("sepolia (default): Hook Radar's known pools, no key needed. base: Uniswap route."),
+      },
+      annotations: { readOnlyHint: true, openWorldHint: true },
+    },
+    async ({ tokenIn, tokenOut, amount, chain }) => {
+      try {
+        return respond(await findRouteTool({ tokenIn, tokenOut, amount, chain }));
+      } catch (error) {
+        return fail(error);
+      }
+    },
+  );
+
+  server.registerTool(
     "get_proof",
     {
       title: "Read one shortfall proof",
@@ -244,6 +282,11 @@ export function createServer(): McpServer {
               "",
               "1. List every distinct hook address on the route (the `hooks` field of each v4 pool key).",
               route ? `   Route hooks given: ${route}` : "   If a route has no hook (address zero), it needs no check.",
+              route
+                ? ""
+                : "   If the user has not named a hook or pool yet, call `find_route` with tokenIn, " +
+                  "tokenOut and amount first: it checks every known pool and refuses flagged hooks, " +
+                  "so steps 2-5 are already done for the pool it picks.",
               "2. Call the `check_hook` tool once per hook, passing the address or its " +
                 "<hex>.hooks.hookwatch.eth name.",
               "3. Refuse the route if any verdict is `flagged`: do not swap through that hook, and " +

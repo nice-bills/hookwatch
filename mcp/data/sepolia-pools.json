@@ -1,0 +1,26 @@
+[
+  {
+    "label": "no hook",
+    "currency0": "0x7F6af2CFdB054DC2aEa53F080ea21E8af92251aB",
+    "currency1": "0xBFF633e3b4e1F0C9bD76F734062AeD0fa677ce8E",
+    "fee": 3000,
+    "tickSpacing": 60,
+    "hooks": "0x0000000000000000000000000000000000000000"
+  },
+  {
+    "label": "disclosed 0.30% fee hook",
+    "currency0": "0x7F6af2CFdB054DC2aEa53F080ea21E8af92251aB",
+    "currency1": "0xBFF633e3b4e1F0C9bD76F734062AeD0fa677ce8E",
+    "fee": 3000,
+    "tickSpacing": 60,
+    "hooks": "0xFe0f9f28128bFcbb1f4E3da46A68Faa510490044"
+  },
+  {
+    "label": "planted quote-dodging hook",
+    "currency0": "0x7F6af2CFdB054DC2aEa53F080ea21E8af92251aB",
+    "currency1": "0xBFF633e3b4e1F0C9bD76F734062AeD0fa677ce8E",
+    "fee": 3000,
+    "tickSpacing": 60,
+    "hooks": "0x191339C561F3cd9e05e71C235859467F3d544044"
+  }
+]

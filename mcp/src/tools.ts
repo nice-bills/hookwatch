@@ -162,7 +162,7 @@ export function resolveHookInput(input: string): { address: Address; ensName: st
   );
 }
 
-async function withTimeout<T>(label: string, promise: Promise<T>): Promise<T> {
+export async function withTimeout<T>(label: string, promise: Promise<T>): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_, reject) => {
     timer = setTimeout(
@@ -607,7 +607,7 @@ async function liveChecks(
   return merged;
 }
 
-function parseAddress(value: string, field: string): Address {
+export function parseAddress(value: string, field: string): Address {
   const raw = String(value ?? "").trim();
   if (!/^0x[0-9a-fA-F]{40}$/.test(raw)) {
     throw new UserInputError(`${field} must be a 0x-prefixed 20-byte address.`);
@@ -615,7 +615,7 @@ function parseAddress(value: string, field: string): Address {
   return getAddress(raw.toLowerCase());
 }
 
-function parseAmount(value: string | number): bigint {
+export function parseAmount(value: string | number): bigint {
   const raw = typeof value === "number" ? String(value) : String(value ?? "").trim();
   if (!/^\d+$/.test(raw)) {
     throw new UserInputError(
@@ -841,6 +841,13 @@ export function aboutTool(): { text: string; json: Record<string, unknown> } {
       liveCheck:
         "For each hooked step it also asks Uniswap's V4Quoter for a quote and simulates the same swap as an ordinary caller at one pinned block, then compares. Paid less than the quote by more than 0.1 bps is flagged; equal is clean; could not run is unknown with the reason. A hook with no record is checked live instead of staying unknown. It is a simulation, not the on-chain ShortfallProof.",
     },
+    findRoute: {
+      tool: "find_route",
+      does: "Use this when the user wants to swap but has not named a hook or pool: Hook Radar lists the known pools for the token pair, checks each pool's hook against its record (ENS), and simulates an ordinary swap in every pool at one pinned block. Flagged pools are dropped; the rest are ranked by simulated output, so the safest pool that pays most wins.",
+      poolList: "Sepolia candidates come from the hookwatch.pools text record on hookwatch.eth, with a bundled Sepolia copy as fallback. Base asks the Uniswap Trading API for a route instead, so it needs UNISWAP_API_KEY.",
+      noKey: "find_route on Sepolia needs no API key; Base routing does.",
+      liveCheck: "The same simulation as safe_quote: a simulation, not the on-chain ShortfallProof.",
+    },
     limits: [
       "Sepolia verdicts are on-chain proofs; Base coverage is replay evidence, not an on-chain ShortfallProof.",
       "A clean verdict means the trades Hook Radar observed were clean. It is not a guarantee about future swaps or unseen code paths.",
@@ -849,7 +856,7 @@ export function aboutTool(): { text: string; json: Record<string, unknown> } {
       "Read-only: no chain writes, public Sepolia RPCs.",
       "safe_quote is disabled unless the server has UNISWAP_API_KEY; without it use check_hook.",
     ],
-    tools: ["check_hook", "safe_quote", "get_proof", "recent_proofs", "about"],
+    tools: ["check_hook", "safe_quote", "find_route", "get_proof", "recent_proofs", "about"],
     prompts: ["before_swap"],
     links: {
       router: `${EXPLORER}/address/${defaultHookWatch()}`,
@@ -862,6 +869,7 @@ export function aboutTool(): { text: string; json: Record<string, unknown> } {
     "Chains: Ethereum Sepolia gives on-chain proof verdicts. Base (8453) coverage is a committed pool-level replay scan: information, not proof. check_hook defaults to chain=auto, which falls back to the Base scan when a hook is unknown on Sepolia.",
     "safe_quote asks the Uniswap Trading API for its best route and checks every hook on it. It is enabled only when the server has UNISWAP_API_KEY; otherwise it says so and the rest of the server keeps working.",
     "safe_quote also checks each hooked step live: it quotes with V4Quoter and simulates the same swap as an ordinary caller at one pinned block, then compares. A hook with no record is checked live instead of staying unknown. It is a simulation, not the on-chain ShortfallProof.",
+    "find_route is for when the user wants to swap but has not named a hook or pool: it finds the safest pool for the token pair. On Sepolia it lists the known pools (the hookwatch.pools record on hookwatch.eth, or a bundled copy), checks each pool's hook, simulates an ordinary swap in every pool at one pinned block, drops flagged pools and ranks the rest by simulated output. On Base it asks the Uniswap Trading API for a route and checks its hooks, so it needs UNISWAP_API_KEY; Sepolia find_route needs no key.",
     "Limits: read-only, no chain writes. Pool ids cannot be resolved to hooks here, so pass the hook address.",
     `Router ${defaultHookWatch()}, ENS namespace ${hooksNamespace()}.`,
   ].join("\n");

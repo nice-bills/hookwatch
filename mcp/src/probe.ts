@@ -241,7 +241,68 @@ async function quoteStep(
   return result[0];
 }
 
-export type ProbeDeps = { client?: PublicClient; timeoutMs?: number };
+export type ProbeDeps = { client?: PublicClient; timeoutMs?: number; block?: bigint };
+
+/** One pool measured at one pinned block: its quote (when hooked) and ordinary-swap output. */
+export type ProbeStepResult = {
+  block: string;
+  amountIn: string;
+  quoted?: string;
+  simulated?: string;
+  gapBps?: number;
+  verdict: LiveVerdict;
+  reason: string;
+};
+
+/**
+ * Quote and simulate one pool at one pinned block, hooked or not.
+ *
+ * `probeRoute` only reports hooked steps; `find_route` needs the expected output of
+ * every candidate pool, including a pool with no hook. A no-hook step is simulated
+ * (nothing to compare, so it is clean); a hooked step is also quoted and classified
+ * exactly like `probeRoute`.
+ */
+export async function probeStep(
+  chainId: number,
+  leg: V4Leg,
+  amountIn: bigint,
+  deps: ProbeDeps = {},
+): Promise<ProbeStepResult> {
+  const chain = LIVE_CHAINS[chainId];
+  if (!chain) throw new Error(`no live check on chain ${chainId}`);
+  const client =
+    deps.client ??
+    (createPublicClient({ transport: http(chain.rpcUrl, { timeout: deps.timeoutMs ?? 12_000 }) }) as PublicClient);
+  const block = deps.block ?? (await client.getBlockNumber());
+  const { key, zeroForOne } = sortKey(leg);
+  const simulated = await simulateStep(client, chain, block, key, zeroForOne, amountIn);
+  const base = {
+    block: block.toString(),
+    amountIn: amountIn.toString(),
+    simulated: simulated.toString(),
+  };
+  if (leg.hooks.toLowerCase() === ZERO) {
+    return { ...base, verdict: "clean", reason: "no hook: the ordinary swap output is the expected output" };
+  }
+  let quoted: bigint;
+  try {
+    quoted = await quoteStep(client, chain, block, key, zeroForOne, amountIn);
+  } catch (error) {
+    return { ...base, verdict: "unknown", reason: `the quoter could not price this step: ${short(error)}` };
+  }
+  const verdict = classify(quoted, simulated);
+  const gap = gapBps(quoted, simulated);
+  return {
+    ...base,
+    quoted: quoted.toString(),
+    gapBps: gap,
+    verdict,
+    reason:
+      verdict === "flagged"
+        ? `a normal swap was paid ${gap} bps less than the quote`
+        : "a normal swap was paid what the quote promised",
+  };
+}
 
 /**
  * Walk the route step by step at one pinned block. Each hooked step is quoted and
