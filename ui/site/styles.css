@@ -243,7 +243,7 @@ html.lenis, html.lenis body { height: auto; }
 main > section:not(.hero) { position: relative; z-index: 1; background: var(--bg); }
 .lookup-sec { border-top: 1px solid var(--line); border-radius: 28px 28px 0 0; box-shadow: 0 -40px 80px rgba(0,0,0,.9); }
 @media (prefers-reduced-motion: reduce) {
-  .js .hero { position: static; }
+  .js .hero { position: relative; }
   .lookup-sec { border-radius: 0; box-shadow: none; }
 }
 #c-chatgpt .logo { transform: scale(1.4); }
@@ -431,7 +431,7 @@ main > section:not(.hero) { position: relative; z-index: 1; background: var(--bg
 /* ── v7: live field. Every screen sits on a faint lime dot grid that drifts one cell every 24 s,
    and a blip pings now and then on the screen in view. Both are transform/opacity animations
    on pseudo-elements, so they run on the compositor; sections out of view pause theirs. ── */
-main > section { isolation: isolate; overflow: clip; }
+main > section { position: relative; isolation: isolate; overflow: clip; }
 main > section::before {
   content: ""; position: absolute; z-index: -1; pointer-events: none;
   inset: -28px 0 0 -28px; /* one cell spare on two sides, so the loop is seamless */
