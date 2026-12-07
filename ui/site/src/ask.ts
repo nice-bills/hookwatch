@@ -1,14 +1,18 @@
 // "Ask Hook Radar": the real chat box under the recorded replay.
 // POSTs {message, history} to the hosted agent (docs/ASK-AGENT-SPEC.md) and shows each tool call
-// as a chip, then the answer word by word. If the agent is offline (503, network, CORS), the
-// page says so and plays the recorded run instead. Everything the server returns is shown as
-// text, never as HTML.
+// as a chip, then the answer word by word. The agent runs on a free server that sleeps: the page
+// wakes it on load, and a question asked while it wakes keeps retrying (with a "waking" line)
+// instead of giving up. If it never answers, the page says so and offers the recorded run; it
+// never swaps it in on its own. Everything the server returns is shown as text, never as HTML.
 import type { ChatControl } from "./chat.ts";
 import { currentWallet, mountWalletButton, swapCard, validSwap } from "./wallet.ts";
 
 export const ASK_URL = "https://hookradar-mcp.onrender.com/ask";
+const HEALTH_URL = ASK_URL.replace(/\/ask$/, "/health");
 const MAX = 400;
-const TIMEOUT_MS = 30_000;
+const TRY_MS = 60_000; // one request; a cold start holds the first one for 30-60 s
+const WAKE_MS = 100_000; // keep retrying a sleeping server this long before giving up
+const COLD = new Set([502, 503, 504]); // what the host answers while the server boots
 
 type ToolCall = { name: string; args?: unknown; result?: unknown };
 type AskReply = { answer?: string; toolCalls?: ToolCall[]; refused?: boolean; limited?: boolean; swap?: unknown };
@@ -58,8 +62,33 @@ export function mountAsk(root: HTMLElement, chat: ChatControl, reduce: boolean) 
   const body = root.querySelector<HTMLElement>(".chat-body")!;
   const label = root.querySelector<HTMLElement>("[data-chat-label]")!;
   const liveLabel = label.textContent!;
+  const wakeLine = root.querySelector<HTMLElement>("[data-wake]");
   let history: Turn[] = [];
   let busy = false;
+  let awake = false;
+
+  // Wake the free server as soon as the page loads, so the first question is quick. Say so only
+  // if it is slow; the box stays usable the whole time.
+  const slow = setTimeout(() => {
+    if (!awake && wakeLine) wakeLine.hidden = false;
+  }, 2500);
+  const markAwake = () => {
+    awake = true;
+    clearTimeout(slow);
+    if (wakeLine) wakeLine.hidden = true;
+  };
+  void (async () => {
+    const end = Date.now() + WAKE_MS;
+    while (!awake && Date.now() < end) {
+      try {
+        const r = await fetch(HEALTH_URL, { cache: "no-store", signal: AbortSignal.timeout(TRY_MS) });
+        if (r.ok) return markAwake();
+      } catch {}
+      await wait(4000);
+    }
+    clearTimeout(slow);
+    if (wakeLine) wakeLine.hidden = true;
+  })();
 
   const setCount = () => {
     count.textContent = `${field.value.length}/${MAX}`;
@@ -81,7 +110,9 @@ export function mountAsk(root: HTMLElement, chat: ChatControl, reduce: boolean) 
   chat.onBeforePlay(() => {
     body.querySelectorAll(".live-msg").forEach((n) => n.remove());
     label.textContent = "Recorded run · find_route output from hookradar-mcp";
+    root.classList.add("talking");
     history = [];
+    body.scrollTo({ top: 0 });
   });
 
   const scrollDown = () => body.scrollTo({ top: body.scrollHeight, behavior: reduce ? "auto" : "smooth" });
@@ -107,6 +138,9 @@ export function mountAsk(root: HTMLElement, chat: ChatControl, reduce: boolean) 
     if (!message || busy) return;
     chat.finish();
     label.textContent = liveLabel;
+    root.classList.add("talking");
+    clearTimeout(slow); // the pending chip says "waking" from here on
+    if (wakeLine) wakeLine.hidden = true;
     const user = el("div", "msg user live-msg");
     user.append(el("p", "", message));
     const bot = el("div", "msg bot live-msg");
@@ -121,30 +155,38 @@ export function mountAsk(root: HTMLElement, chat: ChatControl, reduce: boolean) 
     scrollDown();
 
     let reply: AskReply | null = null;
-    let offline = false;
-    try {
-      const ctl = new AbortController();
-      const t = setTimeout(() => ctl.abort(), TIMEOUT_MS);
-      const res = await fetch(ASK_URL, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ message, history: history.slice(-6), ...(currentWallet() ? { wallet: currentWallet() } : {}) }),
-        signal: ctl.signal,
-      }).finally(() => clearTimeout(t));
-      if (res.status === 429) reply = { limited: true };
-      else if (!res.ok) offline = true;
-      else reply = (await res.json()) as AskReply;
-    } catch {
-      offline = true;
+    const pendingName = pending.querySelector<HTMLElement>(".tool-name")!;
+    const end = Date.now() + WAKE_MS;
+    for (let n = 0; !reply && Date.now() < end; n++) {
+      if (n > 0) {
+        pendingName.textContent = "waking the live agent… the free server takes up to a minute";
+        await wait(3000);
+      }
+      try {
+        const res = await fetch(ASK_URL, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ message, history: history.slice(-6), ...(currentWallet() ? { wallet: currentWallet() } : {}) }),
+          signal: AbortSignal.timeout(Math.min(TRY_MS, Math.max(5000, end - Date.now()))),
+        });
+        if (res.status === 429) reply = { limited: true };
+        else if (res.ok) reply = (await res.json()) as AskReply;
+        else if (!COLD.has(res.status)) break;
+      } catch {}
     }
     pending.remove();
+    if (reply) markAwake();
 
-    if (offline || !reply) {
-      bot.append(el("p", "ask-note", "The live agent is offline right now, so here is a recorded run instead."));
+    if (!reply) {
+      const note = el("p", "ask-note", "The live agent did not answer. Ask again in a moment, or ");
+      const see = el("button", "ask-link", "watch a recorded run");
+      see.type = "button";
+      see.addEventListener("click", () => chat.replay());
+      note.append(see, ".");
+      bot.append(note);
       scrollDown();
       setBusy(false);
-      await wait(1600);
-      chat.replay(); // clears the live messages and plays the recorded find_route run
+      field.focus({ preventScroll: true });
       return;
     }
 
